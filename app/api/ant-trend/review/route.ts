@@ -6,7 +6,7 @@
  */
 import { NextResponse } from "next/server";
 import { antTrendDb } from "@/lib/ant-trend/supabase";
-import { CATEGORIES } from "@/lib/ant-trend/types";
+import { SENTIMENTS } from "@/lib/ant-trend/types";
 
 export const dynamic = "force-dynamic";
 
@@ -59,11 +59,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "commentId, isCorrect 가 필요합니다" }, { status: 400 });
   }
   const human =
-    typeof body.humanCategory === "string" && (CATEGORIES as readonly string[]).includes(body.humanCategory)
+    typeof body.humanCategory === "string" && (SENTIMENTS as readonly string[]).includes(body.humanCategory)
       ? body.humanCategory
       : null;
   if (!body.isCorrect && !human) {
-    return NextResponse.json({ error: "틀렸다면 맞는 유형을 골라 주세요" }, { status: 400 });
+    return NextResponse.json({ error: "틀렸다면 맞는 쪽(긍정/부정/빼기)을 골라 주세요" }, { status: 400 });
   }
   const { error } = await db
     .from("ant_reviews")

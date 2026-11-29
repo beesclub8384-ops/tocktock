@@ -31,14 +31,11 @@ assert.equal(behaviorFor("2026-11-24", market).side, null);
 // 값이 빠진 날이 있으면 0으로 채우지 않고 보류
 assert.equal(behaviorFor("2026-11-27", [...market.slice(0, 5), m("2026-11-27", null, 300)]).side, null);
 
-// 밝음 = 수익자랑+추격, 어두움 = 손절+분노+비관+냉소, 버티기·물타기·관망은 제외
-assert.deepEqual(moodFor({ profit_brag: 3, chase: 2, despair: 4, hold: 50 }), { side: "bright", bright: 5, dark: 4 });
-assert.deepEqual(moodFor({ anger: 3, cynical: 3, chase: 5 }), { side: "dark", bright: 5, dark: 6 });
-assert.equal(moodFor({ chase: 2, capitulate: 2 }).side, "even");
-assert.equal(moodFor({ hold: 10, wait: 3 }).side, null);
-// 전망 유형: 상승 전망은 밝음, 하락 전망은 어두움 (2026-11-29 추가)
-assert.deepEqual(moodFor({ bull_view: 4, bear_view: 1, chase: 1 }), { side: "bright", bright: 5, dark: 1 });
-assert.deepEqual(moodFor({ bull_view: 2, bear_view: 5 }), { side: "dark", bright: 2, dark: 5 });
+// 말 = 긍정 개수 vs 부정 개수, 빼기는 세지 않음 (2026-11-29 세 가지 분류로 바뀜)
+assert.deepEqual(moodFor({ positive: 5, negative: 4, exclude: 50 }), { side: "bright", bright: 5, dark: 4 });
+assert.deepEqual(moodFor({ positive: 5, negative: 6 }), { side: "dark", bright: 5, dark: 6 });
+assert.equal(moodFor({ positive: 2, negative: 2 }).side, "even");
+assert.equal(moodFor({ exclude: 10 }).side, null);
 
 assert.equal(quadrantFor("buy", "dark"), "dark_buy");
 assert.equal(quadrantFor("sell", "bright"), "bright_sell");

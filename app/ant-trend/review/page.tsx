@@ -2,16 +2,16 @@
 
 /**
  * 개미 동향 — 주간 분류 검사 (비밀번호 보호: proxy.ts).
- * AI가 붙인 유형이 맞는지 사람이 50개씩 확인한다. 틀리면 맞는 유형을 고른다.
+ * AI가 붙인 긍정/부정/빼기가 맞는지 사람이 50개씩 확인한다. 틀리면 맞는 쪽을 고른다.
  */
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { CATEGORIES, CATEGORY_GUIDE, CATEGORY_LABEL, type Category } from "@/lib/ant-trend/types";
+import { SENTIMENTS, SENTIMENT_GUIDE, SENTIMENT_LABEL, type Sentiment } from "@/lib/ant-trend/types";
 
 interface Item {
   comment_id: string;
-  ai_category: Category;
-  human_category: Category | null;
+  ai_category: Sentiment; // 칸 이름은 예전 그대로, 값은 긍정/부정/빼기
+  human_category: Sentiment | null;
   is_correct: boolean | null;
   ant_comments: {
     text: string;
@@ -55,7 +55,7 @@ export default function ReviewPage() {
     };
   }, []);
 
-  async function save(commentId: string, isCorrect: boolean, humanCategory?: Category) {
+  async function save(commentId: string, isCorrect: boolean, humanCategory?: Sentiment) {
     const res = await fetch("/api/ant-trend/review", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -81,7 +81,7 @@ export default function ReviewPage() {
         </Link>
         <h1 className="mt-2 text-3xl font-bold tracking-tight">주간 분류 검사</h1>
         <p className="mt-2 text-muted-foreground">
-          AI가 붙인 유형이 맞으면 &quot;맞음&quot;, 틀리면 &quot;틀림&quot;을 누르고 맞는 유형을 고릅니다.
+          AI가 붙인 긍정·부정·빼기가 맞으면 &quot;맞음&quot;, 틀리면 &quot;틀림&quot;을 누르고 맞는 쪽을 고릅니다.
         </p>
       </header>
 
@@ -104,10 +104,10 @@ export default function ReviewPage() {
                   {it.ant_comments?.has_profanity ? " · 욕설 있음(AI)" : ""}
                 </div>
                 <div className="mt-2 text-sm">
-                  AI 판단: <b>{CATEGORY_LABEL[it.ai_category]}</b>
+                  AI 판단: <b>{SENTIMENT_LABEL[it.ai_category] ?? it.ai_category}</b>
                   {it.is_correct === true && <span className="ml-2 text-green-700">✓ 맞음</span>}
                   {it.is_correct === false && it.human_category && (
-                    <span className="ml-2 text-red-600">✗ 실제: {CATEGORY_LABEL[it.human_category]}</span>
+                    <span className="ml-2 text-red-600">✗ 실제: {SENTIMENT_LABEL[it.human_category] ?? it.human_category}</span>
                   )}
                 </div>
                 <div className="mt-3 flex gap-2">
@@ -122,15 +122,15 @@ export default function ReviewPage() {
                   </button>
                 </div>
                 {picking === it.comment_id && (
-                  <div className="mt-3 grid grid-cols-2 gap-2">
-                    {CATEGORIES.filter((c) => c !== it.ai_category).map((c) => (
+                  <div className="mt-3 grid grid-cols-3 gap-2">
+                    {SENTIMENTS.filter((c) => c !== it.ai_category).map((c) => (
                       <button
                         key={c}
-                        title={CATEGORY_GUIDE[c]}
+                        title={SENTIMENT_GUIDE[c]}
                         className="rounded border px-2 py-1 text-left text-xs"
                         onClick={() => save(it.comment_id, false, c)}
                       >
-                        {CATEGORY_LABEL[c]}
+                        {SENTIMENT_LABEL[c]}
                       </button>
                     ))}
                   </div>

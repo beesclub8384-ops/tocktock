@@ -5,12 +5,10 @@
  */
 import {
   BEHAVIOR_WINDOW_DAYS,
-  BRIGHT,
-  DARK,
   type BehaviorSide,
-  type Category,
   type MoodSide,
   type Quadrant,
+  type Sentiment,
 } from "./types";
 
 export interface MarketNet {
@@ -48,14 +46,17 @@ export function behaviorFor(
   return { side, sumEok: Math.round(sum), daysUsed: days.length };
 }
 
-/** 밝은 댓글 수와 어두운 댓글 수를 비교한다. 같으면 "even"(판정 보류). */
-export function moodFor(counts: Partial<Record<Category, number>>): {
+/**
+ * 긍정 댓글 수와 부정 댓글 수를 비교한다. 같으면 "even"(판정 보류).
+ * 빼기는 세지 않는다. (저장 칸 이름은 예전대로 bright=긍정, dark=부정)
+ */
+export function moodFor(counts: Partial<Record<Sentiment, number>>): {
   side: MoodSide | null;
   bright: number;
   dark: number;
 } {
-  const bright = BRIGHT.reduce((s, c) => s + (counts[c] ?? 0), 0);
-  const dark = DARK.reduce((s, c) => s + (counts[c] ?? 0), 0);
+  const bright = counts.positive ?? 0;
+  const dark = counts.negative ?? 0;
   if (bright === 0 && dark === 0) return { side: null, bright, dark };
   const side: MoodSide = bright > dark ? "bright" : dark > bright ? "dark" : "even";
   return { side, bright, dark };
