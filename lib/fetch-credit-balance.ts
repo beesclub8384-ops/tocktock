@@ -237,3 +237,51 @@ export async function fetchFreeSISMarketFunds(days: number = 20): Promise<FreeSI
     }))
     .sort((a, b) => a.date.localeCompare(b.date));
 }
+
+// ── 공공데이터포털 증시자금추이 (FreeSIS 가 막힐 때 대신) — 개미 동향용 ──
+
+/**
+ * 공공데이터포털 '금융위원회_금융투자협회종합통계정보' > 증시자금추이
+ * (GetKofiaStatisticsInfoService/getSecuritiesMarketTotalCapitalInfo).
+ * 신용융자(getGrantingOfCreditBalanceInfo)와 같은 서비스라 DATA_GO_KR_API_KEY 를 같이 쓴다.
+ *
+ * - 투자자예탁금 칸 이름: invrDpsgAmt (원 단위) — 공개 저장소 drakedog-kr/hatzze 실측 기준.
+ * - 미수금·반대매매 칸 이름은 아직 확인 전이라 쓰지 않는다. 대신 첫 행의 칸 이름 목록(rawKeys)을
+ *   돌려줘 run 로그에 남기고, 확인한 뒤 붙인다 (추측한 칸 이름으로 조용히 빈 값을 넣지 않기 위해).
+ * 왜 필요한가: 2026-11-29 Vercel 에서 FreeSIS 로 가는 연결이 "fetch failed" 로 실패했다.
+ */
+export async function fetchDataGoKrMarketFunds(
+  days: number = 30,
+): Promise<{ items: { date: string; depositEok: number }[]; rawKeys: string[] }> {
+  const apiKey = process.env.DATA_GO_KR_API_KEY;
+  if (!apiKey) throw new Error("DATA_GO_KR_API_KEY 환경변수가 없습니다");
+  const begin = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10).replace(/-/g, "");
+  const url = new URL(
+    "https://apis.data.go.kr/1160100/service/GetKofiaStatisticsInfoService/getSecuritiesMarketTotalCapitalInfo",
+  );
+  url.searchParams.set("serviceKey", apiKey);
+  url.searchParams.set("resultType", "json");
+  url.searchParams.set("numOfRows", "100");
+  url.searchParams.set("beginBasDt", begin);
+
+  const res = await fetch(url.toString(), { cache: "no-store", signal: AbortSignal.timeout(30000) });
+  if (!res.ok) throw new Error(`공공데이터 증시자금 HTTP ${res.status}`);
+  const json = (await res.json()) as {
+    response?: {
+      header?: { resultCode?: string; resultMsg?: string };
+      body?: { items?: { item?: Record<string, string>[] } };
+    };
+  };
+  if (json.response?.header?.resultCode !== "00") {
+    throw new Error(`공공데이터 증시자금: ${json.response?.header?.resultMsg ?? "응답 오류"}`);
+  }
+  const rows = json.response?.body?.items?.item ?? [];
+  const items = rows
+    .filter((r) => /^\d{8}$/.test(r.basDt ?? "") && Number(r.invrDpsgAmt) > 0)
+    .map((r) => ({
+      date: formatDate(r.basDt!),
+      depositEok: Math.round(Number(r.invrDpsgAmt) / 100_000_000), // 원 → 억원
+    }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  return { items, rawKeys: rows[0] ? Object.keys(rows[0]) : [] };
+}
