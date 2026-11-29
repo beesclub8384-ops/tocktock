@@ -166,3 +166,72 @@ export async function fetchFreeSISRecentData(
     }))
     .sort((a, b) => a.date.localeCompare(b.date));
 }
+
+// ── FreeSIS 증시자금추이 (투자자예탁금·미수금·반대매매) — 개미 동향용 ──
+
+/**
+ * 금융투자협회 FreeSIS '증시자금추이' (OBJ_NM STATSCU0100000060BO).
+ * 컬럼 순서는 FreeSIS 화면과 같다:
+ *   TMPV1 날짜 / TMPV2 투자자예탁금(장내파생 예수금 제외) / TMPV3 장내파생 예수금
+ *   TMPV4 대고객 RP 매도잔고 / TMPV5 위탁매매 미수금
+ *   TMPV6 미수금 대비 실제 반대매매금액 / TMPV7 반대매매 비중(%)
+ * 금액 단위: 백만원 → 여기서 억원으로 바꿔 돌려준다.
+ * 공표: 기준일 T 의 값이 T+1 영업일에 나온다.
+ * ⚠ 반대매매는 미수거래분만이다. 신용융자 반대매매는 공식 집계가 없다.
+ */
+export interface FreeSISFundsItem {
+  date: string; // YYYY-MM-DD
+  depositEok: number;
+  unpaidEok: number;
+  forcedSaleEok: number;
+  forcedRatioPct: number;
+}
+
+interface FreeSISFundsRaw {
+  TMPV1?: string;
+  TMPV2?: string;
+  TMPV5?: string;
+  TMPV6?: string;
+  TMPV7?: string;
+}
+
+export async function fetchFreeSISMarketFunds(days: number = 20): Promise<FreeSISFundsItem[]> {
+  const now = new Date();
+  const start = new Date(now);
+  start.setDate(start.getDate() - days);
+  const fmt = (d: Date) =>
+    `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
+
+  const res = await fetch("https://freesis.kofia.or.kr/meta/getMetaDataList.do", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json;charset=UTF-8",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({
+      dmSearch: {
+        tmpV40: "1000000", // 백만원 단위
+        tmpV41: "1",
+        tmpV1: "D", // 일간
+        tmpV45: fmt(start),
+        tmpV46: fmt(now),
+        OBJ_NM: "STATSCU0100000060BO",
+      },
+    }),
+    cache: "no-store",
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!res.ok) throw new Error(`FreeSIS funds HTTP ${res.status}`);
+  const json = (await res.json()) as { ds1?: FreeSISFundsRaw[] };
+  const num = (v?: string) => Number(String(v ?? "").replace(/,/g, ""));
+  return (json.ds1 ?? [])
+    .filter((r) => r.TMPV1?.match(/^\d{8}$/) && num(r.TMPV2) > 0)
+    .map((r) => ({
+      date: formatDate(r.TMPV1!),
+      depositEok: millionsToEok(num(r.TMPV2)),
+      unpaidEok: millionsToEok(num(r.TMPV5)),
+      forcedSaleEok: millionsToEok(num(r.TMPV6)),
+      forcedRatioPct: num(r.TMPV7),
+    }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+}

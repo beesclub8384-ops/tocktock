@@ -16,6 +16,8 @@ import { isValidAuthCookie, REPORTS_COOKIE } from "@/lib/reports/auth";
  *   (설치된 16.1.6 의 build/templates/middleware.js 로 확인)
  *   proxy 는 항상 Node.js 런타임이라 runtime 설정을 넣으면 빌드가 실패한다.
  * ⚠ cron 경로(/api/cron/collect-reports)는 여기 걸리지 않는다 — CRON_SECRET 으로 따로 막는다.
+ * 개미 동향 주간 검사(/ant-trend/review, /api/ant-trend/*)도 같은 쿠키를 쓴다.
+ *   로그인하지 않았으면 /reports/login 으로 가고, 로그인 후 다시 /ant-trend/review 로 들어오면 된다.
  * ⚠ REPORTS_PASSWORD 가 없으면 열어 두지 않고 503 으로 닫는다 (설정 누락이 조용히 공개로 이어지지 않게).
  */
 const LOGIN_PAGE = "/reports/login";
@@ -47,5 +49,12 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/reports", "/reports/:path*", "/api/reports/:path*"],
+  // 개미 동향의 주간 검사 화면·API 도 같은 비밀번호로 막는다 (댓글 원문 + 쓰기 기능)
+  matcher: [
+    "/reports",
+    "/reports/:path*",
+    "/api/reports/:path*",
+    "/ant-trend/review",
+    "/api/ant-trend/:path*",
+  ],
 };

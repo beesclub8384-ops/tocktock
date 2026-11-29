@@ -27,6 +27,7 @@ const navLinks = [
   { href: "/reports", label: "보고서 자동 수집" },
   { href: "/foreign-ownership", label: "외국인 지분율" },
   { href: "/investor-flow", label: "투자자 동향 추적" },
+  { href: "/ant-trend", label: "개미 동향" },
   { href: "/global-indicators", label: "글로벌 지표" },
   { href: "/liquidity/us", label: "미국 유동성" },
   { href: "/liquidity/global", label: "글로벌 유동성" },
@@ -101,6 +102,7 @@ const pcNavItems: NavItem[] = [
   { type: "link", href: "/reports", label: "보고서 자동 수집" },
   { type: "link", href: "/foreign-ownership", label: "외국인 지분율" },
   { type: "link", href: "/investor-flow", label: "투자자 동향 추적" },
+  { type: "link", href: "/ant-trend", label: "개미 동향" },
   { type: "link", href: "/global-indicators", label: "글로벌 지표" },
   {
     type: "dropdown",

@@ -309,6 +309,9 @@ npm run build
 | `ANTHROPIC_API_KEY` | AI 호출 (서버·로컬 스크립트 전용) |
 | `UPSTASH_REDIS_REST_URL` | Redis 연결 URL |
 | `UPSTASH_REDIS_REST_TOKEN` | Redis 인증 토큰 |
+| `SUPABASE_URL` | 개미 동향 저장소 (Supabase 프로젝트 tocktock) |
+| `SUPABASE_SERVICE_ROLE_KEY` | 개미 동향 서버 전용 키 (NEXT_PUBLIC_ 금지) |
+| `YOUTUBE_API_KEY` | 개미 동향 유튜브 댓글 수집 (YouTube Data API v3) |
 
 ⚠ **API 키에 `NEXT_PUBLIC_` 접두사를 붙이지 말 것.** 그 접두사가 붙은 변수는
 Next.js 가 브라우저 번들에 값을 그대로 심는다 — 사이트를 여는 누구나 읽을 수 있다.
@@ -343,6 +346,16 @@ Cron(8개): refresh-credit(평일 01:00 UTC), virtual-trading-scan(평일 07:00)
 - 15:40 KST 전에는 당일 값을 쓰지 않는다(장중 값을 종가처럼 쓰지 않기 위해).
 - 긴 흐름 차트의 0%(출발선)는 `lib/rotation.ts` 의 FLOW_BASE_DATE(2024-10-31)로 고정한다. 고른 근거(거래대금·예탁금·하루 등락 크기가 함께 가장 낮았던 달의 마지막 거래일)는 그 상수 주석에 있다. 날짜를 바꾸면 화면(`app/sector-flow/page.tsx`)의 "왜 이 날이 0%인가요" 설명도 같이 고친다.
 - 네이버 siseJson 의 ETF 종가는 분배금 반영 수정주가다. 야후와 대조할 때는 `close` 가 아니라 `adjclose` 와 비교한다(2026-11-27 미리보기에서 확인).
+
+---
+
+개미 동향(/ant-trend): 개인투자자의 말(댓글)과 행동(실제 돈)을 나란히 놓고 "지금 어느 칸인가"를 보여 주는 화면(예측 없음).
+- 저장소는 Redis 가 아니라 **Supabase**(프로젝트 `tocktock`, 테이블 `ant_*`). 원문 댓글이 계속 쌓이고 나중에 다시 검산해야 해서 지워지지 않는 DB 를 쓴다. RLS 만 켜고 정책 없음 → 서버 키로만 읽고 쓴다.
+- cron: `/api/cron/ant-trend-collect`(매일 10:00 UTC = 19:00 KST, 수집) → `/api/cron/ant-trend-classify`(10:30 UTC, Claude 분류·판정·주간 검사 표본). 실행 결과는 `ant_runs`, 출처별 상태는 `ant_sources.last_status` 에 남고 화면 5번 섹션에 보인다.
+- 행동: KIS 시장별 투자자매매동향(일별, FHPTJ04040000, `lib/kis-client.ts`) 개인 순매수(백만원→억원). FreeSIS 증시자금추이(STATSCU0100000060BO: 예탁금·미수금·반대매매) + 신용융자(0070BO). 모두 억원 저장.
+- 말: 유튜브 6채널(`ant_sources`, 박종훈 채널은 주식 영상만) + 네이버 종목토론방 5종목 글 제목(크롤링). 유형 9가지 + unrelated, 욕설은 따로 표시. 유형 정의는 `lib/ant-trend/types.ts`.
+- 판정 규칙(`lib/ant-trend/summary-core.ts`, 순수 함수): 행동 = 최근 5거래일 코스피+코스닥 개인 순매수 합의 부호, 말 = 밝음(수익자랑·추격) vs 어두움(손절·분노·비관·냉소). 빠진 날은 0으로 채우지 않고 판정 보류. 규칙을 바꾸면 `npx tsx scripts/verify-ant-trend.ts` 를 돌린다.
+- 주간 검사(/ant-trend/review): 매주 50개 무작위 표본을 사람이 확인. `/reports` 와 같은 비밀번호 쿠키로 막는다(proxy.ts).
 
 ---
 

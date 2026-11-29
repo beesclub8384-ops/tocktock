@@ -473,3 +473,101 @@ export async function fetchKisInvestorTrend(
   out.sort((a, b) => a.date.localeCompare(b.date));
   return out;
 }
+
+/* ────────────────────────────────────────────────────────────
+ *  시장별 투자자매매동향(일별) (FHPTJ04040000) — 개미 동향용
+ *
+ *  출처: 한국투자증권 공식 저장소 koreainvestment/open-trading-api
+ *        examples_llm/domestic_stock/inquire_investor_daily_by_market
+ *  요청: 코스피 = (U, 0001, 날짜, KSP, 날짜, 0001)
+ *        코스닥 = (U, 1001, 날짜, KSQ, 날짜, 1001)
+ *  금액 컬럼(*_ntby_tr_pbmn) 단위: 백만원으로 본다 (종목별 API 와 같은 단위).
+ *  ⚠ 첫 실행 때 원본값을 run 로그(ant_runs.detail.marketRaw)에 남겨 단위를 확인한다.
+ *    투자자 순매수 합(개인+외국인+기관계+기타)이 0 근처인지도 같이 남긴다.
+ * ──────────────────────────────────────────────────────────── */
+
+export interface KisMarketInvestorRaw {
+  stck_bsop_date?: string;
+  bstp_nmix_prpr?: string; // 업종 지수 현재가(종가)
+  bstp_nmix_prdy_ctrt?: string; // 전일 대비율(%)
+  prsn_ntby_tr_pbmn?: string; // 개인 순매수 대금 (백만원)
+  frgn_ntby_tr_pbmn?: string; // 외국인 순매수 대금 (백만원)
+  orgn_ntby_tr_pbmn?: string; // 기관계 순매수 대금 (백만원)
+  etc_ntby_tr_pbmn?: string; // 기타 순매수 대금 (백만원)
+}
+
+export interface KisMarketInvestorDaily {
+  date: string; // YYYY-MM-DD
+  indexClose: number | null;
+  indexChgPct: number | null;
+  /** 순매수 대금 (억원, 매수=양수) */
+  individualEok: number;
+  foreignEok: number;
+  institutionEok: number;
+  /** 개인+외국인+기관계+기타 (억원). 시장 전체 순매수 합이라 0 근처여야 정상 */
+  sumCheckEok: number;
+}
+
+export async function fetchKisMarketInvestorDaily(
+  market: "kospi" | "kosdaq",
+  yyyymmdd: string,
+): Promise<{ rows: KisMarketInvestorDaily[]; raw: KisMarketInvestorRaw[] }> {
+  if (!/^\d{8}$/.test(yyyymmdd)) throw new Error(`invalid date: ${yyyymmdd}`);
+  const iscd = market === "kospi" ? "0001" : "1001";
+  const mkt = market === "kospi" ? "KSP" : "KSQ";
+
+  const token = await getKisToken();
+  const params = new URLSearchParams({
+    FID_COND_MRKT_DIV_CODE: "U",
+    FID_INPUT_ISCD: iscd,
+    FID_INPUT_DATE_1: yyyymmdd,
+    FID_INPUT_ISCD_1: mkt,
+    FID_INPUT_DATE_2: yyyymmdd,
+    FID_INPUT_ISCD_2: iscd,
+  });
+  const url =
+    `${KIS_BASE}/uapi/domestic-stock/v1/quotations/inquire-investor-daily-by-market` +
+    `?${params.toString()}`;
+
+  const res = await fetch(url, {
+    headers: {
+      authorization: `Bearer ${token}`,
+      appkey: requireEnv("KIS_APP_KEY"),
+      appsecret: requireEnv("KIS_APP_SECRET"),
+      tr_id: "FHPTJ04040000",
+      custtype: "P",
+      "Content-Type": "application/json",
+    },
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!res.ok) throw new Error(`KIS market investor HTTP ${res.status}`);
+  const j = (await res.json()) as {
+    rt_cd?: string;
+    msg1?: string;
+    output?: KisMarketInvestorRaw[];
+  };
+  if (j.rt_cd !== "0") {
+    throw new Error(`KIS market investor failed: rt_cd=${j.rt_cd} msg=${j.msg1}`);
+  }
+  const raw = j.output ?? [];
+  const toEok = (v?: string) => Math.round(safeNum(v) / 100); // 백만원 → 억원
+  const rows: KisMarketInvestorDaily[] = [];
+  for (const r of raw) {
+    const ymd = r.stck_bsop_date;
+    if (!ymd || ymd.length !== 8) continue;
+    const individualEok = toEok(r.prsn_ntby_tr_pbmn);
+    const foreignEok = toEok(r.frgn_ntby_tr_pbmn);
+    const institutionEok = toEok(r.orgn_ntby_tr_pbmn);
+    rows.push({
+      date: `${ymd.slice(0, 4)}-${ymd.slice(4, 6)}-${ymd.slice(6, 8)}`,
+      indexClose: r.bstp_nmix_prpr ? safeNum(r.bstp_nmix_prpr) : null,
+      indexChgPct: r.bstp_nmix_prdy_ctrt ? safeNum(r.bstp_nmix_prdy_ctrt) : null,
+      individualEok,
+      foreignEok,
+      institutionEok,
+      sumCheckEok: individualEok + foreignEok + institutionEok + toEok(r.etc_ntby_tr_pbmn),
+    });
+  }
+  rows.sort((a, b) => a.date.localeCompare(b.date));
+  return { rows, raw: raw.slice(0, 2) };
+}
