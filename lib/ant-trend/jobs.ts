@@ -9,7 +9,12 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchKisMarketInvestorDaily } from "@/lib/kis-client";
-import { fetchFreeSISMarketFunds, fetchFreeSISRecentData } from "@/lib/fetch-credit-balance";
+import {
+  fetchCreditBalanceData,
+  fetchDataGoKrMarketFunds,
+  fetchFreeSISMarketFunds,
+  fetchFreeSISRecentData,
+} from "@/lib/fetch-credit-balance";
 import { requireDb } from "./supabase";
 import {
   MAX_COMMENTS_PER_CHANNEL,
@@ -138,40 +143,73 @@ async function collectFunds(db: SupabaseClient, detail: Detail): Promise<void> {
     retry(() => fetchFreeSISMarketFunds(20)),
     retry(() => fetchFreeSISRecentData(20, 40000)),
   ]);
-  const funds = fundsRes.status === "fulfilled" ? fundsRes.value : [];
-  const credit = creditRes.status === "fulfilled" ? creditRes.value : [];
+  let funds = fundsRes.status === "fulfilled" ? fundsRes.value : [];
+  let credit = creditRes.status === "fulfilled" ? creditRes.value : [];
   const partial: string[] = [];
-  if (fundsRes.status === "rejected") partial.push(`예탁금·반대매매: ${errMsg(fundsRes.reason)}`);
-  if (creditRes.status === "rejected") partial.push(`신용융자: ${errMsg(creditRes.reason)}`);
-  const byDate = new Map<string, Record<string, unknown>>();
+  detail.fundsSource = "freesis";
+
+  // FreeSIS 에 못 닿으면(2026-11-29 Vercel 에서 fetch failed) 공공데이터포털로 대신 받는다.
+  // 공공데이터는 하루쯤 늦게 올라오고, 미수금·반대매매 칸은 아직 연결 전이라 비워 둔다.
+  if (fundsRes.status === "rejected") {
+    detail.freesisFundsError = errMsg(fundsRes.reason);
+    try {
+      const alt = await fetchDataGoKrMarketFunds(30);
+      detail.dataGoKrFundsKeys = alt.rawKeys; // 미수금·반대매매 칸 이름 확인용
+      funds = alt.items.map((x) => ({
+        date: x.date,
+        depositEok: x.depositEok,
+        unpaidEok: null as unknown as number,
+        forcedSaleEok: null as unknown as number,
+        forcedRatioPct: null as unknown as number,
+      }));
+      detail.fundsSource = "data.go.kr";
+    } catch (e) {
+      partial.push(`예탁금(FreeSIS·공공데이터 둘 다): ${errMsg(e)}`);
+    }
+  }
+  if (creditRes.status === "rejected") {
+    detail.freesisCreditError = errMsg(creditRes.reason);
+    try {
+      const begin = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10).replace(/-/g, "");
+      credit = await fetchCreditBalanceData({ beginBasDt: begin, numOfRows: 100 });
+    } catch (e) {
+      partial.push(`신용융자(FreeSIS·공공데이터 둘 다): ${errMsg(e)}`);
+    }
+  }
+  // ⚠ 칸 묶음이 다른 행을 한 번에 upsert 하면, 빠진 칸이 null 로 덮일 수 있다.
+  //   그래서 "칸 모양이 같은 행끼리" 따로 보낸다. 보낸 칸만 갱신되고 나머지 칸은 그대로 남는다.
+  const now = new Date().toISOString();
+  const groups = new Map<string, Record<string, unknown>[]>();
+  const push = (row: Record<string, unknown>) => {
+    const k = Object.keys(row).sort().join(",");
+    groups.set(k, [...(groups.get(k) ?? []), { ...row, updated_at: now }]);
+  };
   for (const f of funds) {
-    byDate.set(f.date, {
-      date: f.date,
-      deposit_eok: f.depositEok,
-      unpaid_eok: f.unpaidEok,
-      forced_sale_eok: f.forcedSaleEok,
-      forced_ratio_pct: f.forcedRatioPct,
-    });
+    const row: Record<string, unknown> = { date: f.date, deposit_eok: f.depositEok };
+    if (f.unpaidEok != null) row.unpaid_eok = f.unpaidEok;
+    if (f.forcedSaleEok != null) row.forced_sale_eok = f.forcedSaleEok;
+    if (f.forcedRatioPct != null) row.forced_ratio_pct = f.forcedRatioPct;
+    push(row);
   }
   for (const c of credit) {
-    const row = byDate.get(c.date) ?? { date: c.date };
-    row.credit_total_eok = c.totalLoan;
-    row.credit_kospi_eok = c.kospiLoan;
-    row.credit_kosdaq_eok = c.kosdaqLoan;
-    byDate.set(c.date, row);
+    push({
+      date: c.date,
+      credit_total_eok: c.totalLoan,
+      credit_kospi_eok: c.kospiLoan,
+      credit_kosdaq_eok: c.kosdaqLoan,
+    });
   }
-  const rows: Record<string, unknown>[] = [...byDate.values()].map((r) => ({
-    ...r,
-    updated_at: new Date().toISOString(),
-  }));
-  detail.fundsDays = rows.length;
-  detail.fundsLatest = rows.sort((a, b) => String(b.date).localeCompare(String(a.date)))[0] ?? null;
-  if (rows.length > 0) {
+  let total = 0;
+  for (const rows of groups.values()) {
     const { error } = await db.from("ant_funds_daily").upsert(rows, { onConflict: "date" });
     if (error) throw new Error(error.message);
+    total += rows.length;
   }
+  detail.fundsRows = total;
+  detail.fundsLatestDeposit = funds.at(-1) ?? null;
+  detail.creditLatest = credit.at(-1) ?? null;
   if (partial.length) throw new Error(partial.join(" / "));
-  if (rows.length === 0) throw new Error("FreeSIS 데이터가 비어 있음");
+  if (total === 0) throw new Error("예탁금·신용 데이터가 비어 있음");
 }
 
 /* ───────────────────────── 2. 댓글 ───────────────────────── */
