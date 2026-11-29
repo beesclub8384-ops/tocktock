@@ -117,7 +117,8 @@ interface FreeSISResponse {
  * 공공데이터포털보다 1일 빠르게 반영됩니다.
  */
 export async function fetchFreeSISRecentData(
-  days: number = 14
+  days: number = 14,
+  timeoutMs: number = 10000, // 개미 동향 cron 은 FreeSIS 가 느릴 때를 대비해 더 길게 준다
 ): Promise<CreditBalanceItem[]> {
   const now = new Date();
   const start = new Date(now);
@@ -143,7 +144,7 @@ export async function fetchFreeSISRecentData(
       },
     }),
     next: { revalidate: 3600 },
-    signal: AbortSignal.timeout(10000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
 
   if (!res.ok) {
@@ -219,7 +220,8 @@ export async function fetchFreeSISMarketFunds(days: number = 20): Promise<FreeSI
       },
     }),
     cache: "no-store",
-    signal: AbortSignal.timeout(15000),
+    // 2026-11-29 첫 실행에서 15초 시간 초과가 났다. FreeSIS 응답이 느릴 때가 있다.
+    signal: AbortSignal.timeout(40000),
   });
   if (!res.ok) throw new Error(`FreeSIS funds HTTP ${res.status}`);
   const json = (await res.json()) as { ds1?: FreeSISFundsRaw[] };

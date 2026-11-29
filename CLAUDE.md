@@ -353,7 +353,7 @@ Cron(8개): refresh-credit(평일 01:00 UTC), virtual-trading-scan(평일 07:00)
 - 저장소는 Redis 가 아니라 **Supabase**(프로젝트 `tocktock`, 테이블 `ant_*`). 원문 댓글이 계속 쌓이고 나중에 다시 검산해야 해서 지워지지 않는 DB 를 쓴다. RLS 만 켜고 정책 없음 → 서버 키로만 읽고 쓴다.
 - cron: `/api/cron/ant-trend-collect`(매일 10:00 UTC = 19:00 KST, 수집) → `/api/cron/ant-trend-classify`(10:30 UTC, Claude 분류·판정·주간 검사 표본). 실행 결과는 `ant_runs`, 출처별 상태는 `ant_sources.last_status` 에 남고 화면 5번 섹션에 보인다.
 - 행동: KIS 시장별 투자자매매동향(일별, FHPTJ04040000, `lib/kis-client.ts`) 개인 순매수(백만원→억원). FreeSIS 증시자금추이(STATSCU0100000060BO: 예탁금·미수금·반대매매) + 신용융자(0070BO). 모두 억원 저장.
-- 말: 유튜브 6채널(`ant_sources`, 박종훈 채널은 주식 영상만) + 네이버 종목토론방 5종목 글 제목(크롤링). 유형 9가지 + unrelated, 욕설은 따로 표시. 유형 정의는 `lib/ant-trend/types.ts`.
+- 말: 유튜브 6채널(`ant_sources`, 박종훈 채널은 주식 영상만) + 네이버 종목토론 5종목 글 제목. ⚠ 2026-09-10 네이버가 finance.naver.com 을 stock.naver.com 으로 옮겨 옛 board.naver HTML 은 302(표 없음) → m.stock.naver.com `/front-api/discussion/list` JSON 을 쓴다(`lib/ant-trend/naver-board.ts`). 유형 9가지 + unrelated, 욕설은 따로 표시. 유형 정의는 `lib/ant-trend/types.ts`.
 - 판정 규칙(`lib/ant-trend/summary-core.ts`, 순수 함수): 행동 = 최근 5거래일 코스피+코스닥 개인 순매수 합의 부호, 말 = 밝음(수익자랑·추격) vs 어두움(손절·분노·비관·냉소). 빠진 날은 0으로 채우지 않고 판정 보류. 규칙을 바꾸면 `npx tsx scripts/verify-ant-trend.ts` 를 돌린다.
 - 주간 검사(/ant-trend/review): 매주 50개 무작위 표본을 사람이 확인. `/reports` 와 같은 비밀번호 쿠키로 막는다(proxy.ts).
 
