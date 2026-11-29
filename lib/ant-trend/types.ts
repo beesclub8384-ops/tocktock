@@ -7,7 +7,7 @@
  * 금액은 전부 억원 단위로 저장·표시한다.
  */
 
-/** 댓글 유형 9가지 + 주식과 무관한 댓글 */
+/** 댓글 유형: 상태 9가지 + 상승·하락 전망 2가지 + 주식과 무관 */
 export const CATEGORIES = [
   "profit_brag",
   "chase",
@@ -18,6 +18,8 @@ export const CATEGORIES = [
   "despair",
   "cynical",
   "wait",
+  "bull_view",
+  "bear_view",
   "unrelated",
 ] as const;
 
@@ -33,6 +35,8 @@ export const CATEGORY_LABEL: Record<Category, string> = {
   despair: "비관·절망",
   cynical: "냉소·이탈",
   wait: "관망",
+  bull_view: "상승 전망",
+  bear_view: "하락 전망",
   unrelated: "주식과 무관",
 };
 
@@ -44,15 +48,20 @@ export const CATEGORY_GUIDE: Record<Category, string> = {
   avg_down: "떨어져서 더 샀다, 평단을 낮췄다",
   capitulate: "다 팔았다, 손절했다, 주식을 접는다 (실제로 판 행동이 있음)",
   anger: "세력·정부·기관·외국인 등 누군가를 향한 분노와 탓",
-  despair: "행동이나 탓 없이 희망이 없다는 말 (끝났다, 안 오른다)",
+  despair: "행동이나 탓 없이 희망이 없다는 감정 (끝났다, 이제 다 틀렸다)",
   cynical: "국장은 답 없다, 미장 간다 같은 냉소와 이탈",
-  wait: "현금 들고 기다린다, 지켜본다",
+  wait: "현금 들고 기다린다, 지켜본다, 오를지 내릴지 모르겠다며 방향 없이 묻는 글",
+  bull_view: "시장·종목이 오를 거라는 판단 (지금이 바닥이다, 곧 반등한다, 폭등 자리다)",
+  bear_view: "시장·종목이 더 내릴 거라는 판단 (아직 바닥 아니다, 더 빠진다, 버블 터진다)",
   unrelated: "주식·시장 심리와 관계없는 댓글 (영상 칭찬, 광고, 정치 잡담 등)",
 };
 
-/** 밝은 말 / 어두운 말. 버티기·물타기·관망은 어느 쪽에도 넣지 않고 옆에 따로 적는다. */
-export const BRIGHT: Category[] = ["profit_brag", "chase"];
-export const DARK: Category[] = ["capitulate", "anger", "despair", "cynical"];
+/**
+ * 밝은 말 / 어두운 말. 버티기·물타기·관망은 어느 쪽에도 넣지 않고 옆에 따로 적는다.
+ * 상승·하락 전망은 2026-11-29 태양님 지적으로 추가 ("지금이 바닥이다" 같은 글도 쓸 자료).
+ */
+export const BRIGHT: Category[] = ["profit_brag", "chase", "bull_view"];
+export const DARK: Category[] = ["capitulate", "anger", "despair", "cynical", "bear_view"];
 
 export type BehaviorSide = "buy" | "sell";
 export type MoodSide = "bright" | "dark" | "even";
