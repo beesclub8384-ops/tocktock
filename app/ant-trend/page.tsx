@@ -320,6 +320,10 @@ function Body({ data }: { data: NonNullable<Awaited<ReturnType<typeof load>>> })
           <Link href="/ant-trend/review" className="underline">
             주간 분류 검사 하러 가기 →
           </Link>
+          {" · "}
+          <Link href="/ant-trend/label" className="underline">
+            정답 달기 →
+          </Link>
         </p>
         <table className="w-full text-sm">
           <thead className="text-muted-foreground">
