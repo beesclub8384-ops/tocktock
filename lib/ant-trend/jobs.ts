@@ -125,10 +125,24 @@ async function collectMarket(db: SupabaseClient, detail: Detail): Promise<void> 
 }
 
 async function collectFunds(db: SupabaseClient, detail: Detail): Promise<void> {
-  const [funds, credit] = await Promise.all([
-    fetchFreeSISMarketFunds(20),
-    fetchFreeSISRecentData(20),
+  // FreeSIS 는 가끔 느리다 → 한 번 더 시도. 예탁금과 신용은 따로 실패할 수 있게 나눈다.
+  const retry = async <T,>(f: () => Promise<T>): Promise<T> => {
+    try {
+      return await f();
+    } catch {
+      await new Promise((r) => setTimeout(r, 3000));
+      return f();
+    }
+  };
+  const [fundsRes, creditRes] = await Promise.allSettled([
+    retry(() => fetchFreeSISMarketFunds(20)),
+    retry(() => fetchFreeSISRecentData(20, 40000)),
   ]);
+  const funds = fundsRes.status === "fulfilled" ? fundsRes.value : [];
+  const credit = creditRes.status === "fulfilled" ? creditRes.value : [];
+  const partial: string[] = [];
+  if (fundsRes.status === "rejected") partial.push(`예탁금·반대매매: ${errMsg(fundsRes.reason)}`);
+  if (creditRes.status === "rejected") partial.push(`신용융자: ${errMsg(creditRes.reason)}`);
   const byDate = new Map<string, Record<string, unknown>>();
   for (const f of funds) {
     byDate.set(f.date, {
@@ -152,9 +166,12 @@ async function collectFunds(db: SupabaseClient, detail: Detail): Promise<void> {
   }));
   detail.fundsDays = rows.length;
   detail.fundsLatest = rows.sort((a, b) => String(b.date).localeCompare(String(a.date)))[0] ?? null;
+  if (rows.length > 0) {
+    const { error } = await db.from("ant_funds_daily").upsert(rows, { onConflict: "date" });
+    if (error) throw new Error(error.message);
+  }
+  if (partial.length) throw new Error(partial.join(" / "));
   if (rows.length === 0) throw new Error("FreeSIS 데이터가 비어 있음");
-  const { error } = await db.from("ant_funds_daily").upsert(rows, { onConflict: "date" });
-  if (error) throw new Error(error.message);
 }
 
 /* ───────────────────────── 2. 댓글 ───────────────────────── */
