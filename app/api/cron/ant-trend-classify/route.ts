@@ -37,6 +37,8 @@ export async function GET(request: Request) {
     const c = await classifyPending(started.getTime() + CLASSIFY_BUDGET_MS);
     detail.classified = c.classified;
     if (c.failedBatches.length) errors.push(...c.failedBatches.map((m) => `classify: ${m}`));
+    // 참고 가격을 못 받으면 "10만 간다" 같은 댓글을 제대로 못 읽으니 오류로 남긴다
+    if (c.priceErrors.length) errors.push(...c.priceErrors.map((m) => `price: ${m}`));
   } catch (e) {
     errors.push(`classify: ${e instanceof Error ? e.message : String(e)}`);
   }

@@ -23,6 +23,7 @@ import {
   videoComments,
 } from "./youtube";
 import { fetchBoardPosts } from "./naver-board";
+import { fetchNaver } from "../rotation";
 import { classifyComments, judgeStockVideos, MODEL, type ClassifyInput } from "./classify";
 import { behaviorFor, kstDate, moodFor, quadrantFor, weekStart } from "./summary-core";
 import {
@@ -402,12 +403,69 @@ const CLASSIFY_BATCH = 80;
 const CLASSIFY_CONCURRENCY = 3;
 const CLASSIFY_MAX_PER_RUN = 1200;
 
-export async function classifyPending(deadlineMs: number): Promise<{ classified: number; failedBatches: string[] }> {
+/** 날짜별 종가 표 (참고 가격용) */
+type CloseSeries = { name: string; unit: string; points: { date: string; close: number }[] };
+
+function lastCloseOnOrBefore(points: { date: string; close: number }[], date: string) {
+  let hit: { date: string; close: number } | null = null;
+  for (const p of points) if (p.date <= date && (!hit || p.date > hit.date)) hit = p;
+  return hit;
+}
+
+/**
+ * 댓글이 말하는 가격("10만 간다")이 지금보다 높은지 낮은지 AI가 알 수 있게
+ * 코스피·코스닥(ant_market_daily)과 종토방 종목(네이버 일별 시세) 종가를 모은다.
+ * 못 받은 종목은 errors 에 남긴다 — 가격 없이 분류되면 조용히 틀리기 때문.
+ */
+async function loadReferencePrices(db: ReturnType<typeof requireDb>, fromDate: string) {
+  const series: CloseSeries[] = [];
+  const errors: string[] = [];
+  const { data: mk } = await db
+    .from("ant_market_daily")
+    .select("date,kospi_close,kosdaq_close")
+    .gte("date", addDays(fromDate, -10))
+    .order("date");
+  const rowsMk = (mk ?? []) as { date: string; kospi_close: number | null; kosdaq_close: number | null }[];
+  series.push({ name: "코스피", unit: "", points: rowsMk.filter((r) => r.kospi_close != null).map((r) => ({ date: r.date, close: r.kospi_close! })) });
+  series.push({ name: "코스닥", unit: "", points: rowsMk.filter((r) => r.kosdaq_close != null).map((r) => ({ date: r.date, close: r.kosdaq_close! })) });
+
+  const { data: boards } = await db.from("ant_sources").select("name,query").eq("kind", "naver_board");
+  const today = kstNow().date;
+  for (const b of (boards ?? []) as { name: string; query: string }[]) {
+    try {
+      const pts = await fetchNaver(b.query, addDays(fromDate, -10), today);
+      series.push({ name: b.name.replace(/^종토방\s*/, ""), unit: "원", points: pts });
+    } catch (e) {
+      errors.push(`${b.name}: ${errMsg(e)}`);
+    }
+  }
+  for (const s of series) if (!s.points.length) errors.push(`${s.name}: 가격 없음`);
+  return { series, errors };
+}
+
+function priceNoteFor(series: CloseSeries[], dates: string[]): string {
+  const lines: string[] = [];
+  for (const d of [...new Set(dates)].sort()) {
+    const parts = series
+      .map((s) => {
+        const p = lastCloseOnOrBefore(s.points, d);
+        return p ? `${s.name} ${Math.round(p.close).toLocaleString("ko-KR")}${s.unit}(${p.date})` : null;
+      })
+      .filter(Boolean);
+    if (parts.length) lines.push(`${d} 댓글: ${parts.join(", ")}`);
+  }
+  return lines.join("\n");
+}
+
+export async function classifyPending(
+  deadlineMs: number,
+): Promise<{ classified: number; failedBatches: string[]; priceErrors: string[] }> {
   const db = requireDb();
   const { data: rows, error } = await db
     .from("ant_comments")
-    .select("id,text,source_id,video_id,ant_sources(name),ant_videos(title)")
+    .select("id,text,kst_date,source_id,video_id,ant_sources(name),ant_videos(title)")
     .is("sentiment", null)
+    .order("kst_date", { ascending: true })
     .order("collected_at", { ascending: true })
     .limit(CLASSIFY_MAX_PER_RUN);
   if (error) throw new Error(error.message);
@@ -415,6 +473,7 @@ export async function classifyPending(deadlineMs: number): Promise<{ classified:
   type Row = {
     id: string;
     text: string;
+    kst_date: string;
     ant_sources: { name: string } | { name: string }[] | null;
     ant_videos: { title: string } | { title: string }[] | null;
   };
@@ -422,8 +481,11 @@ export async function classifyPending(deadlineMs: number): Promise<{ classified:
   const inputs: ClassifyInput[] = ((rows ?? []) as Row[]).map((r) => {
     const src = one(r.ant_sources)?.name ?? "";
     const vt = one(r.ant_videos)?.title;
-    return { id: r.id, text: r.text, context: vt ? `${src}: ${vt.slice(0, 60)}` : src };
+    return { id: r.id, text: r.text, date: r.kst_date, context: vt ? `${src}: ${vt.slice(0, 60)}` : src };
   });
+
+  const firstDate = inputs.reduce((m, x) => (x.date && x.date < m ? x.date : m), kstNow().date);
+  const prices = inputs.length ? await loadReferencePrices(db, firstDate) : { series: [], errors: [] };
 
   const batches: ClassifyInput[][] = [];
   for (let i = 0; i < inputs.length; i += CLASSIFY_BATCH) batches.push(inputs.slice(i, i + CLASSIFY_BATCH));
@@ -435,7 +497,7 @@ export async function classifyPending(deadlineMs: number): Promise<{ classified:
     while (next < batches.length && Date.now() < deadlineMs) {
       const b = batches[next++];
       try {
-        const results = await classifyComments(b);
+        const results = await classifyComments(b, priceNoteFor(prices.series, b.map((x) => x.date ?? "")));
         const now = new Date().toISOString();
         // 같은 분류끼리 묶어 한 번에 갱신
         const groups = new Map<string, string[]>();
@@ -463,7 +525,7 @@ export async function classifyPending(deadlineMs: number): Promise<{ classified:
     }
   }
   await Promise.all(Array.from({ length: CLASSIFY_CONCURRENCY }, worker));
-  return { classified, failedBatches: failed };
+  return { classified, failedBatches: failed, priceErrors: prices.errors };
 }
 
 /* ───────────────────────── 4. 날짜별 판정 ───────────────────────── */

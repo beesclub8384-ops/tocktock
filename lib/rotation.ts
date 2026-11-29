@@ -190,7 +190,7 @@ function ymd(d: string): string {
   return d.replace(/-/g, "");
 }
 
-async function fetchNaver(symbol: string, start: string, end: string): Promise<DailyPoint[]> {
+export async function fetchNaver(symbol: string, start: string, end: string): Promise<DailyPoint[]> {
   const url = `https://api.finance.naver.com/siseJson.naver?symbol=${encodeURIComponent(symbol)}&requestType=1&startTime=${ymd(start)}&endTime=${ymd(end)}&timeframe=day`;
   const res = await fetch(url, { headers: NAVER_HEADERS, signal: AbortSignal.timeout(12_000), cache: "no-store" });
   if (!res.ok) throw new Error(`네이버 ${symbol} HTTP ${res.status}`);
