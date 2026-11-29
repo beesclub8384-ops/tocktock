@@ -27,7 +27,7 @@ import { classifyComments, judgeStockVideos, MODEL, type ClassifyInput } from ".
 import { behaviorFor, kstDate, moodFor, quadrantFor, weekStart } from "./summary-core";
 import {
   REVIEW_SAMPLE_SIZE,
-  type Category,
+  type Sentiment,
   type MarketDailyRow,
   type SummaryRow,
 } from "./types";
@@ -407,7 +407,7 @@ export async function classifyPending(deadlineMs: number): Promise<{ classified:
   const { data: rows, error } = await db
     .from("ant_comments")
     .select("id,text,source_id,video_id,ant_sources(name),ant_videos(title)")
-    .is("category", null)
+    .is("sentiment", null)
     .order("collected_at", { ascending: true })
     .limit(CLASSIFY_MAX_PER_RUN);
   if (error) throw new Error(error.message);
@@ -437,18 +437,18 @@ export async function classifyPending(deadlineMs: number): Promise<{ classified:
       try {
         const results = await classifyComments(b);
         const now = new Date().toISOString();
-        // 같은 유형끼리 묶어 한 번에 갱신
+        // 같은 분류끼리 묶어 한 번에 갱신
         const groups = new Map<string, string[]>();
         for (const r of results) {
-          const k = `${r.category}|${r.profanity}`;
+          const k = `${r.sentiment}|${r.profanity}`;
           groups.set(k, [...(groups.get(k) ?? []), r.id]);
         }
         for (const [k, ids] of groups) {
-          const [category, prof] = k.split("|");
+          const [sentiment, prof] = k.split("|");
           const { error: upErr } = await db
             .from("ant_comments")
             .update({
-              category,
+              sentiment,
               has_profanity: prof === "true",
               classified_at: now,
               classifier_model: MODEL,
@@ -486,7 +486,7 @@ export async function summarizeRecent(): Promise<number> {
   type C = {
     kst_date: string;
     text: string;
-    category: Category;
+    sentiment: Sentiment;
     has_profanity: boolean | null;
     like_count: number | null;
     ant_sources: { name: string } | { name: string }[] | null;
@@ -494,9 +494,9 @@ export async function summarizeRecent(): Promise<number> {
   const comments = await selectAll<C>((a, b) =>
     db
       .from("ant_comments")
-      .select("kst_date,text,category,has_profanity,like_count,ant_sources(name)")
+      .select("kst_date,text,sentiment,has_profanity,like_count,ant_sources(name)")
       .gte("kst_date", from)
-      .not("category", "is", null)
+      .not("sentiment", "is", null)
       .order("kst_date")
       .range(a, b),
   );
@@ -506,14 +506,16 @@ export async function summarizeRecent(): Promise<number> {
 
   const rows: (SummaryRow & { computed_at: string })[] = [];
   for (let d = from; d <= today; d = addDays(d, 1)) {
-    const list = (byDate.get(d) ?? []).filter((c) => c.category !== "unrelated");
-    const counts: Partial<Record<Category, number>> = {};
-    for (const c of list) counts[c.category] = (counts[c.category] ?? 0) + 1;
+    const all = byDate.get(d) ?? [];
+    const list = all.filter((c) => c.sentiment !== "exclude"); // 빼기는 판정·표본에서 제외
+    const counts: Partial<Record<Sentiment, number>> = {};
+    for (const c of all) counts[c.sentiment] = (counts[c.sentiment] ?? 0) + 1;
 
     const samples: SummaryRow["samples"] = {};
-    for (const cat of Object.keys(counts) as Category[]) {
+    for (const cat of ["positive", "negative"] as Sentiment[]) {
+      if (!counts[cat]) continue;
       samples[cat] = list
-        .filter((c) => c.category === cat)
+        .filter((c) => c.sentiment === cat)
         .sort((x, y) => (y.like_count ?? 0) - (x.like_count ?? 0))
         .slice(0, SAMPLES_PER_CATEGORY)
         .map((c) => {
@@ -563,9 +565,9 @@ export async function ensureWeeklyReviewSample(): Promise<number> {
 
   const { data: cands, error } = await db
     .from("ant_comments")
-    .select("id,category")
+    .select("id,sentiment")
     .gte("kst_date", addDays(today, -7))
-    .not("category", "is", null)
+    .not("sentiment", "is", null)
     .limit(3000);
   if (error) throw new Error(error.message);
 
@@ -578,7 +580,7 @@ export async function ensureWeeklyReviewSample(): Promise<number> {
   const pick = pool.slice(0, need);
   if (!pick.length) return 0;
   const { error: insErr } = await db.from("ant_reviews").insert(
-    pick.map((p) => ({ comment_id: p.id, week_start: ws, ai_category: p.category })),
+    pick.map((p) => ({ comment_id: p.id, week_start: ws, ai_category: p.sentiment })),
   );
   if (insErr) throw new Error(insErr.message);
   return pick.length;

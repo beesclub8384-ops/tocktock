@@ -9,12 +9,10 @@
 import Link from "next/link";
 import { antTrendDb } from "@/lib/ant-trend/supabase";
 import {
-  BRIGHT,
-  CATEGORIES,
-  CATEGORY_LABEL,
-  DARK,
   QUADRANT_LABEL,
-  type Category,
+  SENTIMENT_GUIDE,
+  SENTIMENT_LABEL,
+  type Sentiment,
   type FundsDailyRow,
   type MarketDailyRow,
   type Quadrant,
@@ -89,28 +87,29 @@ function QuadrantGrid({ active }: { active: Quadrant | null }) {
       <div />
       <div className="text-center text-muted-foreground">행동: 판다 (순매도)</div>
       <div className="text-center text-muted-foreground">행동: 산다 (순매수)</div>
-      <div className="self-center pr-2 text-muted-foreground">말: 밝다</div>
+      <div className="self-center pr-2 text-muted-foreground">말: 긍정 많음</div>
       {cell("bright_sell")}
       {cell("bright_buy")}
-      <div className="self-center pr-2 text-muted-foreground">말: 어둡다</div>
+      <div className="self-center pr-2 text-muted-foreground">말: 부정 많음</div>
       {cell("dark_sell")}
       {cell("dark_buy")}
     </div>
   );
 }
 
+const SHOWN: Sentiment[] = ["positive", "negative"];
+
 function CategoryBars({ s }: { s: SummaryRow }) {
-  const total = s.total_comments || 0;
-  const cats = CATEGORIES.filter((c) => c !== "unrelated");
+  const total = s.total_comments || 0; // 긍정 + 부정
   return (
     <div className="space-y-2">
-      {cats.map((c) => {
+      {SHOWN.map((c) => {
         const n = s.category_counts?.[c] ?? 0;
         const pct = total ? (n / total) * 100 : 0;
-        const tone = BRIGHT.includes(c) ? "bg-red-400" : DARK.includes(c) ? "bg-blue-400" : "bg-gray-400";
+        const tone = c === "positive" ? "bg-red-400" : "bg-blue-400";
         return (
           <div key={c} className="flex items-center gap-3 text-sm">
-            <div className="w-24 shrink-0">{CATEGORY_LABEL[c]}</div>
+            <div className="w-24 shrink-0">{SENTIMENT_LABEL[c]}</div>
             <div className="h-3 flex-1 rounded bg-muted">
               <div className={`h-3 rounded ${tone}`} style={{ width: `${pct}%` }} />
             </div>
@@ -165,32 +164,32 @@ function Body({ data }: { data: NonNullable<Awaited<ReturnType<typeof load>>> })
         {latest ? (
           <p className="mb-4 text-sm text-muted-foreground">
             {latest.date} 기준 · 행동은 최근 5거래일 코스피+코스닥 개인 순매수 합{" "}
-            <b className={signColor(latest.indiv_net_5d_eok)}>{fmtEok(latest.indiv_net_5d_eok)}</b> · 말은 밝은 댓글{" "}
-            {latest.bright_count}개 vs 어두운 댓글 {latest.dark_count}개
-            {latest.quadrant == null && " · 판정 보류(자료 부족 또는 밝음·어두움 동률)"}
+            <b className={signColor(latest.indiv_net_5d_eok)}>{fmtEok(latest.indiv_net_5d_eok)}</b> · 말은 긍정 댓글{" "}
+            {latest.bright_count}개 vs 부정 댓글 {latest.dark_count}개
+            {latest.quadrant == null && " · 판정 보류(자료 부족 또는 긍정·부정 동률)"}
           </p>
         ) : (
           <p className="mb-4 text-sm text-muted-foreground">아직 판정이 없습니다. 첫 수집 후 생깁니다.</p>
         )}
         <QuadrantGrid active={latest?.quadrant ?? null} />
         <p className="mt-3 text-xs text-muted-foreground">
-          밝은 말 = 수익 자랑·추격·상승 전망 / 어두운 말 = 손절·분노·비관·냉소·하락 전망. 버티기·물타기·관망은 칸 판정에 넣지 않고 아래에 따로 보여 줍니다.
+          긍정 = {SENTIMENT_GUIDE.positive}. 부정 = {SENTIMENT_GUIDE.negative}. 빼기(시장 방향과 관계없는 글)는 세지 않습니다.
         </p>
       </section>
 
       {/* 2. 말 */}
       {latest && latest.total_comments > 0 && (
         <section>
-          <h2 className="mb-2 text-xl font-semibold">2. 말: 댓글은 어떤 상태인가 ({latest.date})</h2>
+          <h2 className="mb-2 text-xl font-semibold">2. 말: 댓글은 긍정인가 부정인가 ({latest.date})</h2>
           <p className="mb-4 text-sm text-muted-foreground">
-            주식 관련 댓글 {latest.total_comments}개 · 욕설 섞인 댓글{" "}
+            긍정·부정 댓글 {latest.total_comments}개 (빼기 {latest.category_counts?.exclude ?? 0}개는 제외) · 욕설 섞인 댓글{" "}
             {latest.total_comments ? Math.round((latest.profanity_count / latest.total_comments) * 100) : 0}%
           </p>
           <CategoryBars s={latest} />
           <div className="mt-8 space-y-5">
-            {CATEGORIES.filter((c) => c !== "unrelated" && (latest.samples?.[c]?.length ?? 0) > 0).map((c: Category) => (
+            {SHOWN.filter((c) => (latest.samples?.[c]?.length ?? 0) > 0).map((c) => (
               <div key={c}>
-                <div className="mb-1 text-sm font-semibold">{CATEGORY_LABEL[c]} — 대표 댓글 원문</div>
+                <div className="mb-1 text-sm font-semibold">{SENTIMENT_LABEL[c]} — 대표 댓글 원문</div>
                 <ul className="space-y-1 text-sm">
                   {latest.samples[c]!.map((x, i) => (
                     <li key={i} className="border-l-2 pl-3">
@@ -288,14 +287,13 @@ function Body({ data }: { data: NonNullable<Awaited<ReturnType<typeof load>>> })
                 <th className="py-2 text-left">날짜</th>
                 <th className="text-left">칸</th>
                 <th className="text-right">5일 개인 순매수</th>
-                <th className="text-right">밝음/어두움</th>
-                <th className="text-right">버티기·물타기·관망</th>
+                <th className="text-right">긍정/부정</th>
+                <th className="text-right">빼기</th>
                 <th className="text-right">댓글 수</th>
               </tr>
             </thead>
             <tbody>
               {data.summary.map((s) => {
-                const side = (s.category_counts?.hold ?? 0) + (s.category_counts?.avg_down ?? 0) + (s.category_counts?.wait ?? 0);
                 return (
                   <tr key={s.date} className="border-b">
                     <td className="py-1.5">{s.date}</td>
@@ -304,7 +302,7 @@ function Body({ data }: { data: NonNullable<Awaited<ReturnType<typeof load>>> })
                     <td className="text-right">
                       {s.bright_count}/{s.dark_count}
                     </td>
-                    <td className="text-right">{side}</td>
+                    <td className="text-right">{s.category_counts?.exclude ?? 0}</td>
                     <td className="text-right">{s.total_comments}</td>
                   </tr>
                 );
@@ -366,7 +364,7 @@ function Body({ data }: { data: NonNullable<Awaited<ReturnType<typeof load>>> })
           <li>댓글을 쓰는 사람은 개인투자자의 일부입니다. 그래서 말은 반드시 돈의 움직임과 같이 봅니다.</li>
           <li>통계의 &quot;개인&quot;에는 큰손 개인도 섞여 있습니다.</li>
           <li>개인이 산 만큼 누군가는 팔았습니다. 순매수 하나로 심리를 단정하지 않습니다.</li>
-          <li>댓글 유형은 AI가 나눕니다. 매주 50개를 사람이 검사해 틀린 비율을 기록합니다.</li>
+          <li>댓글의 긍정·부정·빼기는 AI가 나눕니다. 매주 50개를 사람이 검사해 틀린 비율을 기록합니다.</li>
           <li>종목토론방은 글 제목만 읽습니다.</li>
         </ul>
       </section>

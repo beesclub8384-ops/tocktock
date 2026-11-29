@@ -7,7 +7,30 @@
  * 금액은 전부 억원 단위로 저장·표시한다.
  */
 
-/** 댓글 유형: 상태 9가지 + 상승·하락 전망 2가지 + 주식과 무관 */
+/**
+ * 댓글 분류 (2026-11-29 태양님 결정): 긍정 / 부정 / 빼기 세 가지.
+ * 판정과 화면은 이것만 쓴다. 아래 11가지 유형(CATEGORIES)은 예전 기록용으로만 남겨 둔다.
+ */
+export const SENTIMENTS = ["positive", "negative", "exclude"] as const;
+export type Sentiment = (typeof SENTIMENTS)[number];
+
+export const SENTIMENT_LABEL: Record<Sentiment, string> = {
+  positive: "긍정",
+  negative: "부정",
+  exclude: "빼기",
+};
+
+/** 분류 기준 — 태양님이 직접 단 정답(ant_gold)에서 뽑은 규칙. AI 지시문과 화면 설명에 같이 쓴다. */
+export const SENTIMENT_GUIDE: Record<Sentiment, string> = {
+  positive:
+    "시장·종목이 오를 거라는 기대나 판단, 시장에 좋은 소식을 기대하는 글 (매수 적기, 장대봉 나올 자리, 종전 소식만 남았다, 수익 자랑)",
+  negative:
+    "시장·종목이 내린다는 이야기나 예상, 손실·후회·항복, 하락에 지고 있는 사람의 하소연 (떡락하네, 그때 팔걸, 살려주세요)",
+  exclude:
+    "시장 방향과 관계없는 글 (영상 인사·감사, 광고, 정치·역사·집회, 남 얘기·말다툼, 뜻을 알 수 없는 짧은 글)",
+};
+
+/** (예전 기록용) 11가지 유형 — 새 분류에는 쓰지 않는다 */
 export const CATEGORIES = [
   "profit_brag",
   "chase",
@@ -62,16 +85,17 @@ export const CATEGORY_GUIDE: Record<Category, string> = {
  */
 export const BRIGHT: Category[] = ["profit_brag", "chase", "bull_view"];
 export const DARK: Category[] = ["capitulate", "anger", "despair", "cynical", "bear_view"];
+// ↑ 예전 기록용. 지금 판정은 긍정(=밝음) / 부정(=어두움) 개수로 한다.
 
 export type BehaviorSide = "buy" | "sell";
 export type MoodSide = "bright" | "dark" | "even";
 export type Quadrant = "bright_sell" | "bright_buy" | "dark_sell" | "dark_buy";
 
 export const QUADRANT_LABEL: Record<Quadrant, { title: string; desc: string }> = {
-  bright_sell: { title: "좋다면서 판다", desc: "댓글은 밝은데 개인은 순매도" },
-  bright_buy: { title: "확신하고 산다", desc: "댓글도 밝고 개인도 순매수" },
-  dark_sell: { title: "포기하고 떠난다", desc: "댓글도 어둡고 개인도 순매도" },
-  dark_buy: { title: "겁나지만 산다", desc: "댓글은 어두운데 개인은 순매수" },
+  bright_sell: { title: "좋다면서 판다", desc: "댓글은 긍정이 많은데 개인은 순매도" },
+  bright_buy: { title: "확신하고 산다", desc: "댓글도 긍정이 많고 개인도 순매수" },
+  dark_sell: { title: "포기하고 떠난다", desc: "댓글도 부정이 많고 개인도 순매도" },
+  dark_buy: { title: "겁나지만 산다", desc: "댓글은 부정이 많은데 개인은 순매수" },
 };
 
 /** 행동 판정에 쓰는 거래일 수 (태양님 확정: 5일) */
@@ -112,10 +136,10 @@ export interface SummaryRow {
   quadrant: Quadrant | null;
   indiv_net_5d_eok: number | null;
   trading_days_used: number;
-  total_comments: number;
-  bright_count: number;
-  dark_count: number;
+  total_comments: number; // 긍정 + 부정 (빼기 제외)
+  bright_count: number; // 긍정 개수
+  dark_count: number; // 부정 개수
   profanity_count: number;
-  category_counts: Partial<Record<Category, number>>;
-  samples: Partial<Record<Category, { text: string; source: string }[]>>;
+  category_counts: Partial<Record<Sentiment, number>>; // 빼기 개수도 같이 남긴다
+  samples: Partial<Record<Sentiment, { text: string; source: string }[]>>;
 }
