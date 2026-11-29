@@ -102,7 +102,7 @@
     },
     {
       "path": "/api/cron/ant-trend-classify",
-      "schedule": "30 10 * * *"
+      "schedule": "30 11 * * *"
     }
   ]
 }
