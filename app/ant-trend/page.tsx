@@ -174,7 +174,7 @@ function Body({ data }: { data: NonNullable<Awaited<ReturnType<typeof load>>> })
         )}
         <QuadrantGrid active={latest?.quadrant ?? null} />
         <p className="mt-3 text-xs text-muted-foreground">
-          밝은 말 = 수익 자랑·추격 / 어두운 말 = 손절·분노·비관·냉소. 버티기·물타기·관망은 칸 판정에 넣지 않고 아래에 따로 보여 줍니다.
+          밝은 말 = 수익 자랑·추격·상승 전망 / 어두운 말 = 손절·분노·비관·냉소·하락 전망. 버티기·물타기·관망은 칸 판정에 넣지 않고 아래에 따로 보여 줍니다.
         </p>
       </section>
 

@@ -36,6 +36,9 @@ assert.deepEqual(moodFor({ profit_brag: 3, chase: 2, despair: 4, hold: 50 }), { 
 assert.deepEqual(moodFor({ anger: 3, cynical: 3, chase: 5 }), { side: "dark", bright: 5, dark: 6 });
 assert.equal(moodFor({ chase: 2, capitulate: 2 }).side, "even");
 assert.equal(moodFor({ hold: 10, wait: 3 }).side, null);
+// 전망 유형: 상승 전망은 밝음, 하락 전망은 어두움 (2026-11-29 추가)
+assert.deepEqual(moodFor({ bull_view: 4, bear_view: 1, chase: 1 }), { side: "bright", bright: 5, dark: 1 });
+assert.deepEqual(moodFor({ bull_view: 2, bear_view: 5 }), { side: "dark", bright: 2, dark: 5 });
 
 assert.equal(quadrantFor("buy", "dark"), "dark_buy");
 assert.equal(quadrantFor("sell", "bright"), "bright_sell");
