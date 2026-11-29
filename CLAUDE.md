@@ -355,6 +355,7 @@ Cron(8개): refresh-credit(평일 01:00 UTC), virtual-trading-scan(평일 07:00)
 - 행동: KIS 시장별 투자자매매동향(일별, FHPTJ04040000, `lib/kis-client.ts`) 개인 순매수(백만원→억원). FreeSIS 증시자금추이(STATSCU0100000060BO: 예탁금·미수금·반대매매) + 신용융자(0070BO). 모두 억원 저장.
 - 말: 유튜브 6채널(`ant_sources`, 박종훈 채널은 주식 영상만) + 네이버 종목토론 5종목 글 제목. ⚠ 2026-09-10 네이버가 finance.naver.com 을 stock.naver.com 으로 옮겨 옛 board.naver HTML 은 302(표 없음) → m.stock.naver.com `/front-api/discussion/list` JSON 을 쓴다(`lib/ant-trend/naver-board.ts`). 댓글은 **긍정 / 부정 / 빼기 세 가지**(2026-11-29 태양님 결정, `ant_comments.sentiment`), 욕설은 따로 표시. 기준은 `lib/ant-trend/types.ts` 의 SENTIMENT_GUIDE — 태양님이 직접 단 정답(`ant_gold` 테이블)에서 뽑았다. 정답 원문을 AI 지시문에 넣지 말 것(맞히기 시험이 무의미해짐). 예전 11가지 유형(`category` 칸)은 기록용으로만 남아 있다.
 - 판정 규칙(`lib/ant-trend/summary-core.ts`, 순수 함수): 행동 = 최근 5거래일 코스피+코스닥 개인 순매수 합의 부호, 말 = 긍정 개수 vs 부정 개수(빼기는 세지 않음). 빠진 날은 0으로 채우지 않고 판정 보류. 규칙을 바꾸면 `npx tsx scripts/verify-ant-trend.ts` 를 돌린다.
+- ⏸ AI 멈춤 스위치: `lib/ant-trend/classify.ts` 의 `AI_PAUSED`(2026-11-29 true, 태양님 요청). true 면 Claude 를 부르지 않는다(분류·박종훈 영상 판정 모두). 수집은 계속되고 분류 안 된 댓글은 쌓인다. 다시 켜기 전에 종토방 300개 한도 문제(하이닉스·삼성은 하루 중 몇 시간치만 들어옴)부터 해결할 것.
 - 주간 검사(/ant-trend/review): 매주 50개 무작위 표본을 사람이 확인. `/reports` 와 같은 비밀번호 쿠키로 막는다(proxy.ts).
 
 ---

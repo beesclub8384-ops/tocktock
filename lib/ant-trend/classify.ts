@@ -12,7 +12,15 @@ import { SENTIMENTS, SENTIMENT_GUIDE, SENTIMENT_LABEL, SENTIMENT_RULES, type Sen
 /** TockTock 의 다른 기능(futures-claude-analyzer)에서 이미 쓰는 모델. 바꾸려면 ANT_TREND_MODEL. */
 export const MODEL = process.env.ANT_TREND_MODEL || "claude-sonnet-4-5-20250929";
 
+/**
+ * AI 멈춤 스위치 (2026-11-29 태양님 요청: AI 사용료가 안 나가게 멈춰 두기).
+ * true 이면 개미 동향은 Claude 를 한 번도 부르지 않는다. 수집(무료)은 계속되고,
+ * 분류 안 된 댓글은 쌓여 있다가 false 로 바꾸면 그때 분류된다.
+ */
+export const AI_PAUSED = true;
+
 function client(): Anthropic {
+  if (AI_PAUSED) throw new Error("개미 동향 AI 멈춤 중 (AI_PAUSED)");
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) throw new Error("ANTHROPIC_API_KEY 환경변수가 없습니다");
   return new Anthropic({ apiKey });

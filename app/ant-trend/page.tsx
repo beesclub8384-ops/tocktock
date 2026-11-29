@@ -8,6 +8,7 @@
  */
 import Link from "next/link";
 import { antTrendDb } from "@/lib/ant-trend/supabase";
+import { AI_PAUSED } from "@/lib/ant-trend/classify";
 import {
   QUADRANT_LABEL,
   SENTIMENT_GUIDE,
@@ -133,6 +134,11 @@ export default async function AntTrendPage() {
         <p className="mt-2 text-muted-foreground">
           개인투자자가 <b>말로는</b> 어떻고 <b>돈으로는</b> 어떻게 움직이는지 나란히 봅니다. 예측은 하지 않습니다.
         </p>
+        {AI_PAUSED && (
+          <p className="mt-3 rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-800">
+            지금은 AI 분류를 멈춰 두었습니다. 댓글 수집은 계속되지만 새 댓글은 긍정·부정으로 나뉘지 않아 판정에 들어가지 않습니다.
+          </p>
+        )}
       </header>
 
       {!data ? (
