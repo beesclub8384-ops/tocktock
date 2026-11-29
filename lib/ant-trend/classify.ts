@@ -7,7 +7,7 @@
  * - 답이 형식에 안 맞는 댓글은 비워 두고 다음 실행 때 다시 시도한다.
  */
 import Anthropic from "@anthropic-ai/sdk";
-import { SENTIMENTS, SENTIMENT_GUIDE, SENTIMENT_LABEL, type Sentiment } from "./types";
+import { SENTIMENTS, SENTIMENT_GUIDE, SENTIMENT_LABEL, SENTIMENT_RULES, type Sentiment } from "./types";
 
 /** TockTock 의 다른 기능(futures-claude-analyzer)에서 이미 쓰는 모델. 바꾸려면 ANT_TREND_MODEL. */
 export const MODEL = process.env.ANT_TREND_MODEL || "claude-sonnet-4-5-20250929";
@@ -29,10 +29,13 @@ const GUIDE_LINES = SENTIMENTS.map(
   (c) => `- ${c} (${SENTIMENT_LABEL[c]}): ${SENTIMENT_GUIDE[c]}`,
 ).join("\n");
 
+const RULE_LINES = SENTIMENT_RULES.map((r) => `- ${r}`).join("\n");
+
 export interface ClassifyInput {
   id: string;
   text: string;
   context?: string; // 예: "종토방 삼성전자", "유튜브 삼프로TV: 영상 제목"
+  date?: string; // 댓글 날짜 KST (YYYY-MM-DD)
 }
 
 export interface ClassifyOutput {
@@ -41,10 +44,13 @@ export interface ClassifyOutput {
   profanity: boolean;
 }
 
-export async function classifyComments(items: ClassifyInput[]): Promise<ClassifyOutput[]> {
+/**
+ * priceNote: 날짜별 참고 가격(직전 종가). 없으면 가격 비교 규칙을 못 쓰니 부르는 쪽에서 기록을 남긴다.
+ */
+export async function classifyComments(items: ClassifyInput[], priceNote = ""): Promise<ClassifyOutput[]> {
   if (items.length === 0) return [];
   const list = items
-    .map((it, i) => `${i}\t[${it.context ?? ""}]\t${it.text.replace(/\s+/g, " ").slice(0, 400)}`)
+    .map((it, i) => `${i}\t[${it.date ?? ""} ${it.context ?? ""}]\t${it.text.replace(/\s+/g, " ").slice(0, 400)}`)
     .join("\n");
 
   const prompt = `한국 주식 개인투자자의 댓글을 세 가지로 나눕니다.
@@ -53,15 +59,15 @@ export async function classifyComments(items: ClassifyInput[]): Promise<Classify
 ${GUIDE_LINES}
 
 규칙:
-- 시장·종목이 내린다는 말, 손실·후회·하소연은 어느 게시판에 있든 negative 입니다.
-  (하락에 돈을 거는 상품 게시판이라도 "떡락하네"는 negative)
-- 좋은 소식(전쟁 끝, 금리 인하 등)을 기대하는 말은 positive 입니다.
-- 반어·비꼼은 실제 뜻으로 판단합니다.
-- 방향 판단 없이 남을 비웃거나 말다툼하는 글, 인사·감사, 광고, 정치·역사 이야기는 exclude 입니다.
-- 정말 애매하면 exclude 입니다.
+${RULE_LINES}
+- 좋은 소식(전쟁 끝, 금리 인하 등)을 기대하는 말은 positive.
+- 반어·비꼼은 겉말이 아니라 실제 뜻으로 판단합니다.
 - profanity: 욕설·비속어(초성 욕 포함)가 있으면 true.
 
-각 줄은 "번호<TAB>[출처]<TAB>댓글" 입니다.
+참고 가격 (댓글 날짜 기준 직전 거래일 종가):
+${priceNote || "(가격 정보 없음)"}
+
+각 줄은 "번호<TAB>[날짜 출처]<TAB>댓글" 입니다.
 ${list}
 
 JSON 배열만 답하세요. 형식: [{"i":0,"s":"positive","p":false}, ...] — 모든 번호를 한 번씩.`;
