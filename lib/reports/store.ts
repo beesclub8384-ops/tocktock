@@ -17,6 +17,9 @@ const KEY = {
   // 설계서 6장 표에 없는 키. /reports 의 Blob 사용량 표시용 누적 바이트.
   // Blob list() 로 매번 세면 월 2,000회 한도를 갉아먹어서 저장할 때 더한다.
   blobBytes: "reports:blobBytes",
+  // 설계서 6장 표에 없는 키. hash — 필드=sourceId, 값=그 출처가 오류 없이 끝난 마지막 시각(ISO).
+  // /reports 오류 상자에서 이미 해결된 오류를 숨기는 데 쓴다 (lib/reports/errors-filter.ts)
+  lastOk: "reports:lastOk",
 };
 
 const MAX_ERRORS = 100;
@@ -87,6 +90,16 @@ export async function pushError(error: ReportError): Promise<void> {
 
 export async function listErrors(limit = 5): Promise<ReportError[]> {
   return redis.lrange<ReportError>(KEY.errors, 0, limit - 1);
+}
+
+/** 출처가 오류 없이 수집을 마친 시각 기록 */
+export async function setSourceOk(sourceId: string, at: string): Promise<void> {
+  await redis.hset(KEY.lastOk, { [sourceId]: at });
+}
+
+/** 출처별 마지막 성공 시각. 키가 없으면 null */
+export async function getSourceOkMap(): Promise<Record<string, string> | null> {
+  return redis.hgetall<Record<string, string>>(KEY.lastOk);
 }
 
 export async function setLastRun(run: LastRun): Promise<void> {

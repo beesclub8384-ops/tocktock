@@ -5,9 +5,11 @@ import {
   getBlobBytes,
   getLastRun,
   getNextRelease,
+  getSourceOkMap,
   listErrors,
   listRecords,
 } from "@/lib/reports/store";
+import { lastOkBySource, unresolvedErrors } from "@/lib/reports/errors-filter";
 import { StatusButton } from "./status-button";
 
 export const metadata: Metadata = {
@@ -40,16 +42,19 @@ function formatKst(iso: string): string {
  * 요약·해석은 하지 않는다. 원문을 받아 두고 상태만 표시한다.
  */
 export default async function ReportsPage() {
-  const [records, lastRun, errors, blobBytes, nextDates] = await Promise.all([
+  const [records, lastRun, recentErrors, okMap, blobBytes, nextDates] = await Promise.all([
     listRecords(),
     getLastRun(),
-    listErrors(5),
+    listErrors(50),
+    getSourceOkMap(),
     getBlobBytes(),
     Promise.all(
       REPORT_SOURCES.map(async (s) => ({ source: s, date: await getNextRelease(s.id) }))
     ),
   ]);
 
+  // 같은 출처가 나중에 오류 없이 수집을 마친 오류는 해결된 것으로 보고 숨긴다 (기록은 Redis 에 그대로 남음)
+  const errors = unresolvedErrors(recentErrors, lastOkBySource(okMap, lastRun), 5);
   const newCount = records.filter((r) => r.status === "new").length;
   const upcoming = nextDates
     .filter((n): n is { source: (typeof REPORT_SOURCES)[number]; date: string } => n.date !== null)
@@ -77,7 +82,7 @@ export default async function ReportsPage() {
 
       {errors.length > 0 && (
         <div className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
-          <strong className="block mb-2">최근 오류 {errors.length}건</strong>
+          <strong className="block mb-2">해결 안 된 오류 {errors.length}건</strong>
           <ul className="space-y-1">
             {errors.map((e, i) => (
               <li key={`${e.at}-${i}`} className="break-words">

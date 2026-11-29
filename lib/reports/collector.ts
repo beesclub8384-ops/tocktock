@@ -5,7 +5,7 @@ import { detectRss } from "./detectors/rss";
 import { detectSchedule } from "./detectors/schedule";
 import { daysBetween, fetchWithRetry, safeUrl, toEtDate, todayEt } from "./fetcher";
 import { REPORT_SOURCES } from "./sources";
-import { pushError, saveRecord, setLastRun } from "./store";
+import { pushError, saveRecord, setLastRun, setSourceOk } from "./store";
 import type {
   Candidate,
   DetectContext,
@@ -142,6 +142,10 @@ async function runSource(source: SourceConfig, seed: boolean, today: string): Pr
   const at = new Date().toISOString();
   for (const message of summary.errors) {
     await pushError({ sourceId: source.id, at, message });
+  }
+  if (summary.errors.length === 0) {
+    // 오류 없이 끝난 시각 — /reports 에서 이보다 앞선 오류는 "해결됨"으로 숨긴다
+    await setSourceOk(source.id, at);
   }
   return summary;
 }
