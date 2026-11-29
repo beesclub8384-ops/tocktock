@@ -24,7 +24,7 @@ import {
 } from "./youtube";
 import { fetchBoardPosts } from "./naver-board";
 import { fetchNaver } from "../rotation";
-import { classifyComments, judgeStockVideos, MODEL, type ClassifyInput } from "./classify";
+import { AI_PAUSED, classifyComments, judgeStockVideos, MODEL, type ClassifyInput } from "./classify";
 import { behaviorFor, kstDate, moodFor, quadrantFor, weekStart } from "./summary-core";
 import {
   REVIEW_SAMPLE_SIZE,
@@ -277,7 +277,8 @@ async function collectYoutube(db: SupabaseClient, src: SourceRow): Promise<numbe
   }
 
   // "주식 영상만" 채널: 아직 판정 안 된 영상을 판정
-  if (src.stock_only && vids.length) {
+  // AI 멈춤 중이면 판정을 건너뛴다 → 판정 안 된 영상은 댓글을 모으지 않는다
+  if (src.stock_only && vids.length && !AI_PAUSED) {
     const { data: pending } = await db
       .from("ant_videos")
       .select("video_id,title,description")
@@ -459,7 +460,8 @@ function priceNoteFor(series: CloseSeries[], dates: string[]): string {
 
 export async function classifyPending(
   deadlineMs: number,
-): Promise<{ classified: number; failedBatches: string[]; priceErrors: string[] }> {
+): Promise<{ classified: number; failedBatches: string[]; priceErrors: string[]; paused?: boolean }> {
+  if (AI_PAUSED) return { classified: 0, failedBatches: [], priceErrors: [], paused: true };
   const db = requireDb();
   const { data: rows, error } = await db
     .from("ant_comments")
