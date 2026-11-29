@@ -149,18 +149,19 @@ async function collectFunds(db: SupabaseClient, detail: Detail): Promise<void> {
   detail.fundsSource = "freesis";
 
   // FreeSIS 에 못 닿으면(2026-11-29 Vercel 에서 fetch failed) 공공데이터포털로 대신 받는다.
-  // 공공데이터는 하루쯤 늦게 올라오고, 미수금·반대매매 칸은 아직 연결 전이라 비워 둔다.
+  // 공공데이터는 FreeSIS 보다 하루쯤 늦게 올라온다.
   if (fundsRes.status === "rejected") {
     detail.freesisFundsError = errMsg(fundsRes.reason);
     try {
       const alt = await fetchDataGoKrMarketFunds(30);
-      detail.dataGoKrFundsKeys = alt.rawKeys; // 미수금·반대매매 칸 이름 확인용
+      detail.dataGoKrFundsKeys = alt.rawKeys;
+      detail.dataGoKrFundsRawSample = alt.rawSample; // 원본값 (단위 확인용)
       funds = alt.items.map((x) => ({
         date: x.date,
         depositEok: x.depositEok,
-        unpaidEok: null as unknown as number,
-        forcedSaleEok: null as unknown as number,
-        forcedRatioPct: null as unknown as number,
+        unpaidEok: x.unpaidEok as number,
+        forcedSaleEok: x.forcedSaleEok as number,
+        forcedRatioPct: x.forcedRatioPct as number,
       }));
       detail.fundsSource = "data.go.kr";
     } catch (e) {

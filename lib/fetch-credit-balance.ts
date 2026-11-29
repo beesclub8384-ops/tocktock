@@ -245,14 +245,27 @@ export async function fetchFreeSISMarketFunds(days: number = 20): Promise<FreeSI
  * (GetKofiaStatisticsInfoService/getSecuritiesMarketTotalCapitalInfo).
  * 신용융자(getGrantingOfCreditBalanceInfo)와 같은 서비스라 DATA_GO_KR_API_KEY 를 같이 쓴다.
  *
- * - 투자자예탁금 칸 이름: invrDpsgAmt (원 단위) — 공개 저장소 drakedog-kr/hatzze 실측 기준.
- * - 미수금·반대매매 칸 이름은 아직 확인 전이라 쓰지 않는다. 대신 첫 행의 칸 이름 목록(rawKeys)을
- *   돌려줘 run 로그에 남기고, 확인한 뒤 붙인다 (추측한 칸 이름으로 조용히 빈 값을 넣지 않기 위해).
+ * 칸 이름 (2026-11-29 실제 응답에서 확인, 순서도 FreeSIS 화면과 같음):
+ *   invrDpsgAmt 투자자예탁금 / onbdDrvPrdTrRcAdvAmt 장내파생 예수금 / toCstRpchCndBndSlgBal RP 매도잔고
+ *   brkTrdUcolMny 위탁매매 미수금 / brkTrdUcolMnyVsOppsTrdAmt 미수금 대비 반대매매금액
+ *   ucolMnyVsOppsTrdRlImpt 반대매매 비중(%)
+ * 금액 단위: 원 (예탁금 835,107억원 = 83.5조원, 2026-11-25 — 언론 보도 수준과 맞음).
+ *   미수금·반대매매도 원으로 보고 억원으로 바꾼다. 첫 실행 값(rawSample)을 run 로그에 남겨 확인한다.
  * 왜 필요한가: 2026-11-29 Vercel 에서 FreeSIS 로 가는 연결이 "fetch failed" 로 실패했다.
  */
 export async function fetchDataGoKrMarketFunds(
   days: number = 30,
-): Promise<{ items: { date: string; depositEok: number }[]; rawKeys: string[] }> {
+): Promise<{
+  items: {
+    date: string;
+    depositEok: number;
+    unpaidEok: number | null;
+    forcedSaleEok: number | null;
+    forcedRatioPct: number | null;
+  }[];
+  rawKeys: string[];
+  rawSample: Record<string, string> | null;
+}> {
   const apiKey = process.env.DATA_GO_KR_API_KEY;
   if (!apiKey) throw new Error("DATA_GO_KR_API_KEY 환경변수가 없습니다");
   const begin = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10).replace(/-/g, "");
@@ -276,12 +289,21 @@ export async function fetchDataGoKrMarketFunds(
     throw new Error(`공공데이터 증시자금: ${json.response?.header?.resultMsg ?? "응답 오류"}`);
   }
   const rows = json.response?.body?.items?.item ?? [];
+  const toEokOrNull = (v?: string) => {
+    if (v == null || v === "") return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.round(n / 100_000_000) : null; // 원 → 억원
+  };
   const items = rows
     .filter((r) => /^\d{8}$/.test(r.basDt ?? "") && Number(r.invrDpsgAmt) > 0)
     .map((r) => ({
       date: formatDate(r.basDt!),
       depositEok: Math.round(Number(r.invrDpsgAmt) / 100_000_000), // 원 → 억원
+      unpaidEok: toEokOrNull(r.brkTrdUcolMny),
+      forcedSaleEok: toEokOrNull(r.brkTrdUcolMnyVsOppsTrdAmt),
+      forcedRatioPct: r.ucolMnyVsOppsTrdRlImpt ? Number(r.ucolMnyVsOppsTrdRlImpt) : null,
     }))
     .sort((a, b) => a.date.localeCompare(b.date));
-  return { items, rawKeys: rows[0] ? Object.keys(rows[0]) : [] };
+  const latest = [...rows].sort((a, b) => String(b.basDt).localeCompare(String(a.basDt)))[0];
+  return { items, rawKeys: rows[0] ? Object.keys(rows[0]) : [], rawSample: latest ?? null };
 }
