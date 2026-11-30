@@ -1,0 +1,48 @@
+/**
+ * 투자자 세부 동향 수집 cron — 대형주(시총 1조원 이상).
+ * 평일 다음 날 아침 KST 07시대 (UTC 22시, 월~금). 중소형주 수집(08시대)과 시간대를 나눠
+ * KIS 호출 한도가 겹치지 않게 한다.
+ *
+ * 종목 목록: lib/investor-detail-universe.ts (7일마다 갱신, 실패 시 예전 목록 사용)
+ * Redis: investor-detail:{종목코드}, 상태 investor-detail:collect-status-large
+ */
+import { NextResponse } from "next/server";
+import { redis } from "@/lib/redis";
+import { INVESTOR_DETAIL_STATUS_LARGE_KEY } from "@/lib/investor-detail";
+import { loadLargeCapUniverse } from "@/lib/investor-detail-universe";
+import { runInvestorDetailCollect } from "@/lib/investor-detail-collect";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 300;
+
+const LOCK_KEY = "lock:cron:investor-detail-collect-large";
+
+export async function GET(request: Request) {
+  if (
+    process.env.CRON_SECRET &&
+    request.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`
+  ) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const locked = await redis.set(LOCK_KEY, "1", { ex: 600, nx: true });
+  if (!locked) return NextResponse.json({ message: "이미 실행 중 (lock)" });
+
+  try {
+    const uni = await loadLargeCapUniverse();
+    const status = await runInvestorDetailCollect({
+      label: "large",
+      symbols: uni.symbols,
+      statusKey: INVESTOR_DETAIL_STATUS_LARGE_KEY,
+      note: `대형주 ${uni.symbols.length}개(코스피 ${uni.kospi}, 코스닥 ${uni.kosdaq}), 목록 계산 ${uni.computedAt}${uni.recomputed ? " (이번에 재계산)" : ""}${uni.note ? ` / ${uni.note}` : ""}`,
+    });
+    return NextResponse.json({ success: true, status });
+  } catch (error) {
+    console.error("[investor-detail-collect-large] 치명적 에러:", error);
+    return NextResponse.json(
+      { success: false, error: error instanceof Error ? error.message : String(error) },
+      { status: 500 }
+    );
+  } finally {
+    await redis.del(LOCK_KEY).catch(() => {});
+  }
+}

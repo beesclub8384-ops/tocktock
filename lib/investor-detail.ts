@@ -25,6 +25,7 @@ export const INVESTOR_DETAIL_MAX_DAYS = 120;
 
 export const investorDetailKey = (code: string) => `investor-detail:${code}`;
 export const INVESTOR_DETAIL_STATUS_KEY = "investor-detail:collect-status";
+export const INVESTOR_DETAIL_STATUS_LARGE_KEY = "investor-detail:collect-status-large";
 
 /**
  * 하루치 순매수. 수량 = 주, 금액 = 백만원(KIS 원본 단위 그대로).
