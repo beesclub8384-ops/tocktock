@@ -217,3 +217,24 @@ export async function saveInvestorDetail(code: string, days: InvestorDetailDay[]
   const blob: InvestorDetailBlob = { code, updatedAt: new Date().toISOString(), days };
   await redis.set(investorDetailKey(code), blob);
 }
+
+/** Supabase investor_detail_daily 한 행 (수량 = 주, 금액 = 백만원, 종가 = 원) */
+export function toInvestorDetailDbRow(code: string, d: InvestorDetailDay) {
+  return {
+    code,
+    date: d.date,
+    close: d.close,
+    foreign_qty: d.foreignQty,
+    foreign_amt: d.foreignAmt,
+    trust_qty: d.trustQty,
+    trust_amt: d.trustAmt,
+    private_qty: d.privateQty,
+    private_amt: d.privateAmt,
+    pension_qty: d.pensionQty,
+    pension_amt: d.pensionAmt,
+    institution_qty: d.institutionQty,
+    institution_amt: d.institutionAmt,
+    individual_qty: d.individualQty,
+    individual_amt: d.individualAmt,
+  };
+}

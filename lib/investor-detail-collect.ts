@@ -2,7 +2,8 @@
  * 투자자 세부 동향 매일 수집 — 공통 실행 함수.
  * 중소형주(기존 추적 종목)와 대형주(시총 1조원 이상) cron 이 같이 쓴다.
  *
- *  1) 종목마다 최근 30거래일을 받아 Redis 저장분에 덮어쓴다 (전날 값 정정 반영).
+ *  1) 종목마다 최근 30거래일을 받아 Redis 저장분과 Supabase(investor_detail_daily)에
+ *     덮어쓴다 (전날 값 정정 반영).
  *  2) 저장분이 60거래일 미만이면 시간이 남는 만큼 과거 2페이지(60일)를 더 받는다.
  *  3) 실패하면 1초 뒤 한 번 다시 시도한다 (KIS "초당 거래건수 초과" 대비).
  *  4) 270초가 지나면 남은 종목은 건너뛰고 상태에 남긴다. 건너뛰는 종목이 매일 같지 않도록
@@ -17,8 +18,10 @@ import {
   mergeInvestorDetail,
   prevYmd,
   saveInvestorDetail,
+  toInvestorDetailDbRow,
   type InvestorDetailDay,
 } from "./investor-detail.ts";
+import { requireDb } from "./ant-trend/supabase.ts";
 
 const SLEEP_MS = 60; // ≈16회/초 — KIS 한도(20회/초) 안쪽
 const BACKFILL_BELOW_DAYS = 60;
@@ -63,6 +66,13 @@ async function collectOne(code: string, today: string, token: string, t0: number
   }
   const merged = mergeInvestorDetail(existing, incoming);
   await saveInvestorDetail(code, merged.days);
+  // 3년치 보관소(Supabase)에도 같은 날짜들을 덮어쓴다 — 페이지와 백테스트가 이쪽을 읽는다
+  if (incoming.length > 0) {
+    const { error } = await requireDb()
+      .from("investor_detail_daily")
+      .upsert(incoming.map((d) => toInvestorDetailDbRow(code, d)), { onConflict: "code,date" });
+    if (error) throw new Error(`Supabase 저장 실패: ${error.message}`);
+  }
   return { merged, backfilled };
 }
 
