@@ -129,7 +129,7 @@ export default async function JointBuyingPage({
 
       {/* ── 결과 표 ── */}
       <div className="mt-4 overflow-x-auto rounded-lg border border-border">
-        <table className="w-full min-w-[820px] text-sm">
+        <table className="w-full min-w-[860px] whitespace-nowrap text-sm">
           <thead className="bg-muted/50 text-xs text-muted-foreground">
             <tr>
               <th className="px-3 py-2 text-left">종목</th>
