@@ -177,8 +177,11 @@ export async function fetchInvestorDetailPage(
   const out: InvestorDetailDay[] = [];
   for (const r of rows) {
     const d = parseInvestorDetailRow(r);
-    if (d && d.date < todayIso) out.push(d);
+    // 종가가 없는 행 = 상장 전 날짜(KIS가 0으로 채워 줌) → 저장하지 않는다
+    if (d && d.date < todayIso && d.close != null) out.push(d);
   }
+  // KIS는 최신 → 과거 순으로 준다. 오름차순(과거 → 최신)으로 맞춘다
+  out.sort((a, b) => a.date.localeCompare(b.date));
   return out;
 }
 
