@@ -129,7 +129,7 @@ export async function fetchInvestorDetailPage(
   endYmd: string,
   token?: string
 ): Promise<InvestorDetailDay[]> {
-  if (!/^\d{6}$/.test(code)) throw new Error(`invalid code: ${code}`);
+  if (!/^[0-9A-Z]{6}$/.test(code)) throw new Error(`invalid code: ${code}`);
   const appKey = process.env.KIS_APP_KEY;
   const appSecret = process.env.KIS_APP_SECRET;
   if (!appKey || !appSecret) throw new Error("KIS_APP_KEY/SECRET 없음");

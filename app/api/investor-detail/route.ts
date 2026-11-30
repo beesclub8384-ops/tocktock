@@ -15,8 +15,8 @@ export async function GET(request: Request) {
     const status = await redis.get(INVESTOR_DETAIL_STATUS_KEY);
     return NextResponse.json({ status: status ?? null });
   }
-  if (!/^\d{6}$/.test(code)) {
-    return NextResponse.json({ error: "code는 6자리 숫자" }, { status: 400 });
+  if (!/^[0-9A-Z]{6}$/.test(code)) {
+    return NextResponse.json({ error: "code는 6자리 종목코드" }, { status: 400 });
   }
   const blob = await loadInvestorDetail(code);
   if (!blob) return NextResponse.json({ error: "저장된 데이터 없음", code }, { status: 404 });

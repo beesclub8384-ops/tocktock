@@ -103,6 +103,12 @@ export async function GET(request: Request) {
       cur = { symbols, next: 0, done: [], failed: [], rows: 0, startedAt: new Date().toISOString(), updatedAt: "" };
     }
     const c = cur;
+    // ?retry=1 : 실패했던 종목만 목록 끝에 다시 붙여 재시도
+    if (url.searchParams.get("retry") === "1" && c.failed.length > 0) {
+      const again = c.failed.map((f) => f.code).filter((code) => !c.done.includes(code));
+      c.failed = [];
+      c.symbols = c.symbols.concat(again);
+    }
     const token = await getKisToken();
     let thisRunRows = 0;
     let thisRunDone = 0;
