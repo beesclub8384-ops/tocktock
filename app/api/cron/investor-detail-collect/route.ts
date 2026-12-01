@@ -1,6 +1,7 @@
 /**
  * 투자자 세부 동향(외국인·투신·사모 등) 수집 cron — 중소형주(기존 추적 종목).
- * 평일 다음 날 아침 KST 08시대 (UTC 23시, 월~금).
+ * 평일 저녁 KST 22시대 (UTC 13시, 월~금).
+ * ⚠ FHPTJ04160001 은 KST 00:00~15:40 에 "TIME LIMIT" 로 거절된다 (2026-12-01 첫 실행에서 확인).
  *
  * 기존 추적 종목 목록(stock-universe)을 읽기만 한다. 동작은 lib/investor-detail-collect.ts.
  * Redis: investor-detail:{종목코드}, 상태 investor-detail:collect-status

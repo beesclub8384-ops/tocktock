@@ -77,7 +77,7 @@ export default async function JointBuyingPage({
         </p>
         <p className="mt-1 text-xs text-muted-foreground">
           {result
-            ? `기간 ${md(result.startDate)} ~ ${md(result.endDate)} (최근 ${period}거래일) · 해당 종목 ${result.count}개 · 대상 약 750종목 · 출처 한국투자증권(한국거래소 자료와 대조 완료) · 평일 아침 자동 갱신`
+            ? `기간 ${md(result.startDate)} ~ ${md(result.endDate)} (최근 ${period}거래일) · 해당 종목 ${result.count}개 · 대상 약 750종목 · 출처 한국투자증권(한국거래소 자료와 대조 완료) · 평일 저녁 자동 갱신`
             : "불러오는 중 문제가 생겼습니다"}
         </p>
       </header>
@@ -210,8 +210,8 @@ export default async function JointBuyingPage({
             750종목입니다. 국내 전 종목은 아닙니다.
           </li>
           <li>
-            <b>날짜</b>: 장 마감 직후 숫자는 나중에 바뀌는 일이 있어, 다음 날 아침에 확정된 숫자로 갱신합니다.
-            그래서 오늘 장 숫자는 내일 아침에 들어옵니다.
+            <b>날짜</b>: 장 마감 직후 숫자는 나중에 바뀌는 일이 있어, 하루 지난 숫자만 씁니다. 평일 저녁
+            9~10시대에 갱신하며, 오늘 장 숫자는 내일 저녁에 들어옵니다.
           </li>
           <li>
             이 표는 &quot;누가 샀는가&quot;를 보여줄 뿐입니다. 이렇게 뽑힌 종목이 그 뒤에 올랐는지는 아직 검증 중입니다.

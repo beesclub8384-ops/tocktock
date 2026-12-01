@@ -6,7 +6,9 @@
  *     덮어쓴다 (전날 값 정정 반영).
  *  2) 저장분이 60거래일 미만이면 시간이 남는 만큼 과거 2페이지(60일)를 더 받는다.
  *  3) 실패하면 1초 뒤 한 번 다시 시도한다 (KIS "초당 거래건수 초과" 대비).
- *  4) 270초가 지나면 남은 종목은 건너뛰고 상태에 남긴다. 건너뛰는 종목이 매일 같지 않도록
+ *  4) KIS 가 "TIME LIMIT"(KST 00:00~15:40 조회 불가)로 거절하면 남은 종목을 시도하지 않고
+ *     바로 멈춘다. 상태의 note 에 이유를 남긴다.
+ *  5) 270초가 지나면 남은 종목은 건너뛰고 상태에 남긴다. 건너뛰는 종목이 매일 같지 않도록
  *     날마다 시작 위치를 바꾼다.
  */
 import { redis } from "./redis.ts";
@@ -93,6 +95,7 @@ export async function runInvestorDetailCollect(opts: {
   let addedRows = 0;
   let updatedRows = 0;
   let latestDate: string | null = null;
+  let abortReason: string | null = null;
 
   const token = await getKisToken();
   const today = kstTodayYmd();
@@ -119,7 +122,12 @@ export async function runInvestorDetailCollect(opts: {
       if (last && (!latestDate || last > latestDate)) latestDate = last;
       successCount++;
     } catch (e) {
-      failures.push({ symbol: code, error: e instanceof Error ? e.message : String(e) });
+      const msg = e instanceof Error ? e.message : String(e);
+      failures.push({ symbol: code, error: msg });
+      if (msg.includes("TIME LIMIT")) {
+        abortReason = `KIS 조회 가능 시간이 아니라서 멈춤 (${msg}). 남은 ${symbols.length - i - 1}종목 시도 안 함`;
+        break;
+      }
     }
   }
 
@@ -136,7 +144,7 @@ export async function runInvestorDetailCollect(opts: {
     addedRows,
     updatedRows,
     latestDate,
-    note: opts.note,
+    note: [opts.note, abortReason].filter(Boolean).join(" / ") || undefined,
     failures: failures.slice(0, 20),
   };
   await redis.set(statusKey, status, { ex: 14 * 24 * 3600 });

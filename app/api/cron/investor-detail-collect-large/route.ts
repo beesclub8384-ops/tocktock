@@ -1,7 +1,9 @@
 /**
  * 투자자 세부 동향 수집 cron — 대형주(시총 1조원 이상).
- * 평일 다음 날 아침 KST 07시대 (UTC 22시, 월~금). 중소형주 수집(08시대)과 시간대를 나눠
+ * 평일 저녁 KST 21시대 (UTC 12시, 월~금). 중소형주 수집(22시대)과 시간대를 나눠
  * KIS 호출 한도가 겹치지 않게 한다.
+ * ⚠ FHPTJ04160001 은 KST 00:00~15:40 에 "TIME LIMIT" 로 거절된다 (2026-12-01 첫 실행에서 확인).
+ *   그래서 아침이 아니라 저녁, 자정 전에 돌린다.
  *
  * 종목 목록: lib/investor-detail-universe.ts (7일마다 갱신, 실패 시 예전 목록 사용)
  * Redis: investor-detail:{종목코드}, 상태 investor-detail:collect-status-large
