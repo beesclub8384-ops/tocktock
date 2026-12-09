@@ -9,6 +9,7 @@ import {
 } from "@/lib/observatory-catalog";
 import { summarizeSection, type ObservatoryRawMap } from "../summaries";
 import { EMPTY_SNAPSHOT, loadSnapshots } from "../snapshots";
+import { SectionStaleLine, StaleCardLine } from "../stale-notice";
 import {
   CIRCLED,
   NEUTRAL_SUMMARY_CLASS,
@@ -151,6 +152,9 @@ export default async function ObservatorySectionPage({
                 {ind.oneLiner}
               </p>
 
+              {/* 오래된 자료 경고 (미션 13) — 판정 배지·색은 그대로 */}
+              <StaleCardLine stale={snap.stale} />
+
               {ind.lowerIsWorse && (
                 <p className="mt-1.5 text-[11px] text-zinc-400">
                   이 지표는 값이 낮을수록 위험합니다
@@ -172,6 +176,11 @@ export default async function ObservatorySectionPage({
           {summary.text}
         </div>
       )}
+      <SectionStaleLine
+        keys={section.indicators.map((i) => i.key)}
+        snapshots={snapshots}
+        className="mt-2"
+      />
 
       <FredNotice keys={section.indicators.map((i) => i.key)} />
       <p className="mt-8 text-xs text-zinc-500">

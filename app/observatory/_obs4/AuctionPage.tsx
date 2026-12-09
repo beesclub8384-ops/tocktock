@@ -33,6 +33,11 @@ export default function AuctionPage({ data, metric }: Props) {
           ? "응찰 배율은 사겠다고 낸 돈을 실제로 판 금액으로 나눈 값입니다. 배율이 낮다고 꼭 투자자가 국채를 꺼린다는 뜻은 아니고, 발행 물량이 늘어난 영향도 함께 들어 있습니다."
           : "프라이머리 딜러는 재무부 입찰에 꼭 참여해야 하는 지정 금융회사입니다. 딜러 비중이 높으면 최종 투자자가 덜 사 갔다는 뜻이지만, 딜러가 나중에 다시 팔기 위해 일부러 많이 사 두는 경우도 섞여 있습니다."}
       </p>
+      <p>
+        재무부 데이터 API(Fiscal Data)가 2026년 10월 8일 입찰 뒤로는 결과를 싣지 않고 있어(10월 21·22일 입찰은 결과 칸이
+        비어 있고, 그 뒤 입찰은 행 자체가 없습니다) 그 뒤 입찰은 같은 재무부의 TreasuryDirect 입찰 결과로 채웁니다. 두
+        출처가 함께 실은 2008년 4월 이후 입찰 1,390건을 이 지표에 쓰는 아홉 항목으로 대조했을 때 다른 값은 없었습니다.
+      </p>
     </Notice>
   );
 
@@ -66,7 +71,8 @@ export default function AuctionPage({ data, metric }: Props) {
             : "재무부 입찰에서 프라이머리 딜러가 가져간 몫입니다. 최종 투자자가 덜 사 가면 딜러가 남은 물량을 떠안게 되어 이 비중이 올라갑니다."}
         </p>
         <p className="text-xs text-zinc-400 mt-1.5">
-          출처: 미 재무부 Fiscal Data API(auctions_query, TreasuryDirect 입찰 결과) · 명목 이표채 입찰(2·3·5·7·10·20·30년)
+          출처: 미 재무부 Fiscal Data API(auctions_query) · 2026년 10월 21일 입찰부터는 미 재무부 TreasuryDirect 입찰 결과 API ·
+          명목 이표채 입찰(2·3·5·7·10·20·30년)
         </p>
       </header>
 
@@ -195,8 +201,10 @@ export default function AuctionPage({ data, metric }: Props) {
 
       <Section title="언제 반영되나요">
         <p className="text-zinc-500">
-          입찰 결과가 재무부 데이터 API(Fiscal Data)에 실린 뒤, 첫 평일 수집(한국 시각 밤 10시)에서 반영됩니다. API에
-          결과가 실리는 정확한 시각은 확인하지 못했습니다.
+          입찰 결과가 재무부 데이터 API(Fiscal Data) 또는 TreasuryDirect 입찰 결과에 실린 뒤, 첫 평일 수집(한국 시각
+          밤 10시)에서 반영됩니다. TreasuryDirect의 2026년 12월 8일 입찰 결과에는 갱신 시각이 그날 13시
+          3분으로 적혀 있었습니다(시간대 표기는 없습니다. 경쟁 입찰 마감은 보통 오후 1시입니다). 최근 입찰들도 대개 마감
+          몇 분 뒤 시각이 적혀 있었지만, 매번 그 시각에 실리는지는 확인하지 못했습니다.
         </p>
       </Section>
 

@@ -105,7 +105,9 @@ function locateEntry(buf: Buffer, entryName: string): { start: number; size: num
     const extraLen = buf.readUInt16LE(p + 30);
     const commentLen = buf.readUInt16LE(p + 32);
     const localOff = buf.readUInt32LE(p + 42);
-    if (buf.toString("utf8", p + 46, p + 46 + nameLen) === entryName) {
+    // 대소문자를 가리지 않는다 — 연준이 2026-11-12 무렵 Z.1 묶음 안 이름을 Z1_data.xml → z1_data.xml 로 바꿔
+    // 완전일치로는 "없음" 을 던지며 FHLB 수집이 매일 실패했다(미션 13, 결정 로그 25-5)
+    if (buf.toString("utf8", p + 46, p + 46 + nameLen).toLowerCase() === entryName.toLowerCase()) {
       const start = localOff + 30 + buf.readUInt16LE(localOff + 26) + buf.readUInt16LE(localOff + 28);
       return { start, size, method };
     }

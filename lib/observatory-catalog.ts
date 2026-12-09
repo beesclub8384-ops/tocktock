@@ -241,7 +241,7 @@ export const OBSERVATORY_SECTIONS: ObservatorySectionMeta[] = [
       "미국 국채는 세계 금융이 담보로 쓰는 자산입니다. 사려는 사람이 줄거나 값이 크게 흔들리면, 다른 시장이 기대는 바닥이 흔들립니다.",
     chainNote:
       "새 국채를 누가 사 가는지(입찰), 값이 얼마나 흔들리는지(변동성), 해외에서 계속 사 주는지(해외 보유) 순서로 봅니다. 딜러가 얼마나 떠안는지(딜러 보유)도 함께 봅니다. 입찰 테일·시장 심도·MOVE 원지수는 무료 공개 출처가 없어 넣지 않았습니다",
-    source: "미 재무부 Fiscal Data(입찰 결과) · 연준 이사회 H.15(10년물 금리) · 미 재무부 TIC · 뉴욕 연은 딜러 통계",
+    source: "미 재무부 Fiscal Data·TreasuryDirect(입찰 결과) · 연준 이사회 H.15(10년물 금리) · 미 재무부 TIC · 뉴욕 연은 딜러 통계",
     indicators: [
       {
         key: "auction-bid-to-cover",

@@ -106,6 +106,20 @@ export default async function CrePage() {
     regionalBucket,
   } = data;
 
+  // 지역은행 집중도의 전 기간 범위 — 예전엔 "11.4~34.6%" 를 문구에 박아 두어 새 분기(2026Q3 34.8%)가
+  // 최고치를 넘자 틀린 문장이 됐다(미션 13). 저장된 값에서 매번 계산한다.
+  const regionalValues = data.concentration
+    .map((p) => ({ q: p.quarter, v: p.byBucket[regionalBucket] }))
+    .filter((p): p is { q: string; v: number } => typeof p.v === "number");
+  const regionalRange =
+    regionalValues.length > 0
+      ? {
+          firstYear: regionalValues[0].q.slice(0, 4),
+          min: Math.min(...regionalValues.map((p) => p.v)),
+          max: Math.max(...regionalValues.map((p) => p.v)),
+        }
+      : null;
+
   return (
     <div className="container mx-auto max-w-5xl px-4 sm:px-6 py-6 sm:py-8">
       <ObservatoryBreadcrumb indicator="cre" />
@@ -238,8 +252,11 @@ export default async function CrePage() {
       {data.concentrationStatus === "warning" && (
         <div className="mb-8 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-relaxed text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
           <strong>집중도가 경보인 것은 버그가 아닙니다.</strong> 지역은행의 상업용
-          부동산 집중도는 지금 <strong>역대 최고 부근</strong>입니다(1984년 이후 범위
-          11.4~34.6%). 이건 사건이 아니라 쌓여 있는 취약성이라, 무슨 일이 터지지
+          부동산 집중도는 지금 <strong>역대 최고 부근</strong>입니다
+          {regionalRange
+            ? `(${regionalRange.firstYear}년 이후 범위 ${formatConcentration(regionalRange.min)}~${formatConcentration(regionalRange.max)})`
+            : ""}
+          . 이건 사건이 아니라 쌓여 있는 취약성이라, 무슨 일이 터지지
           않아도 계속 켜져 있습니다.
         </div>
       )}
@@ -283,7 +300,12 @@ export default async function CrePage() {
           자산 규모별 CRE 집중도
         </h2>
         <p className="text-xs text-zinc-500 mb-3">
-          총자산 대비 상업용 부동산 대출 비중.
+          총자산 대비 상업용 부동산 대출 비중. FDIC가 2026년 3분기 발표부터 자산 규모
+          구간을 바꿨습니다(예전: 1억$ 미만 · 1억~10억$ · 10억~100억$ · 100억~2,500억$ ·
+          2,500억$ 초과, 지금: 10억$ 미만 · 10억~100억$ · 100억~1,000억$ ·
+          1,000억~2,500억$ · 2,500억$ 초과). 과거 분기도 새 구간으로 다시 냈습니다. 판정에 쓰는
+          10억~100억$ 구간은 이름이 같고, 과거 값도 반올림 차이(0.01%p 미만) 안에서 같습니다.
+          2026년 1분기만 0.013%p 고쳐졌습니다.
         </p>
         <ConcentrationChart
           latest={latestConcentration}

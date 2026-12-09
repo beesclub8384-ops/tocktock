@@ -42,7 +42,8 @@ function unzipEntry(buf: Buffer, name: string): Buffer {
     const commentLen = buf.readUInt16LE(p + 32);
     const localOff = buf.readUInt32LE(p + 42);
     const entryName = buf.toString("utf8", p + 46, p + 46 + nameLen);
-    if (entryName === name) {
+    // 대소문자를 가리지 않는다 — 연준이 2026-11-12 무렵 SCOOS_data.xml → scoos_data.xml 로 바꿨다(미션 13, 결정 로그 25-5)
+    if (entryName.toLowerCase() === name.toLowerCase()) {
       const lNameLen = buf.readUInt16LE(localOff + 26);
       const lExtraLen = buf.readUInt16LE(localOff + 28);
       const start = localOff + 30 + lNameLen + lExtraLen;

@@ -7,7 +7,7 @@ import { collectReserves } from "@/lib/observatory-reserves";
 import { collectMarketIndex } from "@/lib/observatory-market-index";
 import { isOriginSource, MARKET_INDEX_COLLECTION } from "@/lib/observatory-source-config";
 import { originFetchLog, warmOriginReleases } from "@/lib/observatory-origin";
-import { IS_PRODUCTION_REDIS } from "@/lib/redis";
+import { IS_PRODUCTION_REDIS, redis } from "@/lib/redis";
 // 관측소 2 — FDIC 분기 보고서 (FRED 아님)
 import {
   collectUnrealizedLosses,
@@ -25,7 +25,7 @@ import {
 // 관측소 3 — CFTC TFF 보고서 (FRED 아님)
 import { collectBasisTrade } from "@/lib/observatory-basis-trade";
 import { collectNbfiLoans } from "@/lib/observatory-nbfi-loans";
-// 관측소 4 — 재무부 Fiscal Data · FRED DGS10 · 재무부 TIC
+// 관측소 4 — 재무부 Fiscal Data + TreasuryDirect(2026-10-21 이후 보강, 미션 13) · 연준 H.15 · 재무부 TIC
 import { collectAuctions } from "@/lib/observatory-treasury-auctions";
 import { collectYields } from "@/lib/observatory-rate-vol";
 import { collectTic } from "@/lib/observatory-tic";
@@ -36,9 +36,27 @@ import { collectCapex } from "@/lib/observatory-capex";
 // 미션 3 — 연준 SCOOS(관측소 3) · 뉴욕 연은 딜러 통계(관측소 4)
 import { collectScoos } from "@/lib/observatory-scoos";
 import { collectDealers } from "@/lib/observatory-dealers";
+// 미션 13 — 오래된 자료 경고. 카드와 같은 스냅샷·같은 기준(lib/observatory-freshness.ts)을 쓴다
+import { loadSnapshots } from "@/app/observatory/snapshots";
+import { describeStalePart } from "@/lib/observatory-freshness";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
+
+/**
+ * cron 실행 요약 보관 (미션 13). Vercel Hobby 는 실행 로그를 1시간 남짓만 보관해, 2026-12-07 실행에서 역레포·SRF·SOFR 이
+ * 왜 새 값을 못 받았는지 다음 날 확인할 수 없었다(결정 로그 25-4). 그래서 실행마다 errors·warnings·시간을 최근 30회분
+ * Redis 에 남긴다. 값이 작아(실행 하나 수 KB) 용량 부담은 없다.
+ */
+const CRON_RUN_LOG_KEY = "observatory:cron-runs";
+const CRON_RUN_LOG_KEEP = 30;
+interface CronRunLog {
+  at: string;
+  elapsedMs: number;
+  errors: Record<string, string>;
+  warnings: { indicator: string; date: string; message: string }[];
+  timings: Record<string, number>;
+}
 
 /** 무거운 수집을 새로 시작하지 않는 경과 시간 (maxDuration 60초 중 저장·응답 여유 15초) — 미션 7 */
 const TIME_BUDGET_MS = 45_000;
@@ -51,7 +69,7 @@ const HARD_DEADLINE_MS = 55_000;
  *   관측소 2 은행(연준 이사회 원출처 + FDIC 분기 워크북): 채권 미실현손실 · FHLB · 예금 유출 · CRE
  *   관측소 3 그림자금융: 국채 베이시스 트레이드 대리 지표(CFTC TFF) ·
  *                        은행의 비예금 금융기관 대출(연준 이사회 H.8)
- *   관측소 4 국채시장: 입찰 응찰 배율·딜러 비중(재무부 Fiscal Data, 한 번 받아 둘이 같이 씀) ·
+ *   관측소 4 국채시장: 입찰 응찰 배율·딜러 비중(재무부 Fiscal Data + TreasuryDirect 보강, 한 번 받아 둘이 같이 씀) ·
  *                      10년물 금리 변동성(연준 이사회 H.15) · 해외 보유(재무부 TIC)
  *   관측소 5 신용의 벽: GZ 신용 스프레드(연준 이사회 CSV) · 기업대출 상각률(연준 이사회 CHGDEL)
  *   관측소 6 신참 결절점: 대형 기술기업 5곳 설비투자(SEC XBRL, 회사별 요청 5번)
@@ -204,12 +222,76 @@ export async function GET(request: Request) {
     await run("marketIndex", collectMarketIndex);
   }
 
+  // ── 오래된 자료 점검 (미션 13) ──
+  // 수집이 끝난 뒤 저장값 기준으로, 화면 카드와 같은 기준으로 지연 지표를 warnings 에 남긴다.
+  // 실패하거나 시간이 모자라도 수집 결과에는 영향을 주지 않는다(점검만 건너뛰고 그 사실을 남긴다).
+  const freshnessBudget = HARD_DEADLINE_MS - (Date.now() - startedAt);
+  if (freshnessBudget > 1_000) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const snaps = await Promise.race([
+        loadSnapshots(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("시간 안전장치로 중단")), freshnessBudget);
+        }),
+      ]);
+      for (const [key, snap] of Object.entries(snaps)) {
+        if (!snap?.stale) continue;
+        for (const p of snap.stale) {
+          warnings.push({
+            indicator: key,
+            date: p.lastDate,
+            message: `자료 지연 — 마지막 자료 ${describeStalePart(p)}, 기준: ${p.expected} (화면에 지연 안내 표시)`,
+          });
+        }
+      }
+    } catch (e) {
+      warnings.push({
+        indicator: "freshness",
+        date: today,
+        message: `오래된 자료 점검 실패: ${e instanceof Error ? e.message : String(e)}`,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  } else {
+    warnings.push({ indicator: "freshness", date: today, message: "시간 예산이 남지 않아 오래된 자료 점검을 건너뜀" });
+  }
+
   const failed = Object.keys(errors);
   // 지표를 하나 더 붙였을 때 숫자를 같이 안 고쳐 조용히 200 을 내보내는 일이
   // 없도록, 상수 대신 실제 시도 횟수(성공 + 실패)로 센다
   const attempted = failed.length + Object.keys(results).length;
   // 전부 실패했을 때만 500. 일부만 실패하면 성공분은 살리고 실패를 함께 알린다
   const status = attempted > 0 && failed.length === attempted ? 500 : 200;
+
+  // 실행 요약 보관 — 실패해도 응답에는 영향 없음 (보관 실패는 warnings 에만 남긴다).
+  // 60초 한도를 넘지 않게 57초 넘게 지났으면 건너뛰고, 보관 자체도 2초까지만 기다린다(독립 검증 25-7 지적 9)
+  const logBudget = Math.min(2_000, 57_000 - (Date.now() - startedAt));
+  if (logBudget <= 0) {
+    warnings.push({ indicator: "cron-run-log", date: today, message: "시간 예산이 남지 않아 실행 요약 보관을 건너뜀" });
+  } else try {
+    let logTimer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      logTimer = setTimeout(() => reject(new Error("2초 안에 끝나지 않음")), logBudget);
+    });
+    // @upstash/redis 는 직렬화/역직렬화를 자동 처리한다 (JSON.stringify 금지)
+    const prev = (await Promise.race([redis.get<CronRunLog[]>(CRON_RUN_LOG_KEY), timeout])) ?? [];
+    const entry: CronRunLog = {
+      at: new Date().toISOString(),
+      elapsedMs: Date.now() - startedAt,
+      errors,
+      warnings: warnings.map((w) => ({ ...w, message: w.message.slice(0, 300) })),
+      timings,
+    };
+    await Promise.race([
+      redis.set(CRON_RUN_LOG_KEY, [...(Array.isArray(prev) ? prev : []), entry].slice(-CRON_RUN_LOG_KEEP)),
+      timeout,
+    ]);
+    clearTimeout(logTimer);
+  } catch (e) {
+    warnings.push({ indicator: "cron-run-log", date: today, message: `실행 요약 보관 실패: ${e instanceof Error ? e.message : String(e)}` });
+  }
 
   return NextResponse.json(
     {

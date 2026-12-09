@@ -5,6 +5,7 @@ import {
   sectionShortTitle,
   type ObservatoryIndicatorKey,
 } from "@/lib/observatory-catalog";
+import { IndicatorStaleNotice } from "./stale-notice";
 
 /**
  * 지표 상세 페이지 공용 브레드크럼
@@ -21,6 +22,9 @@ import {
  *   섹션 이름을 바꿨을 때 브레드크럼만 옛 이름으로 남는다.
  *
  * ⚠ "use client" 를 넣지 않는다 (상세 페이지는 서버 컴포넌트다).
+ *
+ * 미션 13: 상세 페이지 20곳이 모두 이 줄을 맨 위에 그리므로, 오래된 자료 경고(IndicatorStaleNotice)도
+ *   여기서 바로 아래에 붙인다. 페이지마다 따로 넣으면 빠뜨리는 곳이 생긴다.
  */
 export function ObservatoryBreadcrumb({
   indicator,
@@ -35,6 +39,7 @@ export function ObservatoryBreadcrumb({
   const linkClass = "hover:underline hover:text-zinc-700 dark:hover:text-zinc-300";
 
   return (
+    <>
     <nav aria-label="위치" className="mb-4 text-xs text-zinc-500">
       <Link href="/observatory" className={linkClass}>
         관측소
@@ -46,5 +51,7 @@ export function ObservatoryBreadcrumb({
       <span className="mx-1.5 text-zinc-300 dark:text-zinc-700">›</span>
       <span className="font-semibold text-zinc-700 dark:text-zinc-300">{meta.name}</span>
     </nav>
+    <IndicatorStaleNotice indicator={indicator} />
+    </>
   );
 }

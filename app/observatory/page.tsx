@@ -10,6 +10,7 @@ import {
 } from "@/lib/observatory-catalog";
 import { summarizeSection, type ObservatoryRawMap } from "./summaries";
 import { loadSnapshots } from "./snapshots";
+import { SectionStaleLine } from "./stale-notice";
 import {
   NEUTRAL_SUMMARY_CLASS,
   STATUS_META,
@@ -102,6 +103,12 @@ export default async function ObservatoryIndexPage() {
                   {summary.text}
                 </div>
               )}
+              {/* 오래된 자료 경고 (미션 13) — 요약 문장·배지는 그대로 */}
+              <SectionStaleLine
+                keys={section.indicators.map((ind) => ind.key)}
+                snapshots={snapshots}
+                className="mt-2"
+              />
 
               <p className="mt-3 text-xs text-zinc-400">
                 지표 {section.indicators.length}개 · 눌러서 자세히 보기

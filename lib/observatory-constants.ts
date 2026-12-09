@@ -835,9 +835,9 @@ export const CRE_WARN_CONCENTRATION_PCT = 30;
 /**
  * 지역은행 CRE 집중도(%)가 이 값 이상이면 "경보".
  *
- * ⚠ 2026년 현재 이 값(34.4%)은 **역대 최고 부근**이라 경보가 켜져 있는 것이
- *   정상 상태다. 버그가 아니다. 1984년 이후 범위가 11.4~34.6% 이고
- *   2006년 이후 평균이 30.3% 다.
+ * ⚠ 2026년 현재 이 값(2026Q3 34.8%)은 **역대 최고**라 경보가 켜져 있는 것이
+ *   정상 상태다. 버그가 아니다. 1984년 이후 범위가 11.4~34.8% 다(2026Q3 워크북 기준, 미션 13).
+ *   (미션 1 당시 2026Q2 워크북 기준으로는 11.4~34.6%, 2006년 이후 평균 30.3% 였다)
  */
 export const CRE_ALERT_CONCENTRATION_PCT = 34;
 
@@ -1558,6 +1558,11 @@ export interface AuctionRecord {
   bidToCover: number;
   /** 프라이머리 딜러 낙찰 ÷ 경쟁 낙찰 × 100 (%). 원자료에 딜러 낙찰이 없으면 null */
   dealerSharePct: number | null;
+  /**
+   * 원자료 출처. 없으면 재무부 Fiscal Data, "treasurydirect" 면 TreasuryDirect 보강분(미션 13).
+   * Fiscal Data 가 2026-10-22 이후 입찰 결과를 싣지 않아 그 뒤를 TreasuryDirect 로 채운다.
+   */
+  source?: "treasurydirect";
 }
 
 export interface AuctionRow extends AuctionRecord {

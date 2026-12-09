@@ -241,11 +241,35 @@ function cellNum(v: unknown): number | null {
   return null;
 }
 
-/** 라벨이 완전일치하는 행의 인덱스. 못 찾으면 -1 */
+/**
+ * 라벨 비교용 정규화 — 소문자, 연속 공백 하나로, "as a percent of" → "as a % of".
+ *
+ * ⚠ 2026Q3 워크북(2026-11-24 발표)부터 FDIC 가 규모별 블록 제목을
+ *   "Commercial real estate loans as a % of total assets" →
+ *   "Commercial Real Estate Loans as a Percent of Total Assets" 로 바꿨다.
+ *   완전일치만 보던 때는 이 한 글자 차이로 매일 "블록을 찾지 못했습니다" 를 던지고
+ *   2분기 값에 멈춰 있었다(미션 13). 뜻이 같은 두 표기만 같은 것으로 보고, 나머지는
+ *   여전히 완전일치다(부분일치로 풀면 위 주석의 엉뚱한 행 문제가 생긴다).
+ */
+export function normalizeLabel(s: string): string {
+  return s
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .replace(/\bas a percent of\b/g, "as a % of");
+}
+
+/** 라벨이 (정규화 후) 완전일치하는 행의 인덱스. 못 찾으면 -1 */
 function findRowIndex(grid: unknown[][], label: string): number {
+  const want = normalizeLabel(label);
   return grid.findIndex((r) =>
-    r.some((c) => typeof c === "string" && c.trim().toLowerCase() === label)
+    r.some((c) => typeof c === "string" && normalizeLabel(c) === want)
   );
+}
+
+/** 셀 하나가 (정규화 후) 라벨과 같은지 */
+function isLabel(c: unknown, label: string): boolean {
+  return typeof c === "string" && normalizeLabel(c) === normalizeLabel(label);
 }
 
 /** 분기 헤더가 들어 있는 행 (같은 시트라도 블록마다 다를 수 있다) */
@@ -283,11 +307,7 @@ function parseCreDelinquency(grid: unknown[][]): CreDelinquencyPoint[] {
     for (let i = start + 1; i < Math.min(start + 16, grid.length); i++) {
       const r = grid[i];
       if (
-        r.some(
-          (c) =>
-            typeof c === "string" &&
-            c.trim().toLowerCase() === LABEL_NONCURRENT_RATE
-        )
+        r.some((c) => isLabel(c, LABEL_NONCURRENT_RATE))
       ) {
         return r;
       }
@@ -353,10 +373,7 @@ function parseCreConcentration(grid: unknown[][]): {
   let headerIdx = -1;
   for (let i = titleIdx + 1; i < Math.min(titleIdx + 6, grid.length); i++) {
     if (
-      grid[i].some(
-        (c) =>
-          typeof c === "string" && c.trim().toLowerCase() === LABEL_SIZE_HEADER
-      )
+      grid[i].some((c) => isLabel(c, LABEL_SIZE_HEADER))
     ) {
       headerIdx = i;
       break;
@@ -369,13 +386,18 @@ function parseCreConcentration(grid: unknown[][]): {
   }
 
   const cols = findQuarterColumns(grid[headerIdx]);
+  // 구간 이름이 있는 열 = 헤더 행에서 "Asset Size Group" 이 있는 열.
+  // ⚠ 엑셀에서는 여전히 B열이지만, 2026Q3 워크북부터 시트 범위(!ref)가 B열에서 시작해(B2:FQ655) sheet_to_json 의
+  //   배열 번호가 하나씩 당겨졌다 — 이름이 [1] 이 아니라 [0] 에 온다(미션 13, 독립 검증 25-7 지적 5로 설명 정정).
+  //   번호를 박아 두면 새 양식에서 "N/A" 같은 값 칸을 구간 이름으로 읽는다.
+  const labelCol = grid[headerIdx].findIndex((c) => isLabel(c, LABEL_SIZE_HEADER));
   const buckets: string[] = [];
   const byQuarter = new Map<string, Record<string, number>>();
 
   // 헤더 다음 행부터 빈 행을 만날 때까지가 한 블록이다
   for (let i = headerIdx + 1; i < grid.length; i++) {
     const row = grid[i];
-    const label = row[1];
+    const label = row[labelCol];
     if (typeof label !== "string" || !label.trim()) break;
     const name = label.trim();
     buckets.push(name);

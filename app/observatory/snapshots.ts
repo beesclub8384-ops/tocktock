@@ -91,6 +91,29 @@ import {
   formatCardAuction,
   type CardValue,
 } from "./card-format";
+// 오래된 자료 경고 (미션 13) — 기준과 근거는 lib/observatory-freshness.ts
+import {
+  checkStale,
+  staleParts,
+  FRESH_AUCTIONS,
+  FRESH_CFTC,
+  FRESH_CHARGEOFFS,
+  FRESH_DEALERS,
+  FRESH_DW,
+  FRESH_FDIC,
+  FRESH_GZ,
+  FRESH_H15,
+  FRESH_H8,
+  FRESH_RESERVES,
+  FRESH_RRP,
+  FRESH_SCOOS,
+  FRESH_SEC,
+  FRESH_SOFR,
+  FRESH_SRF,
+  FRESH_TIC,
+  FRESH_Z1,
+  type StalePart,
+} from "@/lib/observatory-freshness";
 
 /**
  * 로드 실패를 조용히 삼키지 않기 위한 껍데기.
@@ -124,6 +147,11 @@ export interface IndicatorSnapshot {
   raw?: number | null;
   /** 값은 있는데 판정하지 않는 이유 (예: "표본 부족"). 카드가 "판정 보류(표본 부족)" 로 쓴다 */
   pendingReason?: string;
+  /**
+   * 마지막 자료가 지표별 기준보다 오래됐으면 지연된 갈래들, 아니면 null/undefined (미션 13).
+   * 판정(status)·값은 그대로 두고 "그 시점 기준" 이라는 안내만 덧붙이는 데 쓴다.
+   */
+  stale?: StalePart[] | null;
 }
 
 export const EMPTY_SNAPSHOT: IndicatorSnapshot = {
@@ -145,6 +173,7 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<IndicatorSnapshot>>
           status: v.status,
           value: formatCardBillions(v.latest.balanceBillions),
           asOf: v.latest.date,
+          stale: staleParts([checkStale(FRESH_RRP, v.latest.date)]),
         }
       : EMPTY_SNAPSHOT;
   },
@@ -155,6 +184,7 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<IndicatorSnapshot>>
           status: v.status,
           value: formatCardBillions(v.latest.balanceBillions),
           asOf: v.latest.date,
+          stale: staleParts([checkStale(FRESH_RESERVES, v.latest.date)]),
         }
       : EMPTY_SNAPSHOT;
   },
@@ -165,6 +195,7 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<IndicatorSnapshot>>
           status: v.status,
           value: formatCardBp(v.latest.spreadBp),
           asOf: v.latest.date,
+          stale: staleParts([checkStale(FRESH_SOFR, v.latest.date)]),
         }
       : EMPTY_SNAPSHOT;
   },
@@ -175,6 +206,7 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<IndicatorSnapshot>>
           status: v.status,
           value: formatCardBillions(v.latest.usageBillions),
           asOf: v.latest.date,
+          stale: staleParts([checkStale(FRESH_SRF, v.latest.date)]),
         }
       : EMPTY_SNAPSHOT;
   },
@@ -187,6 +219,7 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<IndicatorSnapshot>>
           status: v.status,
           value: formatCardBillions(v.latest.balanceBillions),
           asOf: v.latest.date,
+          stale: staleParts([checkStale(FRESH_DW, v.latest.date)]),
         }
       : EMPTY_SNAPSHOT;
   },
@@ -204,6 +237,7 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<IndicatorSnapshot>>
           value: formatCardPercent(v.latest.ratioPct, v.latest.quarter),
           asOf: v.latest.quarterEnd,
           raw: v.latest.ratioPct,
+          stale: staleParts([checkStale(FRESH_FDIC, v.latest.quarter)]),
         }
       : EMPTY_SNAPSHOT;
   },
@@ -217,6 +251,7 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<IndicatorSnapshot>>
           value: formatCardQoq(v.latest.advancesBillions, v.latest.qoqChangePct),
           asOf: null,
           raw: v.latest.qoqChangePct,
+          stale: staleParts([checkStale(FRESH_Z1, v.latest.quarter)]),
         }
       : EMPTY_SNAPSHOT;
   },
@@ -236,6 +271,10 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<IndicatorSnapshot>>
       ),
       asOf: v.latestWeekly?.date ?? null,
       raw: v.latestQuarterly?.uninsuredSharePct ?? null,
+      stale: staleParts([
+        checkStale(FRESH_H8, v.latestWeekly?.date, "주간 자료(연준 H.8)"),
+        checkStale(FRESH_FDIC, v.latestQuarterly?.quarter, "분기 자료(FDIC)"),
+      ]),
     };
   },
   // 연체율(FRED 규모별 + 워크북 임대용)과 집중도(워크북)를 합쳐 판정한다.
@@ -259,6 +298,15 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<IndicatorSnapshot>>
       ),
       asOf: null,
       raw: v.regionalConcentrationPct,
+      // 판정에 쓰는 두 값(부실채권 비율·집중도)이 같은 FDIC 워크북에서 온다. 둘 중 오래된 분기로 본다
+      stale: staleParts([
+        checkStale(
+          FRESH_FDIC,
+          [v.latestDelinquency?.quarter, v.latestConcentration?.quarter]
+            .filter((q): q is string => typeof q === "string")
+            .sort()[0]
+        ),
+      ]),
     };
   },
   // 주간 지표. 판정이 백분위라 값이 있어도 status 가 null(판정 보류)일 수 있다.
@@ -273,6 +321,7 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<IndicatorSnapshot>>
           value: formatCardBasisTrade(v.latest.notionalBillions, v.latest.netShortPctOfOi),
           asOf: v.latest.date,
           raw: v.percentile3y,
+          stale: staleParts([checkStale(FRESH_CFTC, v.latest.date)]),
         }
       : EMPTY_SNAPSHOT;
   },
@@ -288,6 +337,7 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<IndicatorSnapshot>>
           value: formatCardNbfiLoans(v.latest.loansBillions, v.latest.adjustedYoyPct),
           asOf: v.latest.date,
           raw: v.latest.adjustedYoyPct,
+          stale: staleParts([checkStale(FRESH_H8, v.latest.date)]),
         }
       : EMPTY_SNAPSHOT;
   },
@@ -305,6 +355,7 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<IndicatorSnapshot>>
             ""
           ),
           asOf: v.latest.date,
+          stale: staleParts([checkStale(FRESH_AUCTIONS, v.latest.date)]),
         }
       : EMPTY_SNAPSHOT;
   },
@@ -320,6 +371,7 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<IndicatorSnapshot>>
             "%p"
           ),
           asOf: v.latest.date,
+          stale: staleParts([checkStale(FRESH_AUCTIONS, v.latest.date)]),
         }
       : EMPTY_SNAPSHOT;
   },
@@ -335,6 +387,7 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<IndicatorSnapshot>>
           },
           asOf: v.latest.date,
           raw: v.percentile,
+          stale: staleParts([checkStale(FRESH_H15, v.latest.date)]),
         }
       : EMPTY_SNAPSHOT;
   },
@@ -351,6 +404,7 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<IndicatorSnapshot>>
       },
       asOf: null,
       raw: v.latestValue,
+      stale: staleParts([checkStale(FRESH_SCOOS, v.latestLabel)]),
     };
   },
   // 주간. raw 는 4주 변화(십억 달러)
@@ -368,6 +422,7 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<IndicatorSnapshot>>
       },
       asOf: latest.date,
       raw: ch,
+      stale: staleParts([checkStale(FRESH_DEALERS, latest.date)]),
     };
   },
   // 월간. asOf 는 날짜가 아니라 월이라 note 에 넣는다. raw 는 12개월 증가율
@@ -385,6 +440,7 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<IndicatorSnapshot>>
           },
           asOf: null,
           raw: v.latest.yoyPct,
+          stale: staleParts([checkStale(FRESH_TIC, v.latest.month)]),
         }
       : EMPTY_SNAPSHOT;
   },
@@ -401,6 +457,7 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<IndicatorSnapshot>>
       },
       asOf: null,
       raw: v.latestValue,
+      stale: staleParts([checkStale(FRESH_GZ, v.latestLabel)]),
     };
   },
   // 분기. asOf 는 날짜가 아니라 분기라 note 에 넣는다
@@ -415,6 +472,7 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<IndicatorSnapshot>>
           },
           asOf: null,
           raw: v.latestValue,
+          stale: staleParts([checkStale(FRESH_CHARGEOFFS, v.latestLabel)]),
         }
       : EMPTY_SNAPSHOT;
   },
@@ -437,6 +495,7 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<IndicatorSnapshot>>
       },
       asOf: null,
       raw: latest.yoyPct,
+      stale: staleParts([checkStale(FRESH_SEC, latest.quarter)]),
     };
   },
 };
