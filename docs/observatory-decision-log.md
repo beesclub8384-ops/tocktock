@@ -1672,5 +1672,9 @@ FRED 약관은 notes 에 "Copyright" 가 있으면 저작권 시리즈라고 하
 
 수정 뒤 검증 A 를 다시 돌렸습니다(25-8 앞부분).
 
-### 25-8. 배포 확인
-(작성 예정)
+### 25-8. 검증 A(수정 뒤 재실행)·배포 확인
+- 수정 뒤 검증 A: tsc 통과, lint 에러 0(경고 14개는 이번과 무관한 기존 파일), build 성공, `npm start` 로 20개 상세 페이지·20개 API·섹션 페이지 3개 200, 390px·1280px 9개 페이지 가로 넘침 없음, 로컬 cron 200·26.6초·errors 없음(FHLB·SCOOS 수집 정상, 경고는 기존 NBFI 재분류 확인 1건뿐).
+- 커밋 fa38520 push → 배포. **cron 호출 전** 배포 사이트: 입찰 화면 "자료 지연: 마지막 자료 2026-10-08 …", CRE "자료 지연: 마지막 자료 2026-06-30(2026년 2분기) …" 가 떠 있음(기준대로).
+- cron 수동 호출: 인증 없이 401, 인증 200·14.9초(elapsedMs 14,370), redisMode production, **errors 없음**. CRE 2026Q3 받음(지연 79분기·집중도 171분기), 입찰 1,652건(TreasuryDirect 보강 13건, 최근 2026-12-08), FHLB 305개·SCOOS 61개 정상.
+- 배포 API: `/api/observatory/cre` 최신 2026Q3(지역은행 34.789%, 임대용 부실채권 1.2855%, 1년 변화 −0.357%p, 종합 경보 = 집중도 경보·부실 정상·속도 정상, 발동 36/79·44/171). `/api/observatory/auction-bid-to-cover` 최신 **2026-12-08**(10년물 재발행 2.64배, 출처 treasurydirect, 정상, 발동 8/1,467) — 지시문 예상(12-07)보다 하루 뒤 입찰까지 들어옴. 딜러 비중 정상.
+- cron 호출 뒤 배포 페이지: CRE·입찰 2개·FHLB·SCOOS 상세와 `/observatory`·`/observatory/banks`·`/observatory/treasury-market` 모두 지연 안내 0건(사라짐).
