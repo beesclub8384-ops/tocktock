@@ -1,0 +1,20 @@
+{
+ "generatedAt": "2026-12-17T09:46:55.407Z",
+ "tokenAttempts": [
+  {
+   "label": "실전(.env.local KIS_APP_KEY)",
+   "ok": false,
+   "reason": "HTTP 403 EGW00103 유효하지 않은 AppKey입니다."
+  },
+  {
+   "label": "모의(../tocktock-trader/.env KIS_PAPER_APP_KEY)",
+   "ok": false,
+   "reason": "키 없음(환경변수 파일에 값이 없음)"
+  }
+ ],
+ "engineDailyKeys": {
+  "count": 0,
+  "keys": []
+ },
+ "stopped": "쓸 수 있는 KIS 키가 없어 (3)(4)(5)의 API 확인을 하지 못함"
+}
