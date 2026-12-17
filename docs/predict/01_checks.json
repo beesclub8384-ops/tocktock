@@ -1,0 +1,561 @@
+{
+ "seed": 20261217,
+ "truncation": {
+  "all_same": true,
+  "rows": [
+   {
+    "date": "20200407",
+    "same": true,
+    "n_cut": 500,
+    "n_label": 500,
+    "diff": 0
+   },
+   {
+    "date": "20200428",
+    "same": true,
+    "n_cut": 500,
+    "n_label": 500,
+    "diff": 0
+   },
+   {
+    "date": "20200611",
+    "same": true,
+    "n_cut": 500,
+    "n_label": 500,
+    "diff": 0
+   },
+   {
+    "date": "20200724",
+    "same": true,
+    "n_cut": 500,
+    "n_label": 500,
+    "diff": 0
+   },
+   {
+    "date": "20200907",
+    "same": true,
+    "n_cut": 500,
+    "n_label": 500,
+    "diff": 0
+   },
+   {
+    "date": "20210616",
+    "same": true,
+    "n_cut": 500,
+    "n_label": 500,
+    "diff": 0
+   },
+   {
+    "date": "20211214",
+    "same": true,
+    "n_cut": 500,
+    "n_label": 500,
+    "diff": 0
+   },
+   {
+    "date": "20220405",
+    "same": true,
+    "n_cut": 500,
+    "n_label": 500,
+    "diff": 0
+   },
+   {
+    "date": "20220520",
+    "same": true,
+    "n_cut": 500,
+    "n_label": 500,
+    "diff": 0
+   },
+   {
+    "date": "20220901",
+    "same": true,
+    "n_cut": 500,
+    "n_label": 500,
+    "diff": 0
+   },
+   {
+    "date": "20220926",
+    "same": true,
+    "n_cut": 500,
+    "n_label": 500,
+    "diff": 0
+   },
+   {
+    "date": "20230118",
+    "same": true,
+    "n_cut": 500,
+    "n_label": 500,
+    "diff": 0
+   },
+   {
+    "date": "20230214",
+    "same": true,
+    "n_cut": 500,
+    "n_label": 500,
+    "diff": 0
+   },
+   {
+    "date": "20230327",
+    "same": true,
+    "n_cut": 500,
+    "n_label": 500,
+    "diff": 0
+   },
+   {
+    "date": "20230404",
+    "same": true,
+    "n_cut": 500,
+    "n_label": 500,
+    "diff": 0
+   },
+   {
+    "date": "20240131",
+    "same": true,
+    "n_cut": 500,
+    "n_label": 500,
+    "diff": 0
+   },
+   {
+    "date": "20240304",
+    "same": true,
+    "n_cut": 500,
+    "n_label": 500,
+    "diff": 0
+   },
+   {
+    "date": "20240312",
+    "same": true,
+    "n_cut": 500,
+    "n_label": 500,
+    "diff": 0
+   },
+   {
+    "date": "20240618",
+    "same": true,
+    "n_cut": 500,
+    "n_label": 500,
+    "diff": 0
+   },
+   {
+    "date": "20240905",
+    "same": true,
+    "n_cut": 500,
+    "n_label": 500,
+    "diff": 0
+   }
+  ]
+ },
+ "manual30": {
+  "all_match": true,
+  "rows": [
+   {
+    "date": "20220808",
+    "code": "208140",
+    "name": "정다운",
+    "today_close": "2400",
+    "target_date": "20220809",
+    "target_close": "2435",
+    "target_fltRt": "1.46",
+    "manual": "상승",
+    "table": "상승",
+    "table_target": "20220809",
+    "match": true
+   },
+   {
+    "date": "20201005",
+    "code": "018250",
+    "name": "애경산업",
+    "today_close": "20900",
+    "target_date": "20201006",
+    "target_close": "20850",
+    "target_fltRt": "-.24",
+    "manual": "하락",
+    "table": "하락",
+    "table_target": "20201006",
+    "match": true
+   },
+   {
+    "date": "20220331",
+    "code": "356890",
+    "name": "싸이버원",
+    "today_close": "15200",
+    "target_date": "20220401",
+    "target_close": "14850",
+    "target_fltRt": "-2.3",
+    "manual": "하락",
+    "table": "하락",
+    "table_target": "20220401",
+    "match": true
+   },
+   {
+    "date": "20251211",
+    "code": "011560",
+    "name": "세보엠이씨",
+    "today_close": "14910",
+    "target_date": "20251212",
+    "target_close": "15150",
+    "target_fltRt": "1.61",
+    "manual": "상승",
+    "table": "상승",
+    "table_target": "20251212",
+    "match": true
+   },
+   {
+    "date": "20200416",
+    "code": "005990",
+    "name": "매일홀딩스",
+    "today_close": "7700",
+    "target_date": "20200417",
+    "target_close": "7880",
+    "target_fltRt": "2.34",
+    "manual": "상승",
+    "table": "상승",
+    "table_target": "20200417",
+    "match": true
+   },
+   {
+    "date": "20240213",
+    "code": "006980",
+    "name": "우성",
+    "today_close": "20000",
+    "target_date": "20240214",
+    "target_close": "20050",
+    "target_fltRt": ".25",
+    "manual": "상승",
+    "table": "상승",
+    "table_target": "20240214",
+    "match": true
+   },
+   {
+    "date": "20240208",
+    "code": "019570",
+    "name": "리더스 기술투자",
+    "today_close": "575",
+    "target_date": "20240213",
+    "target_close": "573",
+    "target_fltRt": "-.35",
+    "manual": "하락",
+    "table": "하락",
+    "table_target": "20240213",
+    "match": true
+   },
+   {
+    "date": "20230420",
+    "code": "198940",
+    "name": "한주라이트메탈",
+    "today_close": "5970",
+    "target_date": "20230421",
+    "target_close": "5730",
+    "target_fltRt": "-4.02",
+    "manual": "하락",
+    "table": "하락",
+    "table_target": "20230421",
+    "match": true
+   },
+   {
+    "date": "20211115",
+    "code": "081000",
+    "name": "일진다이아",
+    "today_close": "36800",
+    "target_date": "20211116",
+    "target_close": "36000",
+    "target_fltRt": "-2.17",
+    "manual": "하락",
+    "table": "하락",
+    "table_target": "20211116",
+    "match": true
+   },
+   {
+    "date": "20201022",
+    "code": "104540",
+    "name": "코렌텍",
+    "today_close": "8680",
+    "target_date": "20201023",
+    "target_close": "8700",
+    "target_fltRt": ".23",
+    "manual": "상승",
+    "table": "상승",
+    "table_target": "20201023",
+    "match": true
+   },
+   {
+    "date": "20201026",
+    "code": "278650",
+    "name": "노터스",
+    "today_close": "21300",
+    "target_date": "20201027",
+    "target_close": "20100",
+    "target_fltRt": "-5.63",
+    "manual": "하락",
+    "table": "하락",
+    "table_target": "20201027",
+    "match": true
+   },
+   {
+    "date": "20250312",
+    "code": "000050",
+    "name": "경방",
+    "today_close": "6540",
+    "target_date": "20250313",
+    "target_close": "6520",
+    "target_fltRt": "-.31",
+    "manual": "하락",
+    "table": "하락",
+    "table_target": "20250313",
+    "match": true
+   },
+   {
+    "date": "20210624",
+    "code": "232680",
+    "name": "라온테크",
+    "today_close": "20700",
+    "target_date": "20210625",
+    "target_close": "20500",
+    "target_fltRt": "-.97",
+    "manual": "하락",
+    "table": "하락",
+    "table_target": "20210625",
+    "match": true
+   },
+   {
+    "date": "20240802",
+    "code": "365330",
+    "name": "에스와이스틸텍",
+    "today_close": "3680",
+    "target_date": "20240805",
+    "target_close": "3180",
+    "target_fltRt": "-13.59",
+    "manual": "하락",
+    "table": "하락",
+    "table_target": "20240805",
+    "match": true
+   },
+   {
+    "date": "20220913",
+    "code": "083550",
+    "name": "케이엠",
+    "today_close": "6810",
+    "target_date": "20220914",
+    "target_close": "7010",
+    "target_fltRt": "2.94",
+    "manual": "상승",
+    "table": "상승",
+    "table_target": "20220914",
+    "match": true
+   },
+   {
+    "date": "20200916",
+    "code": "091990",
+    "name": "셀트리온헬스케어",
+    "today_close": "99700",
+    "target_date": "20200917",
+    "target_close": "98100",
+    "target_fltRt": "-1.6",
+    "manual": "하락",
+    "table": "하락",
+    "table_target": "20200917",
+    "match": true
+   },
+   {
+    "date": "20200629",
+    "code": "297890",
+    "name": "엘이티",
+    "today_close": "17650",
+    "target_date": "20200630",
+    "target_close": "16650",
+    "target_fltRt": "-5.67",
+    "manual": "하락",
+    "table": "하락",
+    "table_target": "20200630",
+    "match": true
+   },
+   {
+    "date": "20220805",
+    "code": "217480",
+    "name": "에스디생명공학",
+    "today_close": "3060",
+    "target_date": "20220808",
+    "target_close": "3175",
+    "target_fltRt": "3.76",
+    "manual": "상승",
+    "table": "상승",
+    "table_target": "20220808",
+    "match": true
+   },
+   {
+    "date": "20231222",
+    "code": "011790",
+    "name": "SKC",
+    "today_close": "90200",
+    "target_date": "20231226",
+    "target_close": "86900",
+    "target_fltRt": "-3.66",
+    "manual": "하락",
+    "table": "하락",
+    "table_target": "20231226",
+    "match": true
+   },
+   {
+    "date": "20210901",
+    "code": "056090",
+    "name": "유앤아이",
+    "today_close": "4730",
+    "target_date": "20210902",
+    "target_close": "4740",
+    "target_fltRt": ".21",
+    "manual": "상승",
+    "table": "상승",
+    "table_target": "20210902",
+    "match": true
+   },
+   {
+    "date": "20230517",
+    "code": "009190",
+    "name": "대양금속",
+    "today_close": "3895",
+    "target_date": "20230518",
+    "target_close": "3935",
+    "target_fltRt": "1.03",
+    "manual": "상승",
+    "table": "상승",
+    "table_target": "20230518",
+    "match": true
+   },
+   {
+    "date": "20200304",
+    "code": "010400",
+    "name": "우진아이엔에스",
+    "today_close": "7750",
+    "target_date": "20200305",
+    "target_close": "8100",
+    "target_fltRt": "4.52",
+    "manual": "상승",
+    "table": "상승",
+    "table_target": "20200305",
+    "match": true
+   },
+   {
+    "date": "20240207",
+    "code": "192250",
+    "name": "케이사인",
+    "today_close": "1283",
+    "target_date": "20240208",
+    "target_close": "1297",
+    "target_fltRt": "1.09",
+    "manual": "상승",
+    "table": "상승",
+    "table_target": "20240208",
+    "match": true
+   },
+   {
+    "date": "20230620",
+    "code": "079000",
+    "name": "와토스코리아",
+    "today_close": "5470",
+    "target_date": "20230621",
+    "target_close": "5460",
+    "target_fltRt": "-.18",
+    "manual": "하락",
+    "table": "하락",
+    "table_target": "20230621",
+    "match": true
+   },
+   {
+    "date": "20231201",
+    "code": "037400",
+    "name": "우리엔터프라이즈",
+    "today_close": "1741",
+    "target_date": "20231204",
+    "target_close": "1778",
+    "target_fltRt": "2.13",
+    "manual": "상승",
+    "table": "상승",
+    "table_target": "20231204",
+    "match": true
+   },
+   {
+    "date": "20211208",
+    "code": "065130",
+    "name": "탑엔지니어링",
+    "today_close": "8230",
+    "target_date": "20211209",
+    "target_close": "8300",
+    "target_fltRt": ".85",
+    "manual": "상승",
+    "table": "상승",
+    "table_target": "20211209",
+    "match": true
+   },
+   {
+    "date": "20230616",
+    "code": "275630",
+    "name": "에스에스알",
+    "today_close": "4545",
+    "target_date": "20230619",
+    "target_close": "4620",
+    "target_fltRt": "1.65",
+    "manual": "상승",
+    "table": "상승",
+    "table_target": "20230619",
+    "match": true
+   },
+   {
+    "date": "20200211",
+    "code": "027050",
+    "name": "코리아나",
+    "today_close": "5020",
+    "target_date": "20200212",
+    "target_close": "5120",
+    "target_fltRt": "1.99",
+    "manual": "상승",
+    "table": "상승",
+    "table_target": "20200212",
+    "match": true
+   },
+   {
+    "date": "20250210",
+    "code": "001790",
+    "name": "대한제당",
+    "today_close": "2650",
+    "target_date": "20250211",
+    "target_close": "2670",
+    "target_fltRt": ".75",
+    "manual": "상승",
+    "table": "상승",
+    "table_target": "20250211",
+    "match": true
+   },
+   {
+    "date": "20230703",
+    "code": "162300",
+    "name": "신스틸",
+    "today_close": "4870",
+    "target_date": "20230704",
+    "target_close": "4620",
+    "target_fltRt": "-5.13",
+    "manual": "하락",
+    "table": "하락",
+    "table_target": "20230704",
+    "match": true
+   }
+  ]
+ },
+ "holiday": {
+  "weekday_holidays": 92,
+  "examples": [
+   "20200124",
+   "20200127",
+   "20200415",
+   "20200430",
+   "20200501",
+   "20200505",
+   "20200817",
+   "20200930",
+   "20201001",
+   "20201002"
+  ],
+  "label_rows_on_holidays": 0,
+  "label_rows_on_weekends": 0,
+  "target_dates_on_holidays": 0
+ }
+}

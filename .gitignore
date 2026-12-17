@@ -46,6 +46,14 @@ yarn-error.log*
 # large data files (regenerate with: npm run collect-data)
 data/krx-history/krx-daily-all.json
 data/krx-history/.collect-checkpoint.json
+data/stock-history/
+
+# 내일 방향 예측: 내려받은 원자료·가공 자료·파이썬 가상환경 (로컬 전용)
+data/public-price/
+data/predict/
+predict/.venv/
+predict/**/__pycache__/
+predict/.pytest_cache/
 
 # personal trade exports (private)
 data/live-trades-export.json
