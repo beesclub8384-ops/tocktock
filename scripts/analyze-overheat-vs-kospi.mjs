@@ -136,7 +136,7 @@ async function fetchApiMarketCap(idxNm) {
   if (!apiKey) return [];
 
   const url = new URL(
-    "https://apis.data.go.kr/1160100/service/GetMarketIndexInfoService/getStockMarketIndex"
+    "https://apis.data.go.kr/1160100/GetMarketIndexInfoService_V3/getStockMarketIndex_V3" // 2026-12-17 옛 주소 폐기(코드 12) → V3
   );
   url.searchParams.set("serviceKey", apiKey);
   url.searchParams.set("resultType", "json");

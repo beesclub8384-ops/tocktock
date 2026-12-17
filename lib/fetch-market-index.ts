@@ -1,6 +1,11 @@
 /**
- * data.go.kr GetMarketIndexInfoService — KOSPI/KOSDAQ 상장시가총액 조회
+ * data.go.kr GetMarketIndexInfoService_V3 — KOSPI/KOSDAQ 상장시가총액 조회
  * 활용신청: https://www.data.go.kr/data/15094807/openapi.do
+ *
+ * 2026-12-17: 옛 주소(/service/GetMarketIndexInfoService/getStockMarketIndex)가
+ *   "NO_OPENAPI_SERVICE_ERROR"(코드 12, 서비스 없음·폐기)를 내서 V3 주소로 바꿨다.
+ *   응답 칸 이름(basDt, idxNm, lstgMrktTotAmt)과 단위(원)는 그대로다(활용가이드·실제 응답으로 확인).
+ *   옛 주소가 죽으면 /api/credit-overheat 가 지수 종가 근사로 넘어가 과열지수가 전부 0으로 보였다.
  */
 
 export interface MarketIndexItem {
@@ -68,7 +73,7 @@ export async function fetchMarketCap(
   const numOfRows = options?.numOfRows ?? 200;
 
   const url = new URL(
-    "https://apis.data.go.kr/1160100/service/GetMarketIndexInfoService/getStockMarketIndex"
+    "https://apis.data.go.kr/1160100/GetMarketIndexInfoService_V3/getStockMarketIndex_V3"
   );
   url.searchParams.set("serviceKey", apiKey);
   url.searchParams.set("resultType", "json");
