@@ -10,6 +10,15 @@ import re
 import pandas as pd
 
 EXCLUDE_NAME = re.compile(r"스팩|리츠|REIT|인프라", re.IGNORECASE)
+
+# 이름 규칙에 잘못 걸리던 보통 회사 이름(2026-12-18, 2단계). 하나씩 확인한 근거는 docs/predict/02_단순모델_결과.md "8개 코드" 장.
+# 코드가 아니라 '이름'으로 되돌린다: 369370 은 2021-12-22 까지 스팩(대신밸런스제9호스팩)이라 그 기간은 계속 빼야 한다.
+NAME_ALLOWLIST = frozenset({
+    "메리츠화재", "메리츠종금증권", "메리츠증권", "메리츠금융지주",          # 000060, 008560, 138040 (금융회사)
+    "블리츠웨이", "블리츠웨이스튜디오", "블리츠웨이엔터테인먼트",            # 369370 (스팩 합병 뒤 영업회사)
+    "인프라웨어", "두산인프라코어", "현대두산인프라코어", "HD현대인프라코어",  # 041020, 042670
+    "NICE인프라", "바이오인프라",                                          # 063570, 199730
+})
 # 오판 의심: 이름에 '스팩'/'리츠'가 들어가지만 흔한 모양(…스팩N호, …N호스팩, …리츠 로 끝남)이 아닌 것
 SPAC_TYPICAL = re.compile(r"(스팩\d*호?$)|(\d+호스팩$)|(스팩\d+호$)|(^.*스팩$)")
 REIT_TYPICAL = re.compile(r"(리츠\d*$)|(REIT)|(리츠\s*\S*$)", re.IGNORECASE)
@@ -20,7 +29,7 @@ def common_mask(df: pd.DataFrame) -> pd.Series:
         df["mrktCtg"].isin(["KOSPI", "KOSDAQ"])
         & df["srtnCd"].str.endswith("0")
         & df["isinCd"].str.startswith("KR")
-        & ~df["itmsNm"].str.contains(EXCLUDE_NAME)
+        & (~df["itmsNm"].str.contains(EXCLUDE_NAME) | df["itmsNm"].isin(NAME_ALLOWLIST))
     )
 
 
