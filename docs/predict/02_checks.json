@@ -1,0 +1,412 @@
+{
+ "seed": 20261218,
+ "dates": [
+  "20200918",
+  "20200925",
+  "20201119",
+  "20210826",
+  "20211109",
+  "20220407",
+  "20220921",
+  "20221031",
+  "20221201",
+  "20221220",
+  "20221227",
+  "20230131",
+  "20231023",
+  "20231031",
+  "20240115",
+  "20240424",
+  "20240628",
+  "20240819",
+  "20250121",
+  "20250602"
+ ],
+ "registry_evening": [],
+ "truncation_evening": [
+  {
+   "date": "20200918",
+   "rows": 2066,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20200925",
+   "rows": 2073,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20201119",
+   "rows": 2085,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20210826",
+   "rows": 2154,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20211109",
+   "rows": 2174,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20220407",
+   "rows": 2188,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20220921",
+   "rows": 2232,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20221031",
+   "rows": 2254,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20221201",
+   "rows": 2263,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20221220",
+   "rows": 2268,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20221227",
+   "rows": 2270,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20230131",
+   "rows": 2274,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20231023",
+   "rows": 2320,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20231031",
+   "rows": 2325,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20240115",
+   "rows": 2345,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20240424",
+   "rows": 2327,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20240628",
+   "rows": 2354,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20240819",
+   "rows": 2362,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20250121",
+   "rows": 2403,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20250602",
+   "rows": 2428,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  }
+ ],
+ "registry_morning": [],
+ "truncation_morning": [
+  {
+   "date": "20200918",
+   "rows": 2066,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20200925",
+   "rows": 2073,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20201119",
+   "rows": 2085,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20210826",
+   "rows": 2154,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20211109",
+   "rows": 2174,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20220407",
+   "rows": 2188,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20220921",
+   "rows": 2232,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20221031",
+   "rows": 2254,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20221201",
+   "rows": 2263,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20221220",
+   "rows": 2268,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20221227",
+   "rows": 2270,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20230131",
+   "rows": 2274,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20231023",
+   "rows": 2320,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20231031",
+   "rows": 2325,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20240115",
+   "rows": 2345,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20240424",
+   "rows": 2327,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20240628",
+   "rows": 2354,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20240819",
+   "rows": 2362,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20250121",
+   "rows": 2403,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  },
+  {
+   "date": "20250602",
+   "rows": 2428,
+   "same_rows": true,
+   "diff_cols": [],
+   "same": true
+  }
+ ],
+ "alarm_registry": [
+  "next_ret 20200102: 알려지는 때 2020-01-03 18:00 > 실행 2020-01-02 20:00"
+ ],
+ "alarm_truncation": [
+  {
+   "date": "20200918",
+   "rows": 2066,
+   "same_rows": true,
+   "diff_cols": [
+    "next_ret(2066)"
+   ],
+   "same": false
+  },
+  {
+   "date": "20200925",
+   "rows": 2073,
+   "same_rows": true,
+   "diff_cols": [
+    "next_ret(2073)"
+   ],
+   "same": false
+  },
+  {
+   "date": "20201119",
+   "rows": 2085,
+   "same_rows": true,
+   "diff_cols": [
+    "next_ret(2085)"
+   ],
+   "same": false
+  }
+ ],
+ "shift_registry": [
+  "spx 20200102: 알려지는 때 2020-01-03 07:00 > 실행 2020-01-02 20:00",
+  "ndx 20200102: 알려지는 때 2020-01-03 07:00 > 실행 2020-01-02 20:00",
+  "sox 20200102: 알려지는 때 2020-01-03 07:00 > 실행 2020-01-02 20:00",
+  "vix 20200102: 알려지는 때 2020-01-03 07:00 > 실행 2020-01-02 20:00",
+  "oil 20200102: 알려지는 때 2020-01-03 07:00 > 실행 2020-01-02 20:00",
+  "us10y 20200102: 알려지는 때 2020-01-03 07:00 > 실행 2020-01-02 20:00",
+  "usdkrw 20200102: 알려지는 때 2020-01-03 09:00 > 실행 2020-01-02 20:00"
+ ],
+ "pairing": {
+  "evening": {
+   "counts": {
+    "하루 전(정상)": 1140,
+    "월요일→금요일": 275,
+    "미국 휴장으로 더 앞": 58,
+    "짝 없음": 0
+   },
+   "examples": [
+    "한국 20200102 ↔ 미국 2019-12-31",
+    "한국 20200121 ↔ 미국 2020-01-17",
+    "한국 20200218 ↔ 미국 2020-02-14",
+    "한국 20200413 ↔ 미국 2020-04-09",
+    "한국 20200526 ↔ 미국 2020-05-22",
+    "한국 20200706 ↔ 미국 2020-07-02",
+    "한국 20200908 ↔ 미국 2020-09-04",
+    "한국 20201127 ↔ 미국 2020-11-25"
+   ]
+  },
+  "morning": {
+   "counts": {
+    "당일(정상)": 1424,
+    "월요일→금요일": 0,
+    "미국 휴장으로 더 앞": 49,
+    "짝 없음": 0
+   },
+   "examples": [
+    "한국 20200120 ↔ 미국 2020-01-17",
+    "한국 20200217 ↔ 미국 2020-02-14",
+    "한국 20200410 ↔ 미국 2020-04-09",
+    "한국 20200525 ↔ 미국 2020-05-22",
+    "한국 20200703 ↔ 미국 2020-07-02",
+    "한국 20200907 ↔ 미국 2020-09-04",
+    "한국 20201126 ↔ 미국 2020-11-25",
+    "한국 20210118 ↔ 미국 2021-01-15"
+   ]
+  },
+  "미국만 연 날": {
+   "count": 83,
+   "examples": [
+    "2020-01-24",
+    "2020-01-27",
+    "2020-04-15",
+    "2020-04-30",
+    "2020-05-01",
+    "2020-05-05",
+    "2020-08-17",
+    "2020-09-30"
+   ]
+  }
+ },
+ "summary": {
+  "registry_evening_ok": true,
+  "registry_morning_ok": true,
+  "truncation_evening_all_same": true,
+  "truncation_morning_all_same": true,
+  "alarm_registry_fails": true,
+  "alarm_truncation_fails": true,
+  "shift_registry_fails": true
+ }
+}
