@@ -106,7 +106,7 @@ async function fetchApiCreditBalance() {
   );
   url.searchParams.set("serviceKey", apiKey);
   url.searchParams.set("resultType", "json");
-  url.searchParams.set("numOfRows", "1200");
+  url.searchParams.set("numOfRows", "5000"); // 2026-12-18: 1200 이면 2021-11-09 ~ 2022-01-12 가 빠졌다(전체 1,248건). 아래에서 전체 건수와 대조
   url.searchParams.set("beginBasDt", "20211101");
 
   console.error("  Fetching credit balance from data.go.kr API...");
@@ -120,6 +120,8 @@ async function fetchApiCreditBalance() {
   }
 
   const items = json.response?.body?.items?.item ?? [];
+  const totalCount = Number(json.response?.body?.totalCount ?? 0);
+  if (items.length < totalCount) throw new Error(`Credit API: ${totalCount}건 중 ${items.length}건만 받음`);
   const result = items
     .filter((item) => item.basDt)
     .map((item) => ({

@@ -314,19 +314,19 @@ export function CreditOverheatAnalysis() {
           rows={[
             [
               <span key="s1" className="text-green-500">안전 (&lt;0.5%)</span>,
-              "+1.4%",
-              "38.7%",
-              <strong key="a1" className="text-foreground">+4.4%</strong>,
-              "34.6%",
-              "3,818일",
+              "+1.3%",
+              "38.9%",
+              <strong key="a1" className="text-foreground">+4.3%</strong>,
+              "34.9%",
+              "3,834일",
             ],
             [
               <span key="s2" className="text-blue-500">관심 (0.5~0.75%)</span>,
-              "+1.6%",
-              "44.0%",
-              <strong key="a2" className="text-foreground">+4.0%</strong>,
-              <strong key="dd2" className="text-foreground">44.8%</strong>,
-              "1,507일",
+              "+1.9%",
+              "44.4%",
+              <strong key="a2" className="text-foreground">+6.6%</strong>,
+              <strong key="dd2" className="text-foreground">42.7%</strong>,
+              "1,695일",
             ],
             [
               <span key="s3" className="text-yellow-500">주의 (0.75~0.85%)</span>,
@@ -356,14 +356,14 @@ export function CreditOverheatAnalysis() {
           </p>
           <p>
             <strong className="text-foreground">
-              안전·관심·주의 구간은 90일 후 +4~4.4%로 비슷
+              안전·관심·주의 구간은 90일 후 모두 플러스(+4.3~6.6%)
             </strong>
-            합니다. 과열지수가 위험 수준에 도달하기 전까지는
-            시장 성과에 큰 차이가 없습니다.
+            입니다. 과열지수가 위험 수준에 도달하기 전까지는
+            하락 신호로 보기 어렵습니다.
           </p>
           <p className="text-[11px] text-muted-foreground/70">
-            * 위험 구간 372일로 사례 충분. 관심·주의도 각 1,507일·431일로
-            통계적으로 유의미합니다
+            * 2001-01-02 ~ 2026-12-16, 6,362영업일 기준(2026-12-18 다시 계산).
+            사례는 30일 후 기준 날 수입니다. 위험 372일, 관심 1,695일, 주의 431일입니다.
           </p>
         </div>
       </Accordion>

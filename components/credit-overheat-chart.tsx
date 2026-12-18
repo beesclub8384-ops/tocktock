@@ -32,6 +32,16 @@ const PERIOD_OPTIONS: { value: Period; label: string }[] = [
   { value: "monthly", label: "월간" },
 ];
 
+const LOAD_FAIL_MESSAGE =
+  "빚투 과열지수 자료를 지금 불러오지 못했습니다. 잠시 뒤 다시 확인해 주세요. 그동안은 현재 상태(안전·관심·주의·위험)를 판단하지 않습니다.";
+
+/** 화면에 그릴 수 있는 자료인지 — 비었거나 최신값·전체가 0 이면 쓰지 않는다 */
+function isUsableOverheat(json: OverheatIndexResponse | null | undefined): json is OverheatIndexResponse {
+  if (!json || !Array.isArray(json.data) || json.data.length === 0 || !json.stats) return false;
+  if (!(json.stats.current > 0)) return false;
+  return json.data.some((d) => d.index > 0);
+}
+
 function fmt(v: number): string {
   return v.toFixed(3) + "%";
 }
@@ -213,7 +223,7 @@ function OverheatGuideModal({ onClose }: { onClose: () => void }) {
               </p>
               <p className="text-sm leading-relaxed text-muted-foreground">
                 빚투 비율이 역사적 평균 이하입니다. 90일 후 하락 확률이 약
-                41~43%로, 빚투발 리스크는 낮은 구간입니다.
+                35%로, 빚투발 리스크는 낮은 구간입니다.
               </p>
             </div>
             <div className="rounded-lg border border-border bg-muted/30 p-4">
@@ -222,7 +232,7 @@ function OverheatGuideModal({ onClose }: { onClose: () => void }) {
               </p>
               <p className="text-sm leading-relaxed text-muted-foreground">
                 빚투가 평균을 넘어 서서히 늘고 있습니다. 90일 후 하락 확률이
-                약 47~53%로, 추가 빚투는 신중하게 판단하세요.
+                약 43%로, 추가 빚투는 신중하게 판단하세요.
               </p>
             </div>
             <div className="rounded-lg border border-border bg-muted/30 p-4">
@@ -230,8 +240,8 @@ function OverheatGuideModal({ onClose }: { onClose: () => void }) {
                 주의 (0.750% ~ 0.850%)
               </p>
               <p className="text-sm leading-relaxed text-muted-foreground">
-                빚투가 상당히 높은 수준입니다. 90일 후 하락 확률이 약
-                53~65%로, 보유 종목의 담보비율을 반드시 점검하세요.
+                빚투가 상당히 높은 수준입니다. 90일 후 하락 확률은 약
+                38%로 아직 높지 않지만, 보유 종목의 담보비율을 반드시 점검하세요.
                 2024년 블랙먼데이 직전이 이 구간이었습니다.
               </p>
             </div>
@@ -240,14 +250,14 @@ function OverheatGuideModal({ onClose }: { onClose: () => void }) {
                 위험 (0.850% 이상)
               </p>
               <p className="text-sm leading-relaxed text-muted-foreground">
-                빚투가 역사적 상위 5% 수준입니다. 90일 후 하락 확률이
-                65~86%에 달합니다. 작은 충격에도 반대매매 연쇄가 발생할 수
+                빚투가 역사적 상위 약 6% 수준입니다. 90일 후 하락 확률이
+                약 71%에 달합니다. 작은 충격에도 반대매매 연쇄가 발생할 수
                 있습니다. 2022년 금리인상 하락이 이 구간에서 시작되었습니다.
               </p>
             </div>
           </div>
           <p className="mt-3 text-xs text-muted-foreground/70">
-            * 하락 확률은 2001~2026년 25년간 6,164일 데이터 분석 기준입니다.
+            * 하락 확률은 2001-01-02 ~ 2026-12-16, 6,362영업일 데이터 분석 기준입니다.
           </p>
         </section>
 
@@ -368,7 +378,7 @@ function OverheatGuideModal({ onClose }: { onClose: () => void }) {
             <li>시가총액: 한국거래소 (FreeSIS 2001~2021 + 공공데이터포털 API 2020~현재)</li>
             <li>업데이트: 매 영업일 자동 갱신</li>
             <li>
-              구간 기준: 2001~2026년 25년간 6,164일 데이터의 이후
+              구간 기준: 2001-01-02 ~ 2026-12-16, 6,362영업일 데이터의 이후
               30/60/90일 KOSPI 수익률 분석 기반
             </li>
             <li>
@@ -405,9 +415,11 @@ export function CreditOverheatChart() {
         const res = await fetch("/api/credit-overheat");
         if (!res.ok) throw new Error("Failed to fetch");
         const json: OverheatIndexResponse = await res.json();
+        // 자료가 비었거나 0 으로만 나오면 "안전" 으로 보여 주지 않는다 (2026-12-17 무음 실패 재발 방지)
+        if (!isUsableOverheat(json)) throw new Error("Unusable data");
         setResponse(json);
       } catch {
-        setError("데이터를 불러오는데 실패했습니다.");
+        setError(LOAD_FAIL_MESSAGE);
       } finally {
         setLoading(false);
       }
@@ -543,8 +555,8 @@ export function CreditOverheatChart() {
 
   if (error || !response) {
     return (
-      <div className="flex h-[300px] items-center justify-center rounded-xl border border-border bg-card text-red-400">
-        {error ?? "데이터를 불러오는데 실패했습니다."}
+      <div className="flex h-[300px] items-center justify-center rounded-xl border border-border bg-card px-6 text-center text-sm text-red-400">
+        {error ?? LOAD_FAIL_MESSAGE}
       </div>
     );
   }

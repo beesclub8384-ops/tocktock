@@ -174,31 +174,52 @@ async function buildFromMarketCap(): Promise<{
   return { joined, source: "marketCap" };
 }
 
-/** 지수 종가 기반 (fallback) — 근사치 % */
+/**
+ * 월별 "지수 1포인트당 시가총액(억원)" 표 — scripts/build-overheat-cap-ratio.mjs 로 만든다.
+ * { "YYYY-MM": 억원/포인트 }
+ */
+async function loadCapPerIndexPoint(): Promise<Map<string, number>> {
+  const raw = await readFile(join(process.cwd(), "data", "overheat-cap-per-index-point.json"), "utf-8");
+  return new Map(Object.entries(JSON.parse(raw) as Record<string, number>));
+}
+
+/**
+ * 지수 종가 기반 (fallback) — 근사치 %
+ *
+ * 2026-12-18 수리: 예전 배수 15,390,000 은 단위가 맞지 않아(융자 억원 ÷ (지수 × 15,390,000)) 늘 0 이 나왔다.
+ * 이제 시가총액(억원) ≈ (코스피 지수 + 코스닥 지수) × 그 달의 "지수 1포인트당 시가총액(억원)" 으로 어림한다.
+ * 표에 없는 달(표를 만든 뒤)은 표의 마지막 달 값을 쓴다. 이 값은 해마다 2~4% 정도 커지므로
+ * 표가 오래될수록 과열지수를 조금 크게 어림한다. 화면에는 "근사치" 로 표시된다.
+ */
 async function buildFromIndexClose(): Promise<{
   joined: OverheatIndexItem[];
   source: "indexClose";
 }> {
-  const creditMap = await getMergedCreditMap();
+  const [creditMap, capPerPoint] = await Promise.all([
+    getMergedCreditMap(),
+    loadCapPerIndexPoint(),
+  ]);
 
   const [kospiMap, kosdaqMap] = await Promise.all([
     fetchIndexClose("^KS11"),
     fetchIndexClose("^KQ11"),
   ]);
 
-  const APPROX_MULTIPLIER = 15_390_000;
+  const months = [...capPerPoint.keys()].sort();
+  const lastRatio = capPerPoint.get(months[months.length - 1])!;
 
   const joined: OverheatIndexItem[] = [];
   for (const [date, totalLoan] of creditMap) {
     if (date < DATA_START) continue;
     if (!kospiMap.has(date) || !kosdaqMap.has(date)) continue;
 
-    const indexSum = kospiMap.get(date)! + kosdaqMap.get(date)!;
+    const indexSum = kospiMap.get(date)! + kosdaqMap.get(date)!; // 포인트
+    const eokPerPoint = capPerPoint.get(date.slice(0, 7)) ?? lastRatio; // 억원/포인트
+    const marketCapEok = indexSum * eokPerPoint; // 억원 (근사)
+    if (marketCapEok <= 0) continue;
     joined.push({
       date,
-      index:
-        Math.round((totalLoan / (indexSum * APPROX_MULTIPLIER)) * 100 * 1000) /
-        1000,
+      index: Math.round((totalLoan / marketCapEok) * 100 * 1000) / 1000,
     });
   }
 
@@ -226,6 +247,15 @@ async function fetchIndexClose(symbol: string): Promise<Map<string, number>> {
   return map;
 }
 
+/** 계산 결과 점검 — 문제가 있으면 사유 문자열, 없으면 null */
+function checkOverheatData(joined: OverheatIndexItem[]): string | null {
+  if (joined.length === 0) return "계산된 날짜가 없습니다";
+  const zeros = joined.filter((d) => !(d.index > 0)).length;
+  if (zeros === joined.length) return `전체 ${joined.length}일이 모두 0 입니다`;
+  if (!(joined[joined.length - 1].index > 0)) return `최신 날짜(${joined[joined.length - 1].date}) 값이 0 입니다`;
+  return null;
+}
+
 export async function GET() {
   try {
     // 1차: 시가총액 기반, 실패 시 2차: 지수 종가 fallback
@@ -244,11 +274,21 @@ export async function GET() {
       source = result.source;
     }
 
-    if (joined.length === 0) {
+    // 재발 방지(2026-12-18): 자료를 못 받았거나 계산이 0 으로만 나오면 "안전" 으로 보여 주지 않는다.
+    // 0 은 실제로 나올 수 없는 값이다(신용융자가 0원인 날은 없다).
+    const problem = checkOverheatData(joined);
+    if (problem) {
+      console.error("Credit overheat data problem:", problem, "source:", source);
       return NextResponse.json(
-        { error: "No overlapping data" },
-        { status: 500 }
+        { error: "과열지수 자료를 불러오지 못했습니다.", reason: problem, source },
+        { status: 503 }
       );
+    }
+    // 중간에 0 이 섞인 날(한쪽 자료가 비어 있던 날)은 빼고 그린다
+    const zeroDays = joined.filter((d) => !(d.index > 0));
+    if (zeroDays.length > 0) {
+      console.warn(`Credit overheat: 0 인 날 ${zeroDays.length}일 제외`, zeroDays.slice(0, 5));
+      joined = joined.filter((d) => d.index > 0);
     }
 
     // 역사적 데이터 기반 고정 임계값 (25년간 6,164일 분석)

@@ -20,7 +20,7 @@ export interface OverheatIndexResponse {
     dangerLine: number;     // 0.850% — 위험 구간 시작
     current: number;        // 최신 과열지수
     status: "safe" | "interest" | "caution" | "danger";
-    dataPoints: number;     // 분석 기반 데이터 수 (25년간 6,164일)
+    dataPoints: number;     // 응답에 담긴 과열지수 날짜 수
   };
   source: "marketCap" | "indexClose";
 }

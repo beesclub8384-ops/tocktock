@@ -44,8 +44,11 @@ function millionsToEok(val: number): number {
 
 export interface FetchCreditBalanceOptions {
   beginBasDt?: string;  // YYYYMMDD, default: 6개월 전
-  numOfRows?: number;   // default: 200
+  numOfRows?: number;   // 한 번에 받을 줄 수(쪽 크기), default: 200. 전체 건수(totalCount)까지 쪽을 넘겨 모두 받는다
 }
+
+/** 쪽 넘기기 상한 — 이보다 많으면 잘못된 요청으로 보고 멈춘다 */
+const MAX_PAGES = 20;
 
 export async function fetchCreditBalanceData(
   options?: FetchCreditBalanceOptions
@@ -64,27 +67,41 @@ export async function fetchCreditBalanceData(
   }
   const numOfRows = options?.numOfRows ?? 200;
 
-  const url = new URL(
-    "https://apis.data.go.kr/1160100/service/GetKofiaStatisticsInfoService/getGrantingOfCreditBalanceInfo"
-  );
-  url.searchParams.set("serviceKey", apiKey);
-  url.searchParams.set("resultType", "json");
-  url.searchParams.set("numOfRows", String(numOfRows));
-  url.searchParams.set("beginBasDt", beginBasDt);
+  // 2026-12-18: 예전에는 한 쪽(numOfRows 건)만 받았다. 응답은 최신 날짜부터 오므로
+  // 전체 건수가 numOfRows 를 넘으면 오래된 날짜가 조용히 빠졌다(2021-11-09 ~ 2022-01-12 누락).
+  // 이제 totalCount 에 닿을 때까지 쪽을 넘겨 모두 받고, 덜 받으면 오류를 낸다.
+  const items: ApiItem[] = [];
+  let totalCount = 0;
+  for (let pageNo = 1; pageNo <= MAX_PAGES; pageNo++) {
+    const url = new URL(
+      "https://apis.data.go.kr/1160100/service/GetKofiaStatisticsInfoService/getGrantingOfCreditBalanceInfo"
+    );
+    url.searchParams.set("serviceKey", apiKey);
+    url.searchParams.set("resultType", "json");
+    url.searchParams.set("numOfRows", String(numOfRows));
+    url.searchParams.set("pageNo", String(pageNo));
+    url.searchParams.set("beginBasDt", beginBasDt);
 
-  const res = await fetch(url.toString(), { next: { revalidate: 3600 }, signal: AbortSignal.timeout(10000) });
-  if (!res.ok) {
-    throw new Error(`API responded with ${res.status}`);
+    const res = await fetch(url.toString(), { next: { revalidate: 3600 }, signal: AbortSignal.timeout(10000) });
+    if (!res.ok) {
+      throw new Error(`API responded with ${res.status}`);
+    }
+
+    const json: ApiResponse = await res.json();
+
+    const header = json.response?.header;
+    if (header?.resultCode !== "00") {
+      throw new Error(header?.resultMsg ?? "Unknown API error");
+    }
+
+    const pageItems = json.response?.body?.items?.item ?? [];
+    totalCount = Number(json.response?.body?.totalCount ?? 0);
+    items.push(...pageItems);
+    if (pageItems.length === 0 || items.length >= totalCount) break;
   }
-
-  const json: ApiResponse = await res.json();
-
-  const header = json.response?.header;
-  if (header?.resultCode !== "00") {
-    throw new Error(header?.resultMsg ?? "Unknown API error");
+  if (items.length < totalCount) {
+    throw new Error(`신용융자 ${totalCount}건 중 ${items.length}건만 받았습니다`);
   }
-
-  const items = json.response?.body?.items?.item ?? [];
 
   return items
     .filter((item) => item.basDt)
