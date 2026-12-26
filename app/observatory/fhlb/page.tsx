@@ -60,6 +60,13 @@ const STATUS_META: Record<
   },
 };
 
+/** 자료가 없어 판정을 말할 수 없을 때 */
+const UNKNOWN_META = {
+  label: "확인 불가",
+  className: "bg-zinc-50 text-zinc-600 border-zinc-300 dark:bg-zinc-900 dark:text-zinc-400 dark:border-zinc-700",
+  dot: "bg-zinc-400",
+};
+
 export default async function FhlbPage() {
   const data = await getData();
 
@@ -76,7 +83,7 @@ export default async function FhlbPage() {
   }
 
   const { latest, previous, thresholds } = data;
-  const statusMeta = STATUS_META[data.status];
+  const statusMeta = data.status ? STATUS_META[data.status] : UNKNOWN_META;
 
   return (
     <div className="container mx-auto max-w-5xl px-4 sm:px-6 py-6 sm:py-8">

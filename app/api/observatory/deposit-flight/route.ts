@@ -23,6 +23,8 @@ import {
   type FiringStats,
 } from "@/lib/observatory-constants";
 
+import { depositFlightReasons, guardStatus } from "@/lib/observatory-reasons";
+
 export const dynamic = "force-dynamic";
 // 분기 파트가 2.6MB 워크북을 받으므로 최초 수집이 붙는 요청은 길다
 export const maxDuration = 120;
@@ -35,10 +37,11 @@ export interface DepositFlightResponse {
   quarterly: DepositFlightQuarterlyPoint[];
   latestWeekly: DepositFlightWeeklyPoint | null;
   latestQuarterly: DepositFlightQuarterlyPoint | null;
-  /** 둘 중 더 나쁜 쪽 */
-  status: ObservatoryStatus;
-  weeklyStatus: ObservatoryStatus;
-  quarterlyStatus: ObservatoryStatus;
+  /** 둘 중 더 나쁜 쪽. 확인 못 한 갈래가 있고 나머지가 정상이면 null */
+  status: ObservatoryStatus | null;
+  /** 갈래별 판정. 자료가 없으면 null ("정상" 이 아니다) */
+  weeklyStatus: ObservatoryStatus | null;
+  quarterlyStatus: ObservatoryStatus | null;
   seriesIds: { small: string; large: string };
   /** 정의 변경 단절 이후 구간 (차트 기본 시작점) */
   quarterlyComparableFrom: string;
@@ -83,6 +86,10 @@ export async function GET() {
 
     const verdict = evaluateDepositFlight(weekly, quarterly);
 
+    // 판정 함수는 자료가 없으면 "정상" 을 돌려준다 — 못 본 것을 정상이라고 내보내지 않는다 (결정 로그 26장)
+    const components = depositFlightReasons(verdict);
+    const partOf = (id: string) => components.find((c) => c.id === id)?.status ?? null;
+
     const body: DepositFlightResponse = {
       firingWeekly: tailFiringStats(weekly.map((p) => p.date), weekly, (t) => evaluateDepositFlightWeekly(t)),
       firingQuarterly: tailFiringStats(quarterly.map((p) => p.quarter), quarterly, (t) => evaluateDepositFlightQuarterly(t)),
@@ -90,9 +97,9 @@ export async function GET() {
       quarterly,
       latestWeekly: verdict.latestWeekly,
       latestQuarterly: verdict.latestQuarterly,
-      status: verdict.status,
-      weeklyStatus: verdict.weeklyStatus,
-      quarterlyStatus: verdict.quarterlyStatus,
+      status: guardStatus(verdict.status, components),
+      weeklyStatus: partOf("weekly"),
+      quarterlyStatus: partOf("uninsured"),
       seriesIds: { small: DF_SMALL_SERIES_ID, large: DF_LARGE_SERIES_ID },
       quarterlyComparableFrom: DF_QUARTERLY_COMPARABLE_FROM,
       thresholds: {

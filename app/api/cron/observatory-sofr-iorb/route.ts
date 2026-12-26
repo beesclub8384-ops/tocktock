@@ -39,6 +39,8 @@ import { collectDealers } from "@/lib/observatory-dealers";
 // 미션 13 — 오래된 자료 경고. 카드와 같은 스냅샷·같은 기준(lib/observatory-freshness.ts)을 쓴다
 import { loadSnapshots } from "@/app/observatory/snapshots";
 import { describeStalePart } from "@/lib/observatory-freshness";
+// 업그레이드 1단계 — 그날 실제 판정 기록
+import { isStatusLog, nextStatusLog, STATUS_LOG_KEY, type StatusObservation } from "@/lib/observatory-status-log";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -222,6 +224,9 @@ export async function GET(request: Request) {
     await run("marketIndex", collectMarketIndex);
   }
 
+  // 이번 실행이 끝난 뒤 화면에 보일 판정 (아래 점검에서 읽고, 판정 기록이 같은 것을 쓴다)
+  let observed: Record<string, StatusObservation> | null = null;
+
   // ── 오래된 자료 점검 (미션 13) ──
   // 수집이 끝난 뒤 저장값 기준으로, 화면 카드와 같은 기준으로 지연 지표를 warnings 에 남긴다.
   // 실패하거나 시간이 모자라도 수집 결과에는 영향을 주지 않는다(점검만 건너뛰고 그 사실을 남긴다).
@@ -235,6 +240,9 @@ export async function GET(request: Request) {
           timer = setTimeout(() => reject(new Error("시간 안전장치로 중단")), freshnessBudget);
         }),
       ]);
+      observed = Object.fromEntries(
+        Object.entries(snaps).map(([k, s]) => [k, { status: s?.status ?? null, components: s?.components ?? [] }])
+      );
       for (const [key, snap] of Object.entries(snaps)) {
         if (!snap?.stale) continue;
         for (const p of snap.stale) {
@@ -256,6 +264,31 @@ export async function GET(request: Request) {
     }
   } else {
     warnings.push({ indicator: "freshness", date: today, message: "시간 예산이 남지 않아 오래된 자료 점검을 건너뜀" });
+  }
+
+  // ── 판정 기록 (업그레이드 1단계, lib/observatory-status-log.ts) ──
+  // 바뀐 판정만 더한다. 실패해도 수집 결과·응답에는 영향이 없고 warnings 에만 남긴다.
+  // 지금 기록을 못 읽었을 때 빈 기록으로 덮어쓰지 않도록, 읽기가 실패하면 저장도 하지 않는다.
+  let statusLog: { changes: number; baselineAt: string } | null = null;
+  const statusBudget = Math.min(2_000, 56_000 - (Date.now() - startedAt));
+  if (observed === null || statusBudget <= 0) {
+    warnings.push({ indicator: "status-log", date: today, message: "판정을 읽지 못했거나 시간 예산이 남지 않아 판정 기록을 건너뜀" });
+  } else {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("2초 안에 끝나지 않음")), statusBudget);
+    });
+    try {
+      const stored = await Promise.race([redis.get<unknown>(STATUS_LOG_KEY), timeout]);
+      if (stored !== null && !isStatusLog(stored)) throw new Error("저장된 기록의 형식이 달라 덮어쓰지 않음");
+      const next = nextStatusLog(stored, observed, new Date().toISOString());
+      await Promise.race([redis.set(STATUS_LOG_KEY, next), timeout]);
+      statusLog = { changes: next.changes.filter((c) => c.at === next.checkedAt).length, baselineAt: next.baselineAt };
+    } catch (e) {
+      warnings.push({ indicator: "status-log", date: today, message: `판정 기록 실패: ${e instanceof Error ? e.message : String(e)}` });
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   const failed = Object.keys(errors);
@@ -299,6 +332,8 @@ export async function GET(request: Request) {
       ...results,
       ...(failed.length > 0 ? { errors } : {}),
       warnings,
+      // 판정 기록 결과 — 이번에 새로 남긴 변화 수와 기록 시작 시각
+      statusLog,
       // 원출처 요청별 기록 — 용량·시간 측정용 (304 는 바뀌지 않아 받지 않은 것)
       originFetches: originFetchLog.splice(0),
       // 수집기별 시간(밀리초)과 전체 시간 — 시간 예산 점검용 (미션 7)

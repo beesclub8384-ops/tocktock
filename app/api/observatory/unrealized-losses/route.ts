@@ -18,6 +18,8 @@ import {
   type FiringStats,
 } from "@/lib/observatory-constants";
 
+import { guardStatus, unrealizedLossReasons } from "@/lib/observatory-reasons";
+
 export const dynamic = "force-dynamic";
 // FDIC 워크북이 2.6MB 라 최초 수집이 붙는 요청은 조금 길다
 export const maxDuration = 120;
@@ -28,7 +30,8 @@ export interface UnrealizedLossesResponse {
   series: UnrealizedLossPoint[];
   latest: UnrealizedLossPoint | null;
   previous: UnrealizedLossPoint | null;
-  status: ObservatoryStatus;
+  /** 자료가 없어 확인하지 못하면 null ("정상" 이 아니다) */
+  status: ObservatoryStatus | null;
   /** 최신값이 2022Q3 정점 대비 몇 % 인지 */
   pctOfPeak: number | null;
   meta: UnrealizedLossMeta | null;
@@ -70,7 +73,7 @@ export async function GET() {
       series: store.series,
       latest: verdict.latest,
       previous: verdict.previous,
-      status: verdict.status,
+      status: guardStatus(verdict.status, unrealizedLossReasons(verdict)),
       pctOfPeak: verdict.pctOfPeak,
       meta: store.meta,
       firstQuarter: UL_FIRST_QUARTER,

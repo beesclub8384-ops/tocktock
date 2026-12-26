@@ -70,8 +70,15 @@ const STATUS_META: Record<
   },
 };
 
-function StatusBadge({ status }: { status: ObservatoryStatus }) {
-  const meta = STATUS_META[status];
+/** 자료가 없어 판정을 말할 수 없을 때 */
+const UNKNOWN_META = {
+  label: "확인 불가",
+  className: "bg-zinc-50 text-zinc-600 border-zinc-300 dark:bg-zinc-900 dark:text-zinc-400 dark:border-zinc-700",
+  dot: "bg-zinc-400",
+};
+
+function StatusBadge({ status }: { status: ObservatoryStatus | null }) {
+  const meta = status ? STATUS_META[status] : UNKNOWN_META;
   return (
     <div
       className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold ${meta.className}`}

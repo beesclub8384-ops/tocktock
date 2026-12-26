@@ -5,9 +5,9 @@ import { notFound } from "next/navigation";
 import {
   findSection,
   sectionTitle,
-  type ObservatoryStatusMap,
 } from "@/lib/observatory-catalog";
-import { summarizeSection, type ObservatoryRawMap } from "../summaries";
+import { summarizeSection } from "../summaries";
+import { neutralBadgeLabel, ReasonNotice } from "../reason-notice";
 import { EMPTY_SNAPSHOT, loadSnapshots } from "../snapshots";
 import { SectionStaleLine, StaleCardLine } from "../stale-notice";
 import {
@@ -59,17 +59,10 @@ export default async function ObservatorySectionPage({
   if (!section) notFound();
 
   // 이 섹션의 지표만 읽는다 (다른 관측소 지표까지 읽을 이유가 없다)
-  const snapshots = await loadSnapshots(section.indicators.map((i) => i.key));
+  const snapshots = await loadSnapshots(section.indicators.map((i) => i.key), { firing: "all" });
 
-  const statusMap: ObservatoryStatusMap = Object.fromEntries(
-    section.indicators.map((ind) => [ind.key, snapshots[ind.key]?.status ?? null])
-  );
-  // 요약 문장이 숫자를 품는 섹션이 있어 원시 수치도 같이 넘긴다
-  const rawMap: ObservatoryRawMap = Object.fromEntries(
-    section.indicators.map((ind) => [ind.key, snapshots[ind.key]?.raw ?? null])
-  );
   // 1층 카드와 같은 함수를 부른다 — 두 화면의 문장이 어긋날 수 없게
-  const summary = summarizeSection(section.id, statusMap, rawMap);
+  const summary = summarizeSection(section.id, snapshots);
 
   return (
     <div className="container mx-auto max-w-5xl px-4 sm:px-6 py-6 sm:py-8">
@@ -126,10 +119,9 @@ export default async function ObservatorySectionPage({
                     {meta.label}
                   </div>
                 ) : (
-                  // 값은 있는데 상태가 없으면 판정 보류다 (백분위를 구할 데이터 부족).
-                  // "수집 대기" 로 쓰면 수집이 멈춘 것처럼 읽힌다.
+                  // 색이 없는 이유(판정 보류 · 확인 불가)는 카드 아래 안내에 적는다
                   <div className="shrink-0 rounded-full border border-zinc-300 dark:border-zinc-700 px-2.5 py-1 text-xs font-bold text-zinc-500">
-                    {snap.value ? `판정 보류${snap.pendingReason ? `(${snap.pendingReason})` : ""}` : "수집 대기"}
+                    {neutralBadgeLabel(snap)}
                   </div>
                 )}
               </div>
@@ -151,6 +143,9 @@ export default async function ObservatorySectionPage({
               <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
                 {ind.oneLiner}
               </p>
+
+              {/* 켜진 이유 · 확인 못 한 자료 · 자주 켜지는 신호 (업그레이드 1단계) */}
+              <ReasonNotice snap={snap} className="mt-2" />
 
               {/* 오래된 자료 경고 (미션 13) — 판정 배지·색은 그대로 */}
               <StaleCardLine stale={snap.stale} />

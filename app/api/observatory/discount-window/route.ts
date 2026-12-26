@@ -20,6 +20,8 @@ import {
   type FiringStats,
 } from "@/lib/observatory-constants";
 
+import { guardStatus, discountWindowReasons } from "@/lib/observatory-reasons";
+
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
@@ -30,7 +32,8 @@ export interface DiscountWindowResponse {
   series: DiscountWindowPoint[];
   latest: DiscountWindowPoint | null;
   previous: DiscountWindowPoint | null;
-  status: ObservatoryStatus;
+  /** 자료가 없어 확인하지 못하면 null ("정상" 이 아니다) */
+  status: ObservatoryStatus | null;
   weekOverWeekMultiple: number | null;
   surged: boolean;
   /** 최신 기준일이 DW_STALE_DAYS 보다 오래됐는지 (= FRED 갱신이 막힌 상태) */
@@ -84,7 +87,7 @@ export async function GET() {
       series,
       latest: verdict.latest,
       previous: verdict.previous,
-      status: verdict.status,
+      status: guardStatus(verdict.status, discountWindowReasons(verdict)),
       weekOverWeekMultiple: verdict.weekOverWeekMultiple,
       surged: verdict.surged,
       dataDelayed,

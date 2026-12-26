@@ -14,6 +14,8 @@ import {
   type FiringStats,
 } from "@/lib/observatory-constants";
 
+import { guardStatus, srfReasons } from "@/lib/observatory-reasons";
+
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
@@ -24,7 +26,8 @@ export interface SrfResponse {
   firing: FiringStats;
   series: SrfPoint[];
   latest: SrfPoint | null;
-  status: ObservatoryStatus;
+  /** 자료가 없어 확인하지 못하면 null ("정상" 이 아니다) */
+  status: ObservatoryStatus | null;
   usedDays: number;
   maxUsage: number;
   seriesId: string;
@@ -60,7 +63,7 @@ export async function GET() {
       firing: tailFiringStats(series.map((p) => p.date), series, (t) => evaluateSrf(t).status, FIRING_REGIME_START.srf),
       series,
       latest: verdict.latest,
-      status: verdict.status,
+      status: guardStatus(verdict.status, srfReasons(verdict)),
       usedDays: verdict.usedDays,
       maxUsage: verdict.maxUsage,
       seriesId: SRF_SERIES_ID,

@@ -10,6 +10,8 @@ import {
   type FiringStats,
 } from "@/lib/observatory-constants";
 
+import { guardStatus, fhlbReasons } from "@/lib/observatory-reasons";
+
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
@@ -19,7 +21,8 @@ export interface FhlbResponse {
   series: FhlbPoint[];
   latest: FhlbPoint | null;
   previous: FhlbPoint | null;
-  status: ObservatoryStatus;
+  /** 자료가 없어 확인하지 못하면 null ("정상" 이 아니다) */
+  status: ObservatoryStatus | null;
   seriesId: string;
   thresholds: {
     /** 전분기 대비 이 증가율(%) 이상이면 주의 */
@@ -52,7 +55,7 @@ export async function GET() {
       series,
       latest: verdict.latest,
       previous: verdict.previous,
-      status: verdict.status,
+      status: guardStatus(verdict.status, fhlbReasons(verdict)),
       seriesId: FHLB_SERIES_ID,
       thresholds: {
         warnQoqPct: FHLB_WARN_QOQ_PCT,

@@ -8,6 +8,7 @@
  */
 import { describeStalePart, type StalePart } from "@/lib/observatory-freshness";
 import { findIndicator, type ObservatoryIndicatorKey } from "@/lib/observatory-catalog";
+import { ReasonNotice } from "./reason-notice";
 import { loadSnapshots, type IndicatorSnapshot } from "./snapshots";
 
 const BOX_CLASS =
@@ -53,23 +54,30 @@ export function SectionStaleLine({
 }
 
 /**
- * 상세 페이지 상단 알림. 브레드크럼 바로 아래에 붙는다(브레드크럼이 이 컴포넌트를 그린다).
+ * 상세 페이지 상단 알림 — 켜진 이유·확인 못 한 자료(업그레이드 1단계)와 오래된 자료 경고(미션 13).
+ * 브레드크럼 바로 아래에 붙는다(브레드크럼이 이 컴포넌트를 그린다).
  * 스냅샷을 못 읽으면 아무것도 그리지 않는다 — 본문은 그대로 뜬다.
+ * 발동 비율은 상세 본문에 이미 있어 여기서는 계산하지 않는다.
  */
-export async function IndicatorStaleNotice({ indicator }: { indicator: ObservatoryIndicatorKey }) {
-  let stale: StalePart[] | null | undefined = null;
+export async function IndicatorTopNotice({ indicator }: { indicator: ObservatoryIndicatorKey }) {
+  let snap: IndicatorSnapshot | undefined;
   try {
-    const snaps = await loadSnapshots([indicator]);
-    stale = snaps[indicator]?.stale;
+    snap = (await loadSnapshots([indicator]))[indicator];
   } catch (e) {
     console.error(`[observatory/stale-notice] ${indicator} 스냅샷 읽기 실패:`, e);
     return null;
   }
-  if (!stale || stale.length === 0) return null;
+  if (!snap) return null;
+  const stale = snap.stale;
   return (
-    <div role="status" className={`mb-4 ${BOX_CLASS}`}>
-      <strong>자료 지연:</strong> 마지막 자료 {stale.map(describeStalePart).join(", ")}, 이 판정은 그 시점
-      기준입니다. 평소 발표 간격으로 보면 새 자료가 나왔을 시점이 지났지만 아직 반영되지 않았습니다.
-    </div>
+    <>
+      <ReasonNotice snap={snap} className="mb-4" />
+      {stale && stale.length > 0 && (
+        <div role="status" className={`mb-4 ${BOX_CLASS}`}>
+          <strong>자료 지연:</strong> 마지막 자료 {stale.map(describeStalePart).join(", ")}, 이 판정은 그 시점
+          기준입니다. 평소 발표 간격으로 보면 새 자료가 나왔을 시점이 지났지만 아직 반영되지 않았습니다.
+        </div>
+      )}
+    </>
   );
 }

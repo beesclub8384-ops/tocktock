@@ -4,6 +4,7 @@
  * ⚠ route.ts 에 두지 않는다. Next.js 라우트 파일은 GET 같은 정해진 이름만 export 할 수 있어서
  *   공용 함수를 export 하면 빌드가 깨진다.
  */
+import { auctionReasons, guardStatus } from "@/lib/observatory-reasons";
 import { collectAuctions, loadAuctions } from "@/lib/observatory-treasury-auctions";
 import {
   AUCTION_LOOKBACK,
@@ -62,7 +63,7 @@ export async function buildAuctionResponse(
   return {
     series,
     latest: v.latest,
-    status: v.status,
+    status: guardStatus(v.status, auctionReasons(v, metric)),
     window: v.window,
     firing: auctionFiringStats(series, metric),
     thresholds: {

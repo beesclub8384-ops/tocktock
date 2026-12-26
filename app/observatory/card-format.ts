@@ -11,6 +11,16 @@
  * ⚠ 이 파일에는 "use client" 를 넣지 않는다 (인덱스는 서버 컴포넌트다).
  */
 
+import {
+  CRE_ALERT_CONCENTRATION_PCT,
+  CRE_WARN_CONCENTRATION_PCT,
+  DF_ALERT_UNINSURED_PCT,
+  DF_WARN_UNINSURED_PCT,
+  UL_ALERT_PCT,
+  UL_CAUTION_PCT,
+} from "@/lib/observatory-constants";
+import { percentNear } from "@/lib/observatory-reasons";
+
 /** 이 값(십억 달러) 미만이면서 0 이 아니면 "사실상 0" 이라고 덧붙인다 */
 const EFFECTIVELY_ZERO_BILLIONS = 1;
 
@@ -55,10 +65,10 @@ export function formatCardBp(spreadBp: number): CardValue {
  * 비율(%) 카드 표기. 분기 지표라 어느 분기 값인지 옆에 붙인다.
  *
  * 금액 지표들과 달리 단위를 십억 달러로 통일할 수 없는 값이라
- * (비율은 비율이다) 소수 한 자리로 고정한다.
+ * (비율은 비율이다) 소수 한 자리로 쓴다. 반올림하면 판정 기준과 같아 보일 때만 자릿수를 늘린다.
  */
 export function formatCardPercent(pct: number, quarter: string): CardValue {
-  return { main: `${pct.toFixed(1)}%`, note: `${quarter} 기준` };
+  return { main: percentNear(pct, [UL_CAUTION_PCT, UL_ALERT_PCT]), note: `${quarter} 기준` };
 }
 
 /**
@@ -84,7 +94,7 @@ export function formatCardDepositFlight(
   uninsuredPct: number | null,
   weeklyChangePp: number | null
 ): CardValue {
-  const main = uninsuredPct === null ? "—" : `무보험 ${uninsuredPct.toFixed(1)}%`;
+  const main = uninsuredPct === null ? "—" : `무보험 ${percentNear(uninsuredPct, [DF_WARN_UNINSURED_PCT, DF_ALERT_UNINSURED_PCT])}`;
   if (weeklyChangePp === null) return { main };
   const sign = weeklyChangePp >= 0 ? "+" : "";
   return { main, note: `소형 이동 ${sign}${weeklyChangePp.toFixed(2)}%p/주` };
@@ -131,16 +141,18 @@ export function formatCardAuction(
 }
 
 /**
- * CRE 카드 표기 — 연체율(아픈 정도)을 본값, 지역은행 집중도(물린 양)를 옆에.
+ * CRE 카드 표기 — 부실채권 비율(아픈 정도)과 지역은행 집중도(물린 양).
  *
- * 판정이 둘 중 나쁜 쪽을 따르므로 한 숫자만 보여주면 신호등 색과 어긋난다.
+ * 큰 글씨는 **신호를 켠 쪽**이다. 예전에는 늘 부실채권 비율이 큰 글씨라, 집중도 때문에 경보가 켜졌는데도
+ * "부실채권 1.29% 경보" 로 읽혔다 (업그레이드 1단계, 결정 로그 26장).
  */
 export function formatCardCre(
   investorDelinqPct: number | null,
-  regionalConcentrationPct: number | null
+  regionalConcentrationPct: number | null,
+  lead: "delinquency" | "concentration" = "delinquency"
 ): CardValue {
-  const main =
-    investorDelinqPct === null ? "—" : `부실채권 ${investorDelinqPct.toFixed(2)}%`;
-  if (regionalConcentrationPct === null) return { main };
-  return { main, note: `지역은행 집중 ${regionalConcentrationPct.toFixed(1)}%` };
+  const d = investorDelinqPct === null ? null : `부실채권 ${investorDelinqPct.toFixed(2)}%`;
+  const c = regionalConcentrationPct === null ? null : `지역은행 집중 ${percentNear(regionalConcentrationPct, [CRE_WARN_CONCENTRATION_PCT, CRE_ALERT_CONCENTRATION_PCT])}`;
+  const [main, note] = lead === "concentration" ? [c, d] : [d, c];
+  return { main: main ?? note ?? "—", note: main !== null && note !== null ? note : undefined };
 }

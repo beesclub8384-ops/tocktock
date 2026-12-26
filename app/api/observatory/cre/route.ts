@@ -25,6 +25,8 @@ import {
   type FiringStats,
 } from "@/lib/observatory-constants";
 
+import { creReasons, guardStatus } from "@/lib/observatory-reasons";
+
 const SEV_ORDER = { normal: 0, caution: 1, warning: 2 } as const;
 
 export const dynamic = "force-dynamic";
@@ -47,11 +49,12 @@ export interface CreResponse {
   latestSizeSplit: CreSizeSplitPoint | null;
   latestConcentration: CreConcentrationPoint | null;
   regionalConcentrationPct: number | null;
-  /** 셋 중 가장 나쁜 것 */
-  status: ObservatoryStatus;
-  delinquencyStatus: ObservatoryStatus;
-  momentumStatus: ObservatoryStatus;
-  concentrationStatus: ObservatoryStatus;
+  /** 셋 중 가장 나쁜 것. 확인 못 한 갈래가 있고 나머지가 정상이면 null */
+  status: ObservatoryStatus | null;
+  /** 갈래별 판정. 자료가 없으면 null ("정상" 이 아니다) */
+  delinquencyStatus: ObservatoryStatus | null;
+  momentumStatus: ObservatoryStatus | null;
+  concentrationStatus: ObservatoryStatus | null;
   seriesIds: { top100: string; other: string; all: string };
   regionalBucket: string;
   thresholds: {
@@ -93,6 +96,10 @@ export async function GET() {
 
     const verdict = evaluateCre(store.delinquency, sizeSplit, store.concentration);
 
+    // 판정 함수는 자료가 없으면 "정상" 을 돌려준다 — 못 본 것을 정상이라고 내보내지 않는다 (결정 로그 26장)
+    const components = creReasons(verdict);
+    const partOf = (id: string) => components.find((c) => c.id === id)?.status ?? null;
+
     const body: CreResponse = {
       firingDelinquency: tailFiringStats(store.delinquency.map((p) => p.quarter), store.delinquency, (t) => {
         const v = evaluateCre(t, [], []);
@@ -107,10 +114,10 @@ export async function GET() {
       latestSizeSplit: verdict.latestSizeSplit,
       latestConcentration: verdict.latestConcentration,
       regionalConcentrationPct: verdict.regionalConcentrationPct,
-      status: verdict.status,
-      delinquencyStatus: verdict.delinquencyStatus,
-      momentumStatus: verdict.momentumStatus,
-      concentrationStatus: verdict.concentrationStatus,
+      status: guardStatus(verdict.status, components),
+      delinquencyStatus: partOf("delinquency"),
+      momentumStatus: partOf("momentum"),
+      concentrationStatus: partOf("concentration"),
       seriesIds: {
         top100: CRE_SERIES_TOP100,
         other: CRE_SERIES_OTHER,

@@ -16,6 +16,8 @@ import {
   type FiringStats,
 } from "@/lib/observatory-constants";
 
+import { guardStatus, rrpReasons } from "@/lib/observatory-reasons";
+
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
@@ -28,7 +30,8 @@ export interface RrpResponse {
   series: RrpPoint[];
   latest: RrpPoint | null;
   previous: RrpPoint | null;
-  status: ObservatoryStatus;
+  /** 자료가 없어 확인하지 못하면 null ("정상" 이 아니다) */
+  status: ObservatoryStatus | null;
   /** 최신값이 2022년 정점 대비 몇 % 인지 */
   pctOfPeak: number | null;
   /** 최신 기준일이 RRP_STALE_DAYS 보다 오래됐는지 (= 원출처 갱신이 막힌 상태) */
@@ -80,7 +83,7 @@ export async function GET() {
       series,
       latest: verdict.latest,
       previous: verdict.previous,
-      status: verdict.status,
+      status: guardStatus(verdict.status, rrpReasons(verdict)),
       pctOfPeak: verdict.pctOfPeak,
       dataDelayed,
       daysSinceLatest,

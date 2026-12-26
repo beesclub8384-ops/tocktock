@@ -5,10 +5,8 @@ import {
   OBSERVATORY_SECTIONS,
   sectionHref,
   sectionTitle,
-  worstStatus,
-  type ObservatoryStatusMap,
 } from "@/lib/observatory-catalog";
-import { summarizeSection, type ObservatoryRawMap } from "./summaries";
+import { sectionState, shortName, summarizeSection } from "./summaries";
 import { loadSnapshots } from "./snapshots";
 import { SectionStaleLine } from "./stale-notice";
 import {
@@ -37,7 +35,8 @@ export const dynamic = "force-dynamic";
  */
 export default async function ObservatoryIndexPage() {
   // 카탈로그 전체 지표를 한 번에 읽는다 (전부 병렬)
-  const snapshots = await loadSnapshots();
+  // 자주 켜지는 신호는 지금 켜져 있는 지표만 계산한다 (전부 계산하면 첫 화면이 느려진다)
+  const snapshots = await loadSnapshots(undefined, { firing: "fired" });
 
   return (
     <div className="container mx-auto max-w-5xl px-4 sm:px-6 py-6 sm:py-8">
@@ -49,21 +48,19 @@ export default async function ObservatoryIndexPage() {
           금융 시스템에 금이 가는지 지켜보는 곳입니다. 관측소별로 보는 대상이
           다릅니다. 출처는 관측소마다 다르며 각 페이지에 적어 두었습니다.
         </p>
+        <p className="text-sm text-zinc-500 mt-1">
+          지금은 미국 금융 시스템만 봅니다. 한국에서 시작되는 문제는 여기에 나타나지 않습니다.
+        </p>
       </header>
 
       <div className="grid grid-cols-1 gap-4">
         {OBSERVATORY_SECTIONS.map((section) => {
-          const statusMap: ObservatoryStatusMap = Object.fromEntries(
-            section.indicators.map((ind) => [ind.key, snapshots[ind.key]?.status ?? null])
-          );
-          // 요약 문장이 숫자를 품는 섹션이 있어 원시 수치도 같이 넘긴다
-          const rawMap: ObservatoryRawMap = Object.fromEntries(
-            section.indicators.map((ind) => [ind.key, snapshots[ind.key]?.raw ?? null])
-          );
-          const summary = summarizeSection(section.id, statusMap, rawMap);
-          // 배지는 요약 함수가 없는 섹션에서도 떠야 하므로 지표 상태에서 직접 뽑는다
-          const worst = worstStatus(Object.values(statusMap));
-          const meta = worst ? STATUS_META[worst] : null;
+          const keys = section.indicators.map((ind) => ind.key);
+          const summary = summarizeSection(section.id, snapshots);
+          // 배지도 요약 문장과 같은 함수에서 뽑는다. 보류·확인 불가를 "정상" 으로 덮지 않는다
+          const state = sectionState(keys, snapshots);
+          const frequent = keys.filter((k) => (snapshots[k]?.frequent?.length ?? 0) > 0);
+          const meta = state.status ? STATUS_META[state.status] : null;
 
           return (
             <Link
@@ -80,12 +77,11 @@ export default async function ObservatoryIndexPage() {
                     className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold ${meta.className}`}
                   >
                     <span className={`h-1.5 w-1.5 rounded-full ${meta.dot}`} />
-                    {meta.label}
+                    {state.label}
                   </div>
                 ) : (
-                  // 값은 있는데 판정이 하나도 없으면 판정 보류다 ("수집 대기" 로 쓰면 수집이 멈춘 것처럼 읽힌다)
                   <div className="shrink-0 rounded-full border border-zinc-300 dark:border-zinc-700 px-2.5 py-1 text-xs font-bold text-zinc-500">
-                    {section.indicators.some((ind) => snapshots[ind.key]?.value) ? "판정 보류" : "수집 대기"}
+                    {state.label}
                   </div>
                 )}
               </div>
@@ -109,6 +105,12 @@ export default async function ObservatoryIndexPage() {
                 snapshots={snapshots}
                 className="mt-2"
               />
+
+              {frequent.length > 0 && (
+                <p className="mt-2 text-xs leading-relaxed text-zinc-500">
+                  지금 켜진 신호 가운데 과거에도 자주 켜졌던 것: {frequent.map(shortName).join(", ")}
+                </p>
+              )}
 
               <p className="mt-3 text-xs text-zinc-400">
                 지표 {section.indicators.length}개 · 눌러서 자세히 보기

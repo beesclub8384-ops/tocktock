@@ -13,6 +13,8 @@ import {
   type FiringStats,
 } from "@/lib/observatory-constants";
 
+import { guardStatus, sofrIorbReasons } from "@/lib/observatory-reasons";
+
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
@@ -23,7 +25,8 @@ export interface SofrIorbResponse {
   firing: FiringStats;
   series: SofrIorbPoint[];
   latest: SofrIorbPoint | null;
-  status: ObservatoryStatus;
+  /** 자료가 없어 확인하지 못하면 null ("정상" 이 아니다) */
+  status: ObservatoryStatus | null;
   positiveDays: number;
   spikeDates: string[];
   thresholds: {
@@ -57,7 +60,7 @@ export async function GET() {
       firing: tailFiringStats(series.map((p) => p.date), series, (t) => evaluateSofrIorb(t).status),
       series,
       latest: verdict.latest,
-      status: verdict.status,
+      status: guardStatus(verdict.status, sofrIorbReasons(verdict)),
       positiveDays: verdict.positiveDays,
       spikeDates: verdict.spikeDates,
       thresholds: {

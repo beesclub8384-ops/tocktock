@@ -19,6 +19,8 @@ import {
   type FiringStats,
 } from "@/lib/observatory-constants";
 
+import { guardStatus, reservesReasons } from "@/lib/observatory-reasons";
+
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
@@ -29,7 +31,8 @@ export interface ReservesResponse {
   series: ReservesPoint[];
   latest: ReservesPoint | null;
   previous: ReservesPoint | null;
-  status: ObservatoryStatus;
+  /** 자료가 없어 확인하지 못하면 null ("정상" 이 아니다) */
+  status: ObservatoryStatus | null;
   /** 전주 대비 증감, 십억 달러 */
   weekOverWeekChange: number | null;
   /** 2019년 발작 수준 대비 배수 */
@@ -82,7 +85,7 @@ export async function GET() {
       series,
       latest: verdict.latest,
       previous: verdict.previous,
-      status: verdict.status,
+      status: guardStatus(verdict.status, reservesReasons(verdict)),
       weekOverWeekChange: verdict.weekOverWeekChange,
       multipleOf2019: verdict.multipleOf2019,
       dataDelayed,

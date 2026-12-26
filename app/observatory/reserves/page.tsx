@@ -81,6 +81,13 @@ function formatKstDate(iso: string): string {
   }
 }
 
+/** 자료가 없어 판정을 말할 수 없을 때 */
+const UNKNOWN_META = {
+  label: "확인 불가",
+  className: "bg-zinc-50 text-zinc-600 border-zinc-300 dark:bg-zinc-900 dark:text-zinc-400 dark:border-zinc-700",
+  dot: "bg-zinc-400",
+};
+
 export default async function ReservesPage() {
   const data = await getData();
 
@@ -95,7 +102,7 @@ export default async function ReservesPage() {
     );
   }
 
-  const meta = STATUS_META[data.status];
+  const meta = data.status ? STATUS_META[data.status] : UNKNOWN_META;
   const latest = data.latest;
   const { thresholds } = data;
 
