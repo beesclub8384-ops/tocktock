@@ -1,16 +1,13 @@
 import { NextResponse } from "next/server";
-import { loadAccumulationScan } from "@/lib/accumulation-scan";
+import { getScan } from "@/lib/accumulation-scan";
 
-export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 export async function GET() {
-  const data = await loadAccumulationScan();
-  if (!data) {
-    return NextResponse.json(
-      { ok: false, error: "데이터 준비 중" },
-      { status: 404 }
-    );
+  try {
+    return NextResponse.json(await getScan());
+  } catch {
+    return NextResponse.json({ error: "자료를 받지 못했습니다. 잠시 후 다시 시도해 주세요." }, { status: 503 });
   }
-  return NextResponse.json({ ok: true, data });
 }

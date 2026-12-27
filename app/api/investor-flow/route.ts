@@ -1,122 +1,34 @@
-import { NextRequest, NextResponse } from "next/server";
-import * as fs from "fs/promises";
-import * as path from "path";
-import { redis } from "@/lib/redis";
-import { getProvider } from "@/lib/investor-flow-engine";
-import type {
-  InvestorFlowApiResponse,
-  NormalizedTrend,
-} from "@/lib/types/investor-flow";
+/**
+ * 투자자 동향 조회: /api/investor-flow?code=005930&start=2026-09-27[&end=2026-12-26]
+ * 응답 형식은 lib/investor-flow-core.ts 의 InvestorFlowData. 끝날은 어제까지만 (당일 값은 확정 전).
+ */
+import { NextResponse } from "next/server";
+import { loadInvestorFlow } from "@/lib/investor-flow-engine";
+import { CODE_RE, HISTORY_START, isRealDate, kstDate } from "@/lib/investor-flow-core";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 30;
 
-const CACHE_TTL_SEC = 24 * 60 * 60;
+const fail = (error: string, status: number) => NextResponse.json({ error }, { status });
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const MAX_RANGE_DAYS = 365 * 3; // 한 번 조회 최대 3년
+export async function GET(request: Request) {
+  const q = new URL(request.url).searchParams;
+  const code = (q.get("code") ?? "").trim().toUpperCase();
+  const start = (q.get("start") ?? "").trim();
+  const yesterday = kstDate(-1);
+  const end = (q.get("end") ?? "").trim() || yesterday;
 
-interface StockNameEntry {
-  symbol: string;
-  code: string;
-  name: string;
-  market: string;
-}
+  if (!CODE_RE.test(code)) return fail("종목코드 6자리를 확인해 주세요.", 400);
+  if (!isRealDate(start) || !isRealDate(end)) return fail("날짜를 다시 확인해 주세요.", 400);
+  if (end > yesterday) return fail("끝나는 날은 어제까지 고를 수 있습니다.", 400);
+  if (start > end) return fail("시작일이 끝나는 날보다 늦습니다.", 400);
+  if (start < HISTORY_START) return fail("2023년 12월 1일부터 조회할 수 있습니다.", 400);
 
-let stockNamesCache: Map<string, string> | null = null;
-
-async function lookupStockName(code: string): Promise<string | null> {
-  if (!stockNamesCache) {
-    try {
-      const filePath = path.join(process.cwd(), "data", "stock-names.json");
-      const raw = await fs.readFile(filePath, "utf-8");
-      const list = JSON.parse(raw) as StockNameEntry[];
-      stockNamesCache = new Map(list.map((s) => [s.code, s.name]));
-    } catch {
-      stockNamesCache = new Map();
-    }
-  }
-  return stockNamesCache.get(code) ?? null;
-}
-
-function ymdYesterdayKst(): string {
-  const now = new Date();
-  // KST = UTC+9
-  const kst = new Date(now.getTime() + 9 * 3600 * 1000);
-  kst.setUTCDate(kst.getUTCDate() - 1);
-  const y = kst.getUTCFullYear();
-  const m = String(kst.getUTCMonth() + 1).padStart(2, "0");
-  const d = String(kst.getUTCDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
-function dayDiff(a: string, b: string): number {
-  const ad = new Date(`${a}T00:00:00Z`).getTime();
-  const bd = new Date(`${b}T00:00:00Z`).getTime();
-  return Math.round((bd - ad) / 86400000);
-}
-
-function err(msg: string, status = 400): NextResponse<InvestorFlowApiResponse> {
-  return NextResponse.json({ data: null, error: msg }, { status });
-}
-
-export async function GET(request: NextRequest) {
-  const { searchParams } = new URL(request.url);
-  const symbolRaw = (searchParams.get("symbol") ?? "").trim();
-  const start = (searchParams.get("start") ?? "").trim();
-  const endParam = (searchParams.get("end") ?? "").trim();
-
-  if (!/^\d{6}$/.test(symbolRaw)) {
-    return err("종목 코드는 6자리 숫자여야 합니다 (예: 005930)");
-  }
-  if (!DATE_RE.test(start)) {
-    return err("start 날짜 형식이 올바르지 않습니다 (YYYY-MM-DD)");
-  }
-  const end = endParam && DATE_RE.test(endParam) ? endParam : ymdYesterdayKst();
-
-  if (start > end) {
-    return err("start가 end보다 늦을 수 없습니다");
-  }
-  const span = dayDiff(start, end);
-  if (span > MAX_RANGE_DAYS) {
-    return err(
-      `조회 기간이 너무 깁니다 (최대 ${MAX_RANGE_DAYS}일). 시작일을 더 최근으로 조정해 주세요.`
-    );
-  }
-
-  const name = await lookupStockName(symbolRaw);
-
-  const cacheKey = `investor-flow:v1:${symbolRaw}:${start}:${end}`;
-  try {
-    const cached = await redis.get<NormalizedTrend>(cacheKey);
-    if (cached) {
-      const withName = cached.name === name ? cached : { ...cached, name };
-      return NextResponse.json<InvestorFlowApiResponse>({
-        data: withName,
-        cached: true,
-      });
-    }
-  } catch {
-    // Redis 실패해도 진행
-  }
-
-  let trend: NormalizedTrend;
-  try {
-    const provider = getProvider();
-    trend = await provider.fetchTrend(symbolRaw, start, end);
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : "Unknown error";
-    return err(`데이터 수집 실패: ${msg}`, 502);
-  }
-  trend = { ...trend, name };
-
-  try {
-    await redis.set(cacheKey, trend, { ex: CACHE_TTL_SEC });
-  } catch {
-    // Redis 실패해도 응답은 정상 반환
-  }
-
-  return NextResponse.json<InvestorFlowApiResponse>({
-    data: trend,
-    cached: false,
+  const r = await loadInvestorFlow(code, start, end).catch((e: unknown) => {
+    console.error("[investor-flow]", code, e);
+    return "failed" as const;
   });
+  if (r === "unknown") return fail("찾는 종목이 없습니다. 이름이나 종목코드를 확인해 주세요.", 404);
+  if (r === "failed") return fail("자료를 받지 못했습니다. 잠시 후 다시 시도해 주세요.", 503);
+  return NextResponse.json(r);
 }

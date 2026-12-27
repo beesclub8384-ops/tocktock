@@ -19,7 +19,7 @@ import type { JointPeriod, JointResult, JointRow } from "./joint-buying.ts";
 const NAMES_KEY = "investor-detail:names:v2";
 const NAMES_REFRESH_MS = 24 * 3600 * 1000;
 
-interface NameInfo {
+export interface NameInfo {
   name: string;
   market: "KOSPI" | "KOSDAQ";
   /** 시가총액 (원) */
@@ -31,13 +31,13 @@ interface NamesBlob {
 }
 
 /** 새로 받지 못하면 앞서 받아 둔 목록을 쓴다. 그것도 없으면 null */
-async function loadNames(): Promise<NamesBlob | null> {
+export async function loadNames(): Promise<NamesBlob | null> {
   const saved = await redis.get<NamesBlob>(NAMES_KEY).catch(() => null);
   if (saved && Date.now() - Date.parse(saved.at) < NAMES_REFRESH_MS) return saved;
   try {
     const all = await fetchAllListedStocks();
     const kospi = all.filter((s) => s.market === "KOSPI").length;
-    // fetchAllListedStocks 는 일부 쪽을 못 받아도 조용히 넘어가므로 개수로 확인한다
+    // 한 쪽이라도 못 받으면 fetchAllListedStocks 가 에러를 던진다. 응답 자체가 줄어든 경우는 개수로 한 번 더 확인한다
     if (kospi < 500 || all.length - kospi < 1000) throw new Error(`종목 목록이 너무 적음 (코스피 ${kospi}, 전체 ${all.length})`);
     if (saved && all.length < Object.keys(saved.map).length * 0.97) throw new Error(`종목 목록이 갑자기 줄어듦 (${all.length})`);
     const blob: NamesBlob = {
