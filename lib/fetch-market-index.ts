@@ -5,7 +5,7 @@
  * 2026-12-17: 옛 주소(/service/GetMarketIndexInfoService/getStockMarketIndex)가
  *   "NO_OPENAPI_SERVICE_ERROR"(코드 12, 서비스 없음·폐기)를 내서 V3 주소로 바꿨다.
  *   응답 칸 이름(basDt, idxNm, lstgMrktTotAmt)과 단위(원)는 그대로다(활용가이드·실제 응답으로 확인).
- *   옛 주소가 죽으면 /api/credit-overheat 가 지수 종가 근사로 넘어가 과열지수가 전부 0으로 보였다.
+ *   옛 주소가 죽으면 빚투 화면의 시가총액 대비 비율을 계산할 수 없다(당시 과열지수가 전부 0으로 보였다).
  */
 
 export interface MarketIndexItem {
@@ -48,6 +48,7 @@ function toJoWon(val?: string): number {
 export interface FetchMarketCapOptions {
   beginBasDt?: string;  // YYYYMMDD, default: 6개월 전
   numOfRows?: number;   // default: 200
+  fresh?: boolean;      // true 면 저장해 둔 응답을 쓰지 않고 새로 받는다
 }
 
 /**
@@ -81,7 +82,10 @@ export async function fetchMarketCap(
   url.searchParams.set("beginBasDt", beginBasDt);
   url.searchParams.set("idxNm", idxNm);
 
-  const res = await fetch(url.toString(), { next: { revalidate: 3600 }, signal: AbortSignal.timeout(10000) });
+  const res = await fetch(url.toString(), {
+    ...(options?.fresh ? { cache: "no-store" as const } : { next: { revalidate: 3600 } }),
+    signal: AbortSignal.timeout(10000),
+  });
   if (!res.ok) {
     throw new Error(`Market index API responded with ${res.status}`);
   }
@@ -94,6 +98,10 @@ export async function fetchMarketCap(
   }
 
   const items = json.response?.body?.items?.item ?? [];
+  const totalCount = Number(json.response?.body?.totalCount ?? 0);
+  if (items.length === 0 || items.length < totalCount) {
+    throw new Error(`${idxNm} 시가총액 ${totalCount}건 중 ${items.length}건만 받았습니다`);
+  }
 
   return items
     .filter((item) => item.basDt && item.lstgMrktTotAmt)
