@@ -378,11 +378,30 @@ Cron(8개): refresh-credit(평일 01:00 UTC), virtual-trading-scan(평일 07:00)
 
 ---
 
+투자자 동향 추적(/investor-flow): 한 종목을 외국인·기관·개인·기타법인이 얼마나 사고팔았는지 주가와 함께 보여 주는 화면(2026-12-27 전면 점검, 기록 `docs/investor-flow-audit-20261227.md`).
+- 과거는 Supabase `investor_detail_daily`(약 830종목, 2023-12-01부터, 금액 = 백만원), 최근 30거래일은 KIS 가 우선. 당일 값은 확정 전이라 쓰지 않는다. Redis 누적분(`investor-flow:archive:*`)은 Supabase 장애 때의 예비 + 조건 검색의 가장 최근 하루용.
+- ⚠ 고른 기간보다 자료가 짧거나 중간이 비면 반드시 화면에 적는다(`shorter`, `missing`). 말없이 짧은 합계를 보여 주던 것이 이번에 고친 가장 큰 문제다.
+- 기타법인 = 외국인+기관+개인 합의 반대쪽(계산값). 세 주체가 모두 0인 날은 거래정지·자료 없음이라 "순매수 0"으로 세지 않는다. 종가는 수정주가, 수량은 원래 수량이라 분할·무상증자가 있던 종목은 주식 수를 숨긴다(`sharesComparable`).
+- 계산 규칙은 `lib/investor-flow-core.ts`(순수 함수). 바꾸면 `npx tsx scripts/test-investor-flow.ts` 를 돌린다.
+- 조건 검색(외국인·기관은 사고 개인은 판 종목, `lib/accumulation-scan.ts`)은 이후 수익을 예측하지 못했다(위 기록의 과거 시험). "매집", "세력", "신호"라고 쓰지 않는다.
+- cron: 대형주 21시대 → 중소형주 22시대 → 과거 채우기 `/api/cron/investor-detail-backfill` 23시대(월~토, KST). 마지막 것은 목록에서 빠져 멈춘 종목(4주까지는 중소형주 수집이 받는다)을 이어 받고, 새로 들어온 종목과 찾아본 종목(최대 150개)의 과거를 채운다. 상태는 Redis `investor-detail:backfill-status`.
+
+---
+
 외국인·투신·사모 동시 매수(/joint-buying): 셋이 같은 날 함께 순매수한 종목을 사실만 보여 주는 화면. 이후 수익 우위는 없었다(docs/investor-detail-backtest-20261203.md) — 수익을 암시하는 말을 쓰지 말 것.
 - 수집: Vercel cron 두 개(대형 21시대, 중소형 22시대 KST, 월~토) → Supabase `investor_detail_daily`(금액 = 백만원). KIS 가 00:00~15:40 에는 조회를 막으므로 저녁에만 돈다. 당일 값은 저녁까지 바뀌어 저장하지 않는다.
 - 계산: DB 함수 `investor_detail_screen_v2`. 바꾸면 `docs/investor-detail-screen-v2.sql` 도 같이 고친다. 거르지 않은 전체를 돌려주고, 함께 산 날·최소 금액 거르기는 화면(`lib/joint-buying.ts`)이 한다.
 - ⚠ 날짜가 다 들어왔는지는 "바로 앞 10거래일 최댓값의 80%"로 본다. 더 긴 기간의 최댓값과 견주지 말 것(새 종목이 옛 날짜까지 채워져 최신 날짜가 빠진다).
 - 갱신 멈춤은 Redis 수집 상태의 `lastOkAt` 으로 판단한다(자료 날짜로 보면 연휴마다 잘못 울린다).
+
+---
+
+글로벌 지표(/global-indicators): 시세 8개 + 미국 공식 통계 9개를 기준일과 함께 보여 주는 화면(2026-12-27 전면 정비).
+- 목록·설명은 `lib/global-indicators-catalog.ts`, 계산 규칙은 `lib/global-indicators-core.ts`(순수 함수), 수집은 `lib/global-indicators.ts`. 규칙을 바꾸면 `npx tsx scripts/verify-global-indicators.ts` 를 돌린다.
+- ⚠ 야후 `quote` 의 change 는 휴장일에 0 이 된다(VIX 실제 −5.5% 인데 0). 시세 변화는 일봉의 직전 거래일 종가와 비교한다. 환율 일봉은 종가가 시가와 거의 같아 못 쓴다 → 1시간봉으로 24시간 전과 비교한다.
+- 변화 `null`(비교 자료 없음)과 0(변동 없음)을 섞지 말 것. 설명 문구에 지금 값을 적거나 근거 없는 기준선·인용·매수 표현을 넣지 말 것.
+- 신용카드 연체율은 손으로 넣는다(`lib/global-indicators.ts` 의 MANUAL). 구인 건수는 BLS 공개 API 로 받고, 못 받으면 MANUAL 값을 쓴다. 기한이 지나면 화면에 "새 자료 확인 필요"가 붙는다.
+- 일부라도 실패한 응답은 1분만, 모두 실패한 응답은 CDN 에 보관하지 않는다. 마지막 값은 Redis 해시 `global-indicators:last-good:v2`.
 
 ---
 

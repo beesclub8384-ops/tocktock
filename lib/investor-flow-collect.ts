@@ -51,6 +51,8 @@ export interface FlowCollectDeps {
   saveArchive: (blob: ArchiveBlob) => Promise<void>;
   loadBackfill: (code: string, beforeDate: string) => Promise<ArchiveEntry[]>;
   now?: () => number;
+  /** 요청이 시작된 시각. 앞선 준비 작업에 쓴 시간까지 넣어 300초 제한을 지킨다 */
+  startedAt?: number;
   sleep?: (ms: number) => Promise<void>;
 }
 
@@ -89,7 +91,7 @@ export async function runInvestorFlowCollect(
   const now = deps.now ?? Date.now;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
 
-  const t0 = now();
+  const t0 = deps.startedAt ?? now();
   const failures: { symbol: string; error: string }[] = [];
   let successCount = 0;
   let newRowsTotal = 0;

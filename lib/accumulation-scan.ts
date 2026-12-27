@@ -1,198 +1,70 @@
 /**
- * 매집 의심 종목 자동 스캔.
+ * 조건으로 찾은 종목 — 최근 10거래일 외국인·기관은 순매수, 개인은 순매도인 종목 (서버 전용).
+ * 규칙은 lib/investor-flow-core.ts 의 scanStocks. 이후 수익을 예측하는 신호가 아니다
+ * (과거 시험: docs/investor-flow-audit-20261227.md).
  *
- * 입력: investor-flow:archive (자동 누적 데이터, universe 종목)
- * 산출: 외국인+기관 누적 매수가 시총 0.5% 이상이면서 개인은 순매도인 종목 목록.
- *       가격이 거의 안 움직인 순서(|가격변동률| 오름차순)로 정렬 — "조용한 매집" 우선.
- *
- * 실행: 매일 KST 07:00 (월~금) cron으로 갱신, Redis에 7일 TTL로 저장.
- *
- * 단위 일관: 모든 금액은 원(₩). priceChange/accumulationRatio는 % 단위.
+ * 자료: Supabase(하루 늦은 저녁) + 새벽에 받아 둔 Redis 누적분의 더 최근 날짜.
+ * 저장된 결과가 없으면 "준비 중"으로 두지 않고 그 자리에서 계산한다.
  */
-
 import { redis } from "@/lib/redis";
-import { loadStockUniverse, fetchAllListedStocks } from "@/lib/stock-universe";
 import { loadArchive } from "@/lib/investor-flow-archive";
+import { stockNames } from "@/lib/investor-flow-names";
+import { loadDatesByCode, loadTradingDates } from "@/lib/investor-flow-store";
+import { fullDates, kstDate, SCAN_CAP_MAX, SCAN_CAP_MIN, SCAN_DAYS, scanStocks, type ScanResult, type ScanRow } from "@/lib/investor-flow-core";
 
-export interface AccumulationSignal {
-  code: string;
-  name: string;
-  /** 시가총액 (원) */
-  marketCap: number;
-  /** 10영업일 누적 외국인 순매수 대금 (원). 매수=양수, 매도=음수 */
-  foreignNet: number;
-  institutionNet: number;
-  individualNet: number;
-  /** (외국인+기관 순매수) / 시총 × 100 (%) */
-  accumulationRatio: number;
-  /** 10영업일 가격 변동률 (%) */
-  priceChange: number;
-}
+const RESULT_KEY = "accumulation-scan:v2";
+const RESULT_TTL_SEC = 14 * 24 * 60 * 60;
+/** 이보다 오래된 결과는 화면을 열 때 다시 계산한다 (저녁에 들어온 자료 반영) */
+const FRESH_MS = 6 * 3600 * 1000;
+const ARCHIVE_BATCH = 30;
 
-export interface AccumulationScanResult {
-  /** ISO 생성 시각 */
-  generatedAt: string;
-  /** 마지막 영업일 (YYYY-MM-DD) — archive에서 가장 최신 날짜 */
-  asOfDate: string;
-  signalCount: number;
-  signals: AccumulationSignal[];
-}
+export async function runScan(): Promise<ScanResult> {
+  const { map: info, full } = await stockNames();
+  // 시가총액이 없으면 "조건에 맞는 종목 없음"이라는 틀린 결과가 나오므로 멈춘다
+  if (!full) throw new Error("종목 목록(시가총액)을 받지 못함");
+  const yesterday = kstDate(-1);
+  const dates = (await loadTradingDates(kstDate(-45), yesterday)).slice(-(SCAN_DAYS + 3));
+  if (dates.length === 0) throw new Error("거래일 자료가 없음");
+  const inRange = (c: string) => !!info[c] && info[c].cap >= SCAN_CAP_MIN && info[c].cap <= SCAN_CAP_MAX;
+  const rows = new Map([...(await loadDatesByCode(dates))].filter(([c]) => inRange(c)));
+  const tradingDates = fullDates(rows);
 
-const RESULT_KEY = "accumulation-scan:v1";
-// 7일 — 주말·연휴에는 새로 만들지 않으므로, 그동안 마지막 결과를 기준일과 함께 보여 준다
-const RESULT_TTL_SEC = 7 * 24 * 60 * 60;
-
-const WINDOW_DAYS = 10;
-const ACCUMULATION_RATIO_MIN = 0.3; // %
-
-/**
- * universe 종목들에 대해 archive 기반 매집 신호 스캔.
- *
- * - 시가총액은 fetchAllListedStocks() (Naver marketValue API)로 한 번에 확보.
- *   universe 종목 코드와 join.
- * - 각 종목의 archive에서 마지막 10영업일을 골라 누적 합산.
- * - 거래대금(value)이 null인 행은 KIS가 제공 안 한 경우 → 종가×수량으로 추정.
- * - 정렬: |priceChange| 오름차순 (조용한 종목이 위로).
- */
-export async function runAccumulationScan(): Promise<AccumulationScanResult> {
-  const universe = await loadStockUniverse();
-  if (universe.symbols.length === 0) {
-    return {
-      generatedAt: new Date().toISOString(),
-      asOfDate: "",
-      signalCount: 0,
-      signals: [],
-    };
-  }
-
-  // 시가총액 + 종목명 일괄 조회 (Naver marketValue, 약 5초)
-  const allListed = await fetchAllListedStocks();
-  const meta = new Map<string, { name: string; marketCap: number }>();
-  for (const s of allListed) {
-    meta.set(s.code, { name: s.name, marketCap: s.marketCapKRW });
-  }
-
-  // archive 일괄 로드 — 30개씩 병렬
-  const BATCH = 30;
-  const codes = universe.symbols;
-  const blobs: ({ entries: ArchiveEntry[]; updatedAt: string } | null)[] =
-    new Array(codes.length).fill(null);
-  for (let i = 0; i < codes.length; i += BATCH) {
-    const slice = codes.slice(i, i + BATCH);
-    const loaded = await Promise.all(
-      slice.map((c) =>
-        loadArchive(c).then((b) =>
-          b ? { entries: b.entries, updatedAt: b.updatedAt } : null
-        )
-      )
-    );
-    for (let j = 0; j < slice.length; j++) blobs[i + j] = loaded[j];
-  }
-
-  let asOfDate = "";
-  const signals: AccumulationSignal[] = [];
-
-  for (let i = 0; i < codes.length; i++) {
-    const code = codes[i];
-    const blob = blobs[i];
-    if (!blob || blob.entries.length < WINDOW_DAYS) continue;
-
-    const info = meta.get(code);
-    if (!info || info.marketCap <= 0) continue;
-
-    // 마지막 10영업일
-    const window = blob.entries.slice(-WINDOW_DAYS);
-    const last = window[window.length - 1];
-    const first = window[0];
-    if (!last.close || !first.close || first.close <= 0) continue;
-
-    if (last.date > asOfDate) asOfDate = last.date;
-
-    // 거래대금 합계 (KIS value 우선, 없으면 close × shares 추정)
-    const sumValue = (key: "foreign" | "institution" | "individual"): number => {
-      let total = 0;
-      for (const e of window) {
-        const valKey =
-          key === "foreign"
-            ? "foreignValue"
-            : key === "institution"
-              ? "institutionValue"
-              : "individualValue";
-        const sharesKey =
-          key === "foreign"
-            ? "foreignShares"
-            : key === "institution"
-              ? "institutionShares"
-              : "individualShares";
-        const v = e[valKey];
-        if (v != null) {
-          total += v;
-        } else if (e.close != null) {
-          total += (e[sharesKey] ?? 0) * e.close;
+  // 새벽에 받아 둔 더 최근 날을 잇는다
+  const lastStored = dates[dates.length - 1];
+  const codes = [...rows.keys()];
+  const fresh = new Map<string, number>();
+  let tracked = 0;
+  for (let i = 0; i < codes.length; i += ARCHIVE_BATCH) {
+    await Promise.all(
+      codes.slice(i, i + ARCHIVE_BATCH).map(async (code) => {
+        const entries = (await loadArchive(code))?.entries ?? [];
+        if (entries.some((e) => e.date === lastStored)) tracked++;
+        for (const e of entries) {
+          if (e.date <= lastStored || e.date > yesterday || e.foreignValue == null || e.institutionValue == null || e.individualValue == null) continue;
+          const row: ScanRow = { date: e.date, close: e.close, foreign: e.foreignValue, institution: e.institutionValue, individual: e.individualValue };
+          rows.get(code)!.push(row);
+          fresh.set(e.date, (fresh.get(e.date) ?? 0) + 1);
         }
-      }
-      return total;
-    };
-
-    const foreignNet = sumValue("foreign");
-    const institutionNet = sumValue("institution");
-    const individualNet = sumValue("individual");
-
-    const accumulationRatio =
-      ((foreignNet + institutionNet) / info.marketCap) * 100;
-    const priceChange = ((last.close - first.close) / first.close) * 100;
-
-    if (accumulationRatio < ACCUMULATION_RATIO_MIN) continue;
-    if (individualNet >= 0) continue;
-
-    signals.push({
-      code,
-      name: info.name,
-      marketCap: info.marketCap,
-      foreignNet,
-      institutionNet,
-      individualNet,
-      accumulationRatio,
-      priceChange,
-    });
+      })
+    );
   }
-
-  // |가격 변동률| 오름차순 — 조용한 종목 우선
-  signals.sort((a, b) => Math.abs(a.priceChange) - Math.abs(b.priceChange));
-
-  return {
-    generatedAt: new Date().toISOString(),
-    asOfDate,
-    signalCount: signals.length,
-    signals,
-  };
-}
-
-export async function saveAccumulationScan(
-  result: AccumulationScanResult
-): Promise<void> {
+  // 새벽 수집은 추적 목록만 하므로, 다 들어왔는지는 그 목록끼리 센다 (전체로 세면 최신 하루가 버려질 수 있다)
+  for (const d of [...fresh.keys()].sort()) if (tracked >= 100 && fresh.get(d)! >= tracked * 0.9) tradingDates.push(d);
+  const result = scanStocks(rows, info, tradingDates);
+  if (!result || result.checked < 100) throw new Error(`살펴본 종목이 너무 적음: ${result?.checked ?? 0}`);
   await redis.set(RESULT_KEY, result, { ex: RESULT_TTL_SEC });
+  return result;
 }
 
-export async function loadAccumulationScan(): Promise<AccumulationScanResult | null> {
+/** 저장된 결과. 없거나 오래됐으면 다시 계산하고, 계산이 안 되면 마지막 결과라도 준다 */
+export async function getScan(): Promise<ScanResult> {
+  const saved = await redis.get<ScanResult>(RESULT_KEY).catch(() => null);
+  if (saved && Date.now() - Date.parse(saved.generatedAt) < FRESH_MS) return saved;
   try {
-    return await redis.get<AccumulationScanResult>(RESULT_KEY);
-  } catch {
-    return null;
+    return await runScan();
+  } catch (e) {
+    console.error("[accumulation-scan]", e);
+    if (saved) return saved;
+    throw e;
   }
-}
-
-/* ──────────────────────────────────────────────────────────
- *  내부 타입 — investor-flow-archive와 동일 형태 유지
- * ────────────────────────────────────────────────────────── */
-
-interface ArchiveEntry {
-  date: string;
-  close: number | null;
-  foreignShares: number;
-  institutionShares: number;
-  individualShares: number;
-  foreignValue: number | null;
-  institutionValue: number | null;
-  individualValue: number | null;
 }

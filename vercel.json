@@ -49,6 +49,10 @@
       "schedule": "0 13 * * 1-6"
     },
     {
+      "path": "/api/cron/investor-detail-backfill",
+      "schedule": "0 14 * * 1-6"
+    },
+    {
       "path": "/api/cron/accumulation-scan",
       "schedule": "0 22 * * 0-4"
     },

@@ -2,7 +2,10 @@
  * 투자자 동향 누적 저장소 — KIS 30거래일 한계를 시간으로 극복.
  *
  * 매일 새벽 cron이 추적 대상 종목 약 500개에 대해 KIS 데이터를 받아 여기에 누적 저장한다.
- * 시간이 지날수록 archive가 쌓여 30일+ 과거에서도 외국인·기관·개인 + 거래대금이 표시된다.
+ *
+ * 2026-12-27 부터 화면이 쓰는 과거 자료의 주 출처는 Supabase investor_detail_daily 이다(3년치).
+ * 이 저장소는 두 곳에만 쓴다: ① Supabase 를 못 읽을 때의 예비 ② 조건 검색의 가장 최근 하루
+ * (Supabase 에는 하루 늦은 저녁에 들어오고, 이쪽은 다음 날 새벽에 들어온다).
  *
  * 저장 구조 (per symbol — 한 키에 모든 날짜):
  *   key   = investor-flow:archive:{symbol}
@@ -47,7 +50,7 @@ const TTL_SEC = 5 * 365 * 24 * 60 * 60;
 
 export async function loadArchive(symbol: string): Promise<ArchiveBlob | null> {
   const code = symbol.replace(/\.[A-Z]{2,3}$/, "").trim();
-  if (!/^\d{6}$/.test(code)) return null;
+  if (!/^[0-9][0-9A-Z]{5}$/.test(code)) return null;
   try {
     return await redis.get<ArchiveBlob>(KEY(code));
   } catch {
@@ -119,28 +122,4 @@ export async function readArchiveStrict(code: string): Promise<ArchiveBlob | nul
 
 export async function saveArchive(blob: ArchiveBlob): Promise<void> {
   await redis.set(KEY(blob.symbol), blob, { ex: TTL_SEC });
-}
-
-export interface TrackingMetadata {
-  /** 누적 데이터 첫 날짜 (없으면 null) */
-  firstDate: string | null;
-  /** 누적 데이터 마지막 날짜 */
-  lastDate: string | null;
-  /** 거래일 기준 누적 일수 */
-  daysTracked: number;
-  /** 마지막 갱신 시각 (ISO) */
-  updatedAt: string | null;
-}
-
-export async function getTrackingMetadata(symbol: string): Promise<TrackingMetadata> {
-  const blob = await loadArchive(symbol);
-  if (!blob || blob.entries.length === 0) {
-    return { firstDate: null, lastDate: null, daysTracked: 0, updatedAt: null };
-  }
-  return {
-    firstDate: blob.entries[0].date,
-    lastDate: blob.entries[blob.entries.length - 1].date,
-    daysTracked: blob.entries.length,
-    updatedAt: blob.updatedAt,
-  };
 }

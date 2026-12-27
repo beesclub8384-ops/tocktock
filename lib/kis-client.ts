@@ -98,7 +98,7 @@ export async function getKisToken(): Promise<string> {
         error_description?: string;
       };
       if (!data.access_token || !data.access_token_token_expired) {
-        throw new Error(`KIS token issue failed: ${data.error_description ?? JSON.stringify(data)}`);
+        throw new Error(`KIS token issue failed: ${data.error_description ?? `HTTP ${res.status}`}`);
       }
       const expiresAt = new Date(data.access_token_token_expired.replace(" ", "T") + "+09:00").getTime();
       const token: TokenCache = { access_token: data.access_token, expires_at: expiresAt };
@@ -409,7 +409,7 @@ function safeNum(v: string | undefined): number {
 
 /**
  * 종목 6자리 코드(예: "005930")로 일별 투자자 매매동향 조회.
- * 기본 30거래일. KIS API 한계로 그 이상은 네이버 fallback 필요.
+ * 기본 30거래일. 그보다 과거는 Supabase investor_detail_daily 에서 읽는다.
  */
 export async function fetchKisInvestorTrend(
   symbol6: string,
@@ -417,7 +417,8 @@ export async function fetchKisInvestorTrend(
   knownToken?: string
 ): Promise<KisInvestorDailyEntry[]> {
   const code = symbol6.replace(/\.[A-Z]{2,3}$/, "").trim();
-  if (!/^\d{6}$/.test(code)) {
+  // 0126Z0 처럼 영문이 섞인 새 종목코드도 받는다
+  if (!/^[0-9][0-9A-Z]{5}$/.test(code)) {
     throw new Error(`invalid Korean stock code: ${symbol6}`);
   }
 
