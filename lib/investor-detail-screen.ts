@@ -1,20 +1,23 @@
 /**
  * 투신·사모·외국인 동시 순매수 종목 찾기 — 서버 전용.
  *
- * 계산은 Supabase 함수 investor_detail_screen(p_days) 가 한다:
- *   최근 p_days 거래일의 외국인·투신·사모 순매수 금액(백만원) 합계가 셋 다 0보다 큰 종목,
- *   그 기간 중 셋 다 순매수였던 날 수, 가장 최근 날부터 셋 다 순매수가 이어진 날 수(streak).
+ * 계산은 Supabase 함수 investor_detail_screen_v2(p_days) 가 한다 (원문: docs/investor-detail-screen-v2.sql):
+ *   - 최근 p_days 거래일의 외국인·투신·사모 순매수 금액 합계가 셋 다 0보다 큰 종목을 **거르지 않고 모두** 준다.
+ *     하루에 함께 산 날 수·최소 금액으로 거르는 일은 화면이 한다.
+ *   - 자료가 덜 들어온 날은 뺀다: 바로 앞 10거래일 중 가장 많이 들어온 날의 80% 미만이면 덜 들어온 것.
+ *   - 마지막 날 자료가 없는 종목(거래정지, 목록에서 빠짐)은 뺀다.
+ *   - 등락률은 기간 첫날의 **바로 앞 거래일** 종가 대비다 (첫날 종가 대비로 하면 하루 보기가 늘 0%가 된다).
  * 종목 이름·시장·시총은 네이버 시가총액 목록에서 하루 한 번 받아 Redis 에 둔다.
  */
 import { redis } from "./redis.ts";
 import { fetchAllListedStocks } from "./stock-universe.ts";
 import { requireDb } from "./ant-trend/supabase.ts";
+import { INVESTOR_DETAIL_STATUS_KEY, INVESTOR_DETAIL_STATUS_LARGE_KEY } from "./investor-detail.ts";
+import { lastOkOf, type CollectStatus } from "./investor-detail-collect.ts";
+import type { JointPeriod, JointResult, JointRow } from "./joint-buying.ts";
 
-const NAMES_KEY = "investor-detail:names";
-const NAMES_TTL_SEC = 24 * 3600;
-
-export const SCREEN_PERIODS = [1, 5, 20] as const;
-export type ScreenPeriod = (typeof SCREEN_PERIODS)[number];
+const NAMES_KEY = "investor-detail:names:v2";
+const NAMES_REFRESH_MS = 24 * 3600 * 1000;
 
 interface NameInfo {
   name: string;
@@ -22,104 +25,113 @@ interface NameInfo {
   /** 시가총액 (원) */
   cap: number;
 }
-
-export interface ScreenRow {
-  code: string;
-  name: string;
-  market: "KOSPI" | "KOSDAQ" | null;
-  /** 시가총액 (원) */
-  marketCap: number | null;
-  startDate: string;
-  endDate: string;
-  /** 기간 등락률 (%) — 기간 첫날 종가 대비 마지막 날 종가 */
-  changePct: number | null;
-  closeEnd: number | null;
-  /** 기간 합계 순매수 금액 (억원) */
-  foreignEok: number;
-  trustEok: number;
-  privateEok: number;
-  totalEok: number;
-  /** 기간 중 셋 다 순매수였던 날 수 */
-  daysAllThree: number;
-  /** 가장 최근 거래일부터 셋 다 순매수가 이어진 날 수 */
-  streak: number;
+interface NamesBlob {
+  at: string;
+  map: Record<string, NameInfo>;
 }
 
-export interface ScreenResult {
-  period: ScreenPeriod;
-  startDate: string | null;
-  endDate: string | null;
-  count: number;
-  rows: ScreenRow[];
-  namesNote?: string;
-}
-
-async function loadNames(): Promise<{ map: Record<string, NameInfo>; note?: string }> {
-  const cached = await redis.get<Record<string, NameInfo>>(NAMES_KEY).catch(() => null);
-  if (cached && Object.keys(cached).length > 0) return { map: cached };
+/** 새로 받지 못하면 앞서 받아 둔 목록을 쓴다. 그것도 없으면 null */
+async function loadNames(): Promise<NamesBlob | null> {
+  const saved = await redis.get<NamesBlob>(NAMES_KEY).catch(() => null);
+  if (saved && Date.now() - Date.parse(saved.at) < NAMES_REFRESH_MS) return saved;
   try {
     const all = await fetchAllListedStocks();
-    if (all.length < 1000) throw new Error(`종목 목록이 너무 적음(${all.length})`);
-    const map: Record<string, NameInfo> = {};
-    for (const s of all) map[s.code] = { name: s.name, market: s.market, cap: s.marketCapKRW };
-    await redis.set(NAMES_KEY, map, { ex: NAMES_TTL_SEC });
-    return { map };
+    const kospi = all.filter((s) => s.market === "KOSPI").length;
+    // fetchAllListedStocks 는 일부 쪽을 못 받아도 조용히 넘어가므로 개수로 확인한다
+    if (kospi < 500 || all.length - kospi < 1000) throw new Error(`종목 목록이 너무 적음 (코스피 ${kospi}, 전체 ${all.length})`);
+    if (saved && all.length < Object.keys(saved.map).length * 0.97) throw new Error(`종목 목록이 갑자기 줄어듦 (${all.length})`);
+    const blob: NamesBlob = {
+      at: new Date().toISOString(),
+      map: Object.fromEntries(all.map((s) => [s.code, { name: s.name, market: s.market, cap: s.marketCapKRW }])),
+    };
+    await redis.set(NAMES_KEY, blob).catch((e) => console.error("[joint-buying] 이름 목록 저장 실패", e));
+    return blob;
   } catch (e) {
-    return { map: {}, note: `종목 이름을 불러오지 못했습니다: ${e instanceof Error ? e.message : String(e)}` };
+    console.error("[joint-buying] 이름 목록", e);
+    return saved;
   }
 }
 
-/** 백만원 → 억원 (소수 첫째 자리) */
-const millionToEok = (v: number) => Math.round(v) / 100;
+/** 두 수집(대형·중소형) 가운데 더 오래된 쪽의 "마지막으로 제대로 끝난 때" */
+async function loadLastCollected(): Promise<{ known: boolean; at: string | null }> {
+  try {
+    const both = await redis.mget<(CollectStatus | null)[]>(INVESTOR_DETAIL_STATUS_LARGE_KEY, INVESTOR_DETAIL_STATUS_KEY);
+    const at = both.map(lastOkOf);
+    return { known: true, at: at.some((v) => v == null) ? null : (at as string[]).sort()[0] };
+  } catch (e) {
+    console.error("[joint-buying] 수집 상태", e);
+    return { known: false, at: null };
+  }
+}
 
-export async function runScreen(period: ScreenPeriod): Promise<ScreenResult> {
-  const { data, error } = await requireDb().rpc("investor_detail_screen", { p_days: period });
-  if (error) throw new Error(`Supabase 조회 실패: ${error.message}`);
-  const raw = (data ?? []) as {
+interface RawResult {
+  dates: string[] | null;
+  universe: number | null;
+  partial: { date: string; n: number }[];
+  rows: {
     code: string;
-    start_date: string;
-    end_date: string;
-    close_start: number | null;
-    close_end: number | null;
-    foreign_amt: number;
-    trust_amt: number;
-    private_amt: number;
-    days_all_three: number;
+    f: number;
+    t: number;
+    p: number;
+    days: number;
+    joint: number;
+    close: number | null;
+    prev: number | null;
+    mask: string;
     streak: number;
   }[];
+}
 
-  const { map, note } = await loadNames();
-  const rows: ScreenRow[] = raw.map((r) => {
-    const info = map[r.code];
-    const f = millionToEok(Number(r.foreign_amt));
-    const t = millionToEok(Number(r.trust_amt));
-    const p = millionToEok(Number(r.private_amt));
+export async function runScreen(period: JointPeriod): Promise<JointResult> {
+  const [{ data, error }, names, collected] = await Promise.all([
+    requireDb().rpc("investor_detail_screen_v2", { p_days: period }),
+    loadNames(),
+    loadLastCollected(),
+  ]);
+  if (error) throw new Error(`Supabase 조회 실패: ${error.message}`);
+  const raw = data as RawResult | null;
+  if (!raw?.dates?.length || !raw.universe) throw new Error("저장된 날짜가 없음");
+
+  const rows: JointRow[] = raw.rows.map((r) => {
+    const info = names?.map[r.code];
+    const total = r.f + r.t + r.p;
     return {
       code: r.code,
       name: info?.name ?? r.code,
       market: info?.market ?? null,
-      marketCap: info?.cap ?? null,
-      startDate: r.start_date,
-      endDate: r.end_date,
-      changePct:
-        r.close_start && r.close_end ? Math.round((r.close_end / r.close_start - 1) * 1000) / 10 : null,
-      closeEnd: r.close_end,
-      foreignEok: f,
-      trustEok: t,
-      privateEok: p,
-      totalEok: Math.round((f + t + p) * 100) / 100,
-      daysAllThree: r.days_all_three,
+      cap: info?.cap ?? null,
+      foreign: r.f,
+      trust: r.t,
+      priv: r.p,
+      total,
+      capPct: info?.cap ? ((total * 1e6) / info.cap) * 100 : null,
+      changePct: r.prev && r.close ? (r.close / r.prev - 1) * 100 : null,
+      joint: r.joint,
+      days: r.days,
+      mask: r.mask,
       streak: r.streak,
     };
   });
-  rows.sort((a, b) => b.totalEok - a.totalEok);
 
   return {
     period,
-    startDate: rows.reduce<string | null>((m, r) => (m == null || r.startDate < m ? r.startDate : m), null),
-    endDate: rows.reduce<string | null>((m, r) => (m == null || r.endDate > m ? r.endDate : m), null),
-    count: rows.length,
+    dates: raw.dates,
+    universe: raw.universe,
+    partial: raw.partial,
     rows,
-    namesNote: note,
+    capAt: names?.at ?? null,
+    collectedAt: collected.at,
+    stale: isStale(raw.dates[raw.dates.length - 1], collected),
   };
+}
+
+/**
+ * 갱신이 멈췄는지. 수집은 월~토 저녁마다(휴장일에도) 돌므로 간격은 길어야 이틀 남짓이다.
+ * 76시간 = 토요일 수집이 한 번 실패하고 월요일 저녁에 되살아나는 경우까지 봐준다.
+ * 자료 날짜로만 보면 연휴마다 잘못 울리므로, 수집 상태를 모를 때와 아주 오래됐을 때만 날짜로 본다.
+ */
+function isStale(lastDate: string, collected: { known: boolean; at: string | null }): boolean {
+  if (Date.now() - Date.parse(`${lastDate}T00:00:00+09:00`) > 11 * 86_400_000) return true;
+  if (!collected.known) return false;
+  return collected.at == null || Date.now() - Date.parse(collected.at) > 76 * 3600 * 1000;
 }
