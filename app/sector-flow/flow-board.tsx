@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { FlowTables } from "./flow-tables";
 import { f1, fi, fp, heat, md, signColor, ymdLong, type ChartPeriod, type FlowPeriod, type FlowRow, type FlowWeek, type PeriodId } from "./format";
 import { MAX_PICK, OverlayChart, SLOT_COLORS } from "./overlay-chart";
@@ -25,6 +25,9 @@ const useWide = () =>
     () => window.matchMedia("(min-width: 640px)").matches,
     () => false
   );
+
+/** 화면에 보이는 자릿수로 맞춘 값 — 화면 숫자끼리 빼거나 세어 봐도 맞게 하려고 쓴다 */
+const shown = (v: number) => Number(v.toFixed(1));
 
 function median(v: number[]): number | null {
   if (v.length === 0) return null;
@@ -75,7 +78,7 @@ function Detail({ r, market, periods, weeks, asOf, onChart }: { r: FlowRow; mark
             {periods.map((p) => {
               const a = r.vals[p.id];
               const b = market.vals[p.id];
-              return <td key={p.id}>{a === null || b === null ? "–" : f1(a - b)}</td>;
+              return <td key={p.id}>{a === null || b === null ? "–" : f1(shown(a) - shown(b))}</td>;
             })}
           </tr>
         </tbody>
@@ -132,6 +135,7 @@ export function FlowBoard({
   const wide = useWide();
   const root = useRef<HTMLDivElement>(null);
   const chartRef = useRef<HTMLDivElement>(null);
+  const chips = useRef<HTMLDivElement>(null);
   const [pid, setPid] = useState<PeriodId>("w1");
   const [open, setOpen] = useState<string | null>(null);
   const [all, setAll] = useState(false);
@@ -163,7 +167,6 @@ export function FlowBoard({
   );
   const noValue = rows.filter((r) => !r.isIndex && r.vals[pid] === null);
   // 화면에 0.0% 로 보이는 업종은 오른 쪽에도 내린 쪽에도 넣지 않는다
-  const shown = (v: number) => Number(v.toFixed(1));
   const up = ranked.filter((x) => shown(x.v) > 0).length;
   const down = ranked.filter((x) => shown(x.v) < 0).length;
   const better = mv === null ? null : ranked.filter((x) => shown(x.v) > shown(mv)).length;
@@ -177,6 +180,15 @@ export function FlowBoard({
     const at = lines.findIndex((x) => x.v <= mv);
     lines.splice(at < 0 ? lines.length : at, 0, { r: market, v: mv, rank: null });
   }
+
+  const isFolded = (x: { r: FlowRow; rank: number | null }) => folded && !all && x.rank !== null && x.rank > EDGE && x.rank <= ranked.length - EDGE && open !== x.r.key;
+  /** 휴대폰에서 접힌 줄이 이어지는 구간의 첫 줄이면 그 구간의 순위 [처음, 끝] */
+  const foldRun = (i: number): [number, number] | null => {
+    if (!isFolded(lines[i]) || (i > 0 && isFolded(lines[i - 1]))) return null;
+    let j = i;
+    while (j + 1 < lines.length && isFolded(lines[j + 1])) j += 1;
+    return [lines[i].rank as number, lines[j].rank as number];
+  };
 
   const chart = charts.find((c) => c.id === chartId) ?? charts[0];
   const indexKeys = useMemo(() => new Set(rows.filter((r) => r.isIndex).map((r) => r.key)), [rows]);
@@ -212,6 +224,10 @@ export function FlowBoard({
       const hole = base.indexOf(null);
       setCustom(base.map((k, i) => (i === (hole < 0 ? MAX_PICK - 1 : hole) ? key : k)));
     }
+    // 옆으로 미는 버튼 줄에서도 고른 업종이 보이게 옮긴다
+    const strip = chips.current;
+    const chip = strip?.querySelector<HTMLElement>(`[data-key="${key}"]`);
+    if (strip && chip) strip.scrollLeft = chip.offsetLeft - strip.clientWidth / 2 + chip.clientWidth / 2;
     chartRef.current?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
   };
 
@@ -251,9 +267,10 @@ export function FlowBoard({
         </p>
 
         <ol className="mt-3 border-t border-border">
-          {lines.map((x) => {
+          {lines.map((x, i) => {
             const isMarket = x.rank === null;
-            const hide = folded && !all && !isMarket && x.rank! > EDGE && x.rank! <= ranked.length - EDGE;
+            const hide = isFolded(x);
+            const run = foldRun(i);
             const on = open === x.r.key;
             const w = (Math.abs(x.v) / span) * 50;
             const body = (
@@ -271,11 +288,19 @@ export function FlowBoard({
               </>
             );
             return (
-              <li key={x.r.key} className={`border-b border-border ${isMarket ? "bg-muted/60" : ""} ${hide ? "hidden sm:block" : ""}`}>
+              <Fragment key={x.r.key}>
+              {run && (
+                <li className="border-b border-border sm:hidden">
+                  <button type="button" onClick={() => setAll(true)} className={`min-h-11 w-full scroll-mt-28 text-left text-xs text-muted-foreground ${FOCUS}`}>
+                    <span className="pl-7">⋯ {run[0] === run[1] ? `${run[0]}위` : `${run[0]}~${run[1]}위`} {run[1] - run[0] + 1}개 접힘 (누르면 펼칩니다)</span>
+                  </button>
+                </li>
+              )}
+              <li className={`border-b border-border ${isMarket ? "bg-muted/60" : ""} ${hide ? "hidden sm:block" : ""}`}>
                 {isMarket ? (
                   <div className="flex min-h-10 items-center gap-2 pr-6">{body}</div>
                 ) : (
-                  <button type="button" aria-expanded={on} onClick={() => setOpen(on ? null : x.r.key)} className={`flex min-h-11 w-full items-center gap-2 sm:min-h-10 ${FOCUS}`}>
+                  <button type="button" aria-expanded={on} onClick={() => setOpen(on ? null : x.r.key)} className={`flex min-h-11 w-full scroll-mt-28 items-center gap-2 sm:min-h-10 ${FOCUS}`}>
                     {body}
                     <span aria-hidden className={`w-4 shrink-0 text-center text-xs text-muted-foreground transition-transform ${on ? "rotate-180" : ""}`}>
                       ▾
@@ -288,6 +313,7 @@ export function FlowBoard({
                   </div>
                 )}
               </li>
+              </Fragment>
             );
           })}
         </ol>
@@ -330,8 +356,9 @@ export function FlowBoard({
           </div>
 
           <div className="mt-3 flex items-center justify-between gap-2 text-xs">
-            <span className="text-muted-foreground">
-              색으로 볼 업종 ({count}/{MAX_PICK}) <span className="sm:hidden">· 옆으로 밀기</span>
+            <span role="status" className={full ? "font-bold text-amber-700 dark:text-amber-400" : "text-muted-foreground"}>
+              {full ? `${MAX_PICK}개까지 볼 수 있습니다. 하나를 꺼 주세요.` : `색으로 볼 업종 (${count}/${MAX_PICK})`}
+              {!full && <span className="sm:hidden"> · 옆으로 밀기</span>}
             </span>
             <button
               type="button"
@@ -344,7 +371,7 @@ export function FlowBoard({
               모두 끄기
             </button>
           </div>
-          <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
+          <div ref={chips} className="relative -mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
             {chart.series.map((s) => {
               const slot = slots.indexOf(s.key);
               const on = slot >= 0;
@@ -352,6 +379,7 @@ export function FlowBoard({
               return (
                 <button
                   key={s.key}
+                  data-key={s.key}
                   type="button"
                   aria-pressed={on}
                   disabled={!can}
@@ -365,9 +393,6 @@ export function FlowBoard({
               );
             })}
           </div>
-          <p role="status" className={full ? "mt-1 text-xs font-bold text-amber-700 dark:text-amber-400" : "sr-only"}>
-            {full ? `한 번에 ${MAX_PICK}개까지 볼 수 있습니다. 하나를 끄고 다시 눌러 주세요.` : ""}
-          </p>
 
           <div className="mt-2">
             <OverlayChart key={chart.id} period={chart} slots={slots} />

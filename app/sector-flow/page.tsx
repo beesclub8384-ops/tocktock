@@ -110,7 +110,7 @@ export default async function SectorFlowPage() {
   const sectorCount = rows.filter((r) => !r.isIndex).length;
 
   const periods: FlowPeriod[] = [
-    { id: "w1", tab: "최근 1주", from: prevWeekEnd, to: asOf, note: lastWeek.open ? `아직 끝나지 않은 주입니다(거래일 ${lastWeek.days}일째).` : `거래일 ${lastWeek.days}일.` },
+    { id: "w1", tab: "1주", from: prevWeekEnd, to: asOf, note: lastWeek.open ? `아직 끝나지 않은 주입니다(거래일 ${lastWeek.days}일째).` : `거래일 ${lastWeek.days}일.` },
     { id: "mtd", tab: `${Number(asOf.slice(5, 7))}월`, from: monthFrom, to: asOf, note: "전월 마지막 거래일 종가와 비교합니다." },
     { id: "w8", tab: "8주", from: res.windowBase, to: asOf, note: `${lastWeek.open ? "진행 중인 주를 포함한 " : ""}최근 8개 주입니다. 시작일은 매주 한 주씩 뒤로 옮겨집니다.` },
     { id: "m3", tab: "3개월", from: extras.base3m, to: asOf, note: "3개월 전 같은 날(쉬는 날이면 그 전 거래일) 종가와 비교합니다." },

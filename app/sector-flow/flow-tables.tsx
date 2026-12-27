@@ -10,7 +10,7 @@ type TableId = "period" | "week" | "month";
 const TABS: { id: TableId; tab: string }[] = [
   { id: "period", tab: "기간별" },
   { id: "week", tab: "최근 8주" },
-  { id: "month", tab: "3년 월별" },
+  { id: "month", tab: "월별" },
 ];
 
 const TH = "bg-background px-0.5 py-2 text-center text-[11px] leading-tight font-normal text-muted-foreground sm:px-2 sm:text-xs";
@@ -119,7 +119,7 @@ export function FlowTables({ rows, weeks, months, periods, wide, asOf }: { rows:
                 {weekOrder.map((j) => (
                   <th key={weeks[j].end} scope="col" className={`${TH} ${STICKY_TOP} !text-[10px] tracking-tighter whitespace-nowrap sm:!text-xs sm:tracking-normal`}>
                     {md(weeks[j].end)}
-                    <span className="block text-[9px] sm:text-[11px]">{weeks[j].open ? "진행" : weeks[j].days < 5 ? `(${weeks[j].days}일)` : "\u00a0"}</span>
+                    <span className="block text-[10px] sm:text-[11px]">{weeks[j].open ? "진행" : weeks[j].days < 5 ? `(${weeks[j].days}일)` : "\u00a0"}</span>
                   </th>
                 ))}
               </tr>
@@ -143,18 +143,18 @@ export function FlowTables({ rows, weeks, months, periods, wide, asOf }: { rows:
       {id === "month" && (
         <>
           <p className="mt-3 text-xs text-muted-foreground">
-            단위 %. 전월 말 종가와 비교한 값이고 ±30%에서 색이 가장 진합니다. 마지막 칸은 {md(asOf)}까지입니다. 빈칸은 상장 전이라 자료가 없는 달입니다. <b className="text-foreground">표를 옆으로 밀면 지난 달이 나옵니다.</b>
+            단위 %. 최근 {months.length}개월을 전월 말 종가와 비교한 값이고 ±30%에서 색이 가장 진합니다. 마지막 칸은 {md(asOf)}까지입니다. 빈칸은 상장 전이라 자료가 없는 달입니다. <b className="text-foreground">표를 옆으로 밀면 지난 달이 나옵니다.</b>
           </p>
-          <ScrollEnd className="mt-2 rounded-lg border border-border" label="3년 월별 등락률 표, 옆으로 밀어 볼 수 있습니다">
+          <ScrollEnd className="mt-2 max-h-[70vh] overflow-y-auto rounded-lg border border-border" label="월별 등락률 표, 옆으로 밀어 볼 수 있습니다">
             <table className="border-separate border-spacing-0 text-xs">
-              <caption className="sr-only">업종별 최근 3년 월간 등락률</caption>
+              <caption className="sr-only">업종별 최근 {months.length}개월 월간 등락률</caption>
               <thead>
                 <tr>
-                  <th scope="col" className="sticky left-0 z-10 bg-background px-2 py-1 text-left font-normal text-muted-foreground">
+                  <th scope="col" className="sticky top-0 left-0 z-20 bg-background px-2 py-1 text-left font-normal text-muted-foreground">
                     업종
                   </th>
                   {months.map((m) => (
-                    <th key={m} scope="col" className="min-w-10 px-0.5 py-1 text-center font-normal text-muted-foreground">
+                    <th key={m} scope="col" className="sticky top-0 z-10 min-w-10 bg-background px-0.5 py-1 text-center font-normal text-muted-foreground">
                       <span className="block text-[10px]">{m.slice(2, 4)}년</span>
                       <span className={m.endsWith("-01") ? "font-bold text-foreground" : ""}>{Number(m.slice(5))}월</span>
                     </th>
@@ -164,7 +164,7 @@ export function FlowTables({ rows, weeks, months, periods, wide, asOf }: { rows:
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.key}>
-                    <th scope="row" className={`sticky left-0 z-10 bg-background px-2 py-1.5 text-left font-normal whitespace-nowrap ${r.isIndex ? "text-muted-foreground" : ""}`}>
+                    <th scope="row" className={`sticky left-0 z-[5] bg-background px-2 py-1.5 text-left font-normal whitespace-nowrap ${r.isIndex ? "text-muted-foreground" : ""}`}>
                       {r.name}
                     </th>
                     {r.monthly.map((v, i) => (
