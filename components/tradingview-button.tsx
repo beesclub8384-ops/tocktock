@@ -1,9 +1,11 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
 export function TradingViewButton() {
   const [hidden, setHidden] = useState(false);
+  const pathname = usePathname();
 
   useEffect(() => {
     const update = () => {
@@ -19,6 +21,9 @@ export function TradingViewButton() {
     });
     return () => observer.disconnect();
   }, []);
+
+  // 추세선 매수가 화면에서는 차트와 가격을 가려서 띄우지 않는다
+  if (pathname?.startsWith("/trend-buy")) return null;
 
   return (
     <>

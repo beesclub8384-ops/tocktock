@@ -14,45 +14,37 @@ import numpy as np
 from multiprocessing import Pool
 import core
 
-COST, GAP = 0.003, 126
 
 def read(path):
     with open(path) as f: r = list(csv.DictReader(f))
     return np.array([x["date"] for x in r]), np.array([float(x["close"]) for x in r]), np.array([float(x["volume"] or 0) for x in r])
 
 def job(a):
-    path, sym, mk = a; D, V, U = read(path); ok = V > 0; D, V, U = D[ok], V[ok], U[ok]
-    ev = [e for e in core.events(sym, mk, D, V, U) if 0 < e[0] < len(V)]; N = len(V)
+    path, sym, mk = a; D, V, U = read(path); ok = V > 0
+    calm = CALM if mk != "US" else frozenset()
+    D, V, U, _, _ = core.repair(sym, mk, D[ok], V[ok], U[ok], calm)
+    ev = [e for e in core.events(sym, mk, D, V, U, calm) if 0 < e[0] < len(V)]; N = len(V)
     if N < core.MIN_DAYS + core.YEAR: return [], []
-    F = np.full(N, np.nan); F[:-core.YEAR] = V[core.YEAR:] / V[:-core.YEAR] - 1 - COST
+    F = np.full(N, np.nan); F[:-core.YEAR] = V[core.YEAR:] / V[:-core.YEAR] - 1 - core.COST
     for s, why, _ in ev:            # 가격이 이어지지 않는 자리를 건너는 수익률은 알 수 없다
         if why != "halt": F[max(0, s - core.YEAR):s] = np.nan
     cuts = sorted({0, *[e[0] for e in ev]}) + [N]; buys, months = [], []
     for s, e in zip(cuts[:-1], cuts[1:]):
         d, v, f = D[s:e], V[s:e], F[s:e]; n = len(v)
         if n <= core.MIN_DAYS: continue
-        y, t = np.log(v), core.years(d); ks = []
-        for lo, cf in core.find_lows(v):
-            if lo >= core.MIN_CENTER:
-                ca, cb = core.qline(t[:lo], y[:lo], .5); ks.append((cf, v[lo] / np.exp(ca + cb * t[lo])))
-        L1 = np.full(n, np.nan); L2 = np.full(n, np.nan); sa = sb = None
-        for i in range(core.MIN_DAYS, n, 21):
-            g = [k for cf, k in ks if cf < i]
-            sa = core.qline(t[:i], y[:i], .5, sa, 400); sb = core.qline(t[:i], y[:i], .05, sb, 400)
-            if len(g) < core.MIN_LOWS or sa[1] <= 0: continue
-            k = min(1.0, float(np.median(g))); x = slice(i, i + 21)
-            p, q = np.exp(sa[0] + sa[1] * t[x]) * k, np.exp(sb[0] + sb[1] * t[x]); L1[x], L2[x] = np.maximum(p, q), np.minimum(p, q)
+        y, t = np.log(v), core.years(d); lows = core.find_lows(v)
+        L1, L2 = core.past_lines(v, y, t, lows, core.low_seats(y, t, lows))
         el = ~np.isnan(L1) & (v >= L1 * core.OFF)
         for i in range(1, n):
             if el[i] and not np.isnan(f[i]) and d[i][:7] != d[i-1][:7]: months.append((str(d[i][:7]), float(f[i])))
         for nm, L in (("buy1", L1), ("buy2", L2)):
-            last = -999
-            for i in range(1, n - 1):
-                if el[i] and v[i] <= L[i] and v[i-1] > L[i-1] and i - last >= GAP:   # 어제는 선 위, 오늘 아래 (선이 없던 날은 nan 이라 제외)
-                    last = i; j = i + 1
-                    if not np.isnan(f[j]): buys.append((nm, str(d[j][:7]), float(f[j]), float(min(0, F_min(V, s + j)))))
+            for i in core.touches(v, np.where(el, L, np.nan)):
+                j = i + 1
+                if not np.isnan(f[j]): buys.append((nm, str(d[j][:7]), float(f[j]), float(min(0, F_min(V, s + j)))))
     c = "kr" if mk in ("KOSPI", "KOSDAQ") else "us"
     return [(c, sym, *b) for b in buys], [(c, *m) for m in months]
+
+CALM = frozenset()
 
 def F_min(V, j): return V[j+1:j+1+core.YEAR].min() / V[j] - 1
 
@@ -68,6 +60,7 @@ if __name__ == "__main__":
     px, names, dst = sys.argv[1:4]; S = {x["symbol"]: x["market"] for x in json.load(open(names, encoding="utf-8"))}
     skip = {"SPY", "QQQ", "VOO", "SOXX", "ARKK", "BRK-B"}
     A = [(os.path.join(px, f), f[:-4], S[f[:-4]]) for f in sorted(os.listdir(px)) if f.endswith(".csv") and f[:-4] in S and f[:-4] not in skip]
+    CALM = core.calm_days((d.tolist(), u.tolist()) for d, _, u in (read(a[0]) for a in A if a[2] != "US")); print("멈춘 날", len(CALM))
     with Pool() as z: R = z.map(job, A, chunksize=8)
     B = [b for r in R for b in r[0]]; M = {}
     for r in R:

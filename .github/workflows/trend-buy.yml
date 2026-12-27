@@ -3,6 +3,11 @@ on:
   schedule:
     - cron: '17 9 * * 1-6' # 한국시간 오후 6시 17분, 월~토 (토요일은 미국 금요일 종가 반영)
   workflow_dispatch:
+    inputs:
+      save:
+        description: '톡톡에 저장 (끄면 계산만 해 본다)'
+        type: boolean
+        default: true
   push:
     # 계산 코드를 고치면 바로 다시 계산한다
     branches: [master]
@@ -12,6 +17,7 @@ on:
 permissions:
   contents: read
   id-token: write # 톡톡 저장 창구에 보낼 신분 확인서 (비밀 키 불필요)
+  issues: write # 실패를 알리는 글을 올린다 (GitHub 가 저장소 주인에게 메일을 보낸다)
 concurrency:
   group: trend-buy
   cancel-in-progress: false
@@ -27,4 +33,14 @@ jobs:
           cache: pip
           cache-dependency-path: scripts/trend-buy/requirements.txt
       - run: pip install -r scripts/trend-buy/requirements.txt
-      - run: python scripts/trend-buy/build.py
+      - run: python scripts/trend-buy/selftest.py
+      - run: python scripts/trend-buy/build.py ${{ github.event_name == 'workflow_dispatch' && !inputs.save && '--no-save' || '' }}
+      - name: 실패 알림
+        if: failure() && github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="추세선 매수가 갱신 실패"
+          body="화면에는 앞선 날의 값이 남아 있습니다. 실행 기록: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          n=$(gh issue list -R ${{ github.repository }} --state open --search "$title in:title" --json number --jq '.[0].number')
+          if [ -n "$n" ]; then gh issue comment "$n" -R ${{ github.repository }} --body "$body"; else gh issue create -R ${{ github.repository }} --title "$title" --body "$body"; fi

@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { useState, useEffect } from "react";
 import { BarChart3, X } from "lucide-react";
 import { GrowthScorePanel } from "@/components/growth-score-panel";
@@ -10,6 +11,8 @@ import { UsdKrwWidget } from "@/components/usd-krw";
 
 export function Sidebar() {
   const [open, setOpen] = useState(false);
+  // 추세선 매수가 화면에서는 휴대폰의 여는 버튼이 차트를 가려서 띄우지 않는다
+  const hideToggle = usePathname()?.startsWith("/trend-buy") ?? false;
 
   // 사이드바 내부 링크 클릭 시 모바일 사이드바 닫기
   const handleAsideClick = (e: React.MouseEvent<HTMLElement>) => {
@@ -34,13 +37,13 @@ export function Sidebar() {
   return (
     <>
       {/* 모바일 토글 버튼 */}
-      <button
+      {!hideToggle && <button
         onClick={() => setOpen(true)}
         className="fixed bottom-5 left-5 z-40 flex h-12 w-12 items-center justify-center rounded-full border-2 border-blue-500 bg-white text-blue-600 shadow-lg transition-colors hover:bg-blue-50 lg:hidden"
         aria-label="성장 점수 패널 열기"
       >
         <BarChart3 size={20} />
-      </button>
+      </button>}
 
       {/* 모바일 오버레이 */}
       {open && (

@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { StockName, computeMetrics, kstNow } from '@/lib/daytrading';
 
 const STOCKS: StockName[] = ['삼성전자', '하이닉스'];
@@ -23,6 +24,7 @@ const inputCls = 'w-full rounded-md border border-border bg-background px-3 py-2
 const labelCls = 'block text-xs text-muted-foreground mb-1';
 
 export function DayTradeQuickAdd() {
+  const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(() => makeInitialForm());
   const [saving, setSaving] = useState(false);
@@ -79,6 +81,9 @@ export function DayTradeQuickAdd() {
         sellTime: form.sellTime, sellPrice: Number(form.sellPrice), createdAt: 0,
       })
     : null;
+
+  // 추세선 매수가 화면에서는 차트와 가격을 가려서 띄우지 않는다
+  if (pathname?.startsWith('/trend-buy')) return null;
 
   return (
     <>

@@ -11,24 +11,27 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function TrendBuyPage() {
+type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
+
+export default async function TrendBuyPage({ searchParams }: Props) {
+  const query = await searchParams;
   const data = await getTrendBuyList().catch((e) => {
     console.error("trend-buy list", e);
     return null;
   });
+  const initial = Object.fromEntries(Object.entries(query).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
 
   return (
-    <div className="mx-auto max-w-[1100px] px-4 py-12 sm:px-8 sm:py-16">
+    <div className="mx-auto max-w-[1100px] px-4 py-8 sm:px-8 sm:py-12">
       <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">추세선 매수가</h1>
-      <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-muted-foreground">
-        종목마다 추세선을 긋고, 과거에 저점이 나왔던 자리를 지금 가격으로 옮겼습니다. 그 자리가 매수선입니다. 종목을 누르면 차트와
-        앞으로의 매수선을 볼 수 있습니다.
+      <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-muted-foreground">
+        오랜 추세선 위에서, 과거에 저점이 나왔던 자리를 오늘 가격으로 옮긴 것이 매수선입니다.
       </p>
       {data ? (
         <>
           <StaleNotice meta={data.meta} />
           <TestResult />
-          <StockTable rows={data.rows} />
+          <StockTable rows={data.rows} krDate={data.meta.krDate} usDate={data.meta.usDate} initial={initial} />
           <HowItWorks meta={data.meta} />
         </>
       ) : (

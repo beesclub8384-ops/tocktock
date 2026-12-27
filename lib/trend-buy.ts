@@ -10,6 +10,14 @@ import type { TrendBuyDetail, TrendBuyList } from "@/lib/trend-buy-format";
  */
 export const TREND_BUY_LIST_KEY = "trend-buy:list";
 export const TREND_BUY_DETAIL_KEY = "trend-buy:detail";
+/** 지금 화면에 쓰는 상세 묶음(해시)의 이름. 목록과 함께 한 번에 바뀐다 */
+export const TREND_BUY_CURRENT_KEY = "trend-buy:current";
+export interface TrendBuyCurrent {
+  detailKey: string;
+  updatedAt: string;
+  krDate: string | null;
+  usDate: string | null;
+}
 
 export * from "@/lib/trend-buy-format";
 
@@ -27,8 +35,10 @@ export async function getTrendBuyList(): Promise<TrendBuyList | null> {
   return redis.get<TrendBuyList>(TREND_BUY_LIST_KEY);
 }
 
-export async function getTrendBuyDetail(symbol: string): Promise<TrendBuyDetail | null> {
+export async function getTrendBuyDetail(symbol: string): Promise<{ detail: TrendBuyDetail; current: TrendBuyCurrent | null } | null> {
   const f = await localFile();
-  if (f) return f.detail[symbol] ?? null;
-  return redis.hget<TrendBuyDetail>(TREND_BUY_DETAIL_KEY, symbol);
+  if (f) return f.detail[symbol] ? { detail: f.detail[symbol], current: { detailKey: "", ...f.list.meta } } : null;
+  const now = await redis.get<TrendBuyCurrent>(TREND_BUY_CURRENT_KEY);
+  const detail = await redis.hget<TrendBuyDetail>(now?.detailKey ?? TREND_BUY_DETAIL_KEY, symbol);
+  return detail ? { detail, current: now } : null;
 }
