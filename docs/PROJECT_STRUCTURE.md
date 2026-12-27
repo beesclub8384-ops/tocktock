@@ -55,7 +55,7 @@ scripts/                 # 백테스트·수집 스크립트 (untracked, .mjs �
 docs/                    # 문서 (본 파일)
 ```
 
-`lib/` 주요 파일: `redis.ts`(공유 클라이언트), `daytrading.ts`·`daytrading-store.ts`, `ai-trading-store.ts`, `virtual-trading-store.ts`, `futures-trading-store.ts`, `sector-board.ts`·`us-sector-board.ts`, `fetch-fred.ts`·`fetch-credit-balance.ts`·`fetch-market-index.ts`, `kis-client.ts`, `naver-investor-scraper.ts`, `investor-flow-engine.ts`·`investor-flow-archive.ts`, `stock-universe.ts`, `stock-score.ts`, `dcf-engine.ts`, `korea-market-engine.ts`, `superinvestor-store.ts`·`superinvestor-score.ts`, `weekly-calendar.ts`·`weekly-calendar-cron.ts`, `news-collector.ts`·`news-rss.ts`, `trendline.ts`, `accumulation-scan.ts`, `posts.ts`, `article-writer.ts`, `money-flow-guides.ts`, `utils.ts`.
+`lib/` 주요 파일: `redis.ts`(공유 클라이언트), `daytrading.ts`·`daytrading-store.ts`, `ai-trading-store.ts`, `virtual-trading-store.ts`, `futures-trading-store.ts`, `sector-board.ts`·`us-sector-board.ts`, `fetch-fred.ts`·`fetch-credit-balance.ts`·`fetch-market-index.ts`, `kis-client.ts`, `naver-investor-scraper.ts`, `investor-flow-engine.ts`·`investor-flow-archive.ts`, `stock-universe.ts`, `stock-score.ts`, `dcf-engine.ts`, `korea-market-engine.ts`, `superinvestor-store.ts`·`superinvestor-score.ts`, `weekly-calendar.ts`·`weekly-calendar-cron.ts`, `news-collector.ts`·`news-rss.ts`, `trendline.ts`, `accumulation-scan.ts`, `article-writer.ts`, `money-flow-guides.ts`, `utils.ts`.
 
 ---
 
@@ -68,8 +68,6 @@ docs/                    # 문서 (본 파일)
 | `/calendar` | 한국·미국 실적/경제지표 일정을 시장·종류별 필터로 보는 주간 캘린더 |
 | `/credit` | 신용융자잔고·빚투 과열지수·신용 vs 지수 비교 차트(빚투 지표) |
 | `/daytrading` | 삼성전자·하이닉스 실전 단타 매매 기록 입력 + 종합 성적표 |
-| `/economics` | 챕터별 경제공부 글 목록 |
-| `/economics/[slug]` | 개별 경제공부 글 본문 상세 |
 | `/foreign-ownership` | 코스피·코스닥 상위 종목 외국인 보유 비율 변화 추적 |
 | `/futures-trading` | "영웅들의 선물" — 선물 매매 기록 입력 + 태양·용태 Q&A 스레드/분석 |
 | `/global-indicators` | 금리·환율·심리·신용리스크·원자재·밸류에이션 등 글로벌 매크로 지표 타일 대시보드 |
