@@ -19,8 +19,10 @@ export interface PeriodChange {
   diff: number;
   /** 같은 기간 외국인 순매수 금액 합 (억원). 하루라도 자료가 비면 null */
   eok: number | null;
-  /** diff 중 순매수로 설명되지 않는 급변일의 합 (%p). 없으면 0 */
-  other: number;
+  /** 급변일에 순매수로 설명되지 않은 몫의 합 (%p, 추정). 급변일인데 순매수 자료가 모자라 못 가린 날이 있으면 null */
+  other: number | null;
+  /** 순매수로 설명되지 않는 급변일 수 (합이 상쇄돼 0 이어도 알 수 있게) */
+  oddCount: number;
 }
 
 export interface ForeignStockSummary {
@@ -57,7 +59,10 @@ export interface ForeignList {
 /** 순매수로 설명되지 않는 급변일 */
 export interface OddDay {
   date: string;
+  /** 그날 지분율 변화 (%p) */
   diff: number;
+  /** 그중 순매수로 설명되지 않은 몫 (%p, 추정) */
+  rest: number;
 }
 
 export interface ForeignSeries {

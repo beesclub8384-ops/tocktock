@@ -59,9 +59,11 @@ export function TrendChart({ series, period }: { series: ForeignSeries; period: 
     const unit = period === "m1" || period === "m3" ? "day" : period === "m6" || period === "y1" ? "week" : "month";
     const index = new Map(rows.map(([d], i) => [d, i]));
     const bars = new Map<string, { from: number; to: number; eok: number }>();
+    let next = 0;
     for (const [d, eok] of series.flow) {
-      const i = index.get(d);
-      if (i === undefined || i === 0) continue; // 첫날은 비교 기준일이라 합계에서 뺀다
+      if (d <= rows[0][0] || d > rows[rows.length - 1][0]) continue; // 첫날은 비교 기준일이라 합계에서 뺀다
+      while (rows[next][0] < d) next++;
+      const i = next; // 지분율을 오류로 뺀 날의 순매수는 다음 날 자리에 그려 합계를 맞춘다
       const k = bucketOf(d, unit);
       const b = bars.get(k);
       if (b) {
@@ -69,7 +71,9 @@ export function TrendChart({ series, period }: { series: ForeignSeries; period: 
         b.eok += eok;
       } else bars.set(k, { from: i, to: i, eok });
     }
-    return { rows, bars: [...bars.values()], unit, odd: series.odd.filter((o) => index.has(o.date) && o.date > rows[0][0]) };
+    const traded = new Set(series.flow.map(([d]) => d));
+    const gap = rows.slice(1).some(([d]) => d >= "2023-12-01" && !traded.has(d));
+    return { rows, bars: [...bars.values()], unit, gap, odd: series.odd.filter((o) => index.has(o.date) && o.date > rows[0][0]) };
   }, [series, period]);
 
   const { rows, bars, unit } = view;
@@ -198,7 +202,7 @@ export function TrendChart({ series, period }: { series: ForeignSeries; period: 
         </svg>
       )}
       <p className="mt-1 text-xs text-muted-foreground">
-        세로축은 0%에서 시작하지 않습니다.
+        세로축은 0%에서 시작하지 않습니다.{view.gap && " 순매수 자료가 없는 날이 섞여 있습니다."}
         {view.odd.length > 0 && (
           <>
             {" "}

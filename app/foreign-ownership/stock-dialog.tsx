@@ -121,7 +121,7 @@ export function StockDialog({ stock, initialPeriod, onClose }: { stock: ForeignS
             <tr className="border-b border-border">
               <th scope="col" className="py-2 text-left font-medium">기간</th>
               <th scope="col" className="py-2 text-right font-medium">지분율 변화</th>
-              <th scope="col" className="py-2 text-right font-medium">그중 매매 외</th>
+              <th scope="col" className="py-2 text-right font-medium">그중 매매 외<span className="hidden sm:inline"> (추정)</span></th>
               <th scope="col" className="py-2 text-right font-medium">외국인 순매수</th>
             </tr>
           </thead>
@@ -137,7 +137,7 @@ export function StockDialog({ stock, initialPeriod, onClose }: { stock: ForeignS
                   <td className="py-2 text-right font-semibold">
                     <Diff v={c?.diff} unit />
                   </td>
-                  <td className="py-2 text-right">{c && c.other !== 0 ? <Diff v={c.other} unit /> : <span className="text-muted-foreground">{c ? "없음" : "–"}</span>}</td>
+                  <td className="py-2 text-right">{c && c.other !== null && c.oddCount > 0 ? <Diff v={c.other} unit /> : <span className="text-muted-foreground">{!c ? "–" : c.other === null ? "확인 불가" : "없음"}</span>}</td>
                   <td className={`py-2 text-right tabular-nums ${tone(c?.eok)}`}>{c?.eok === null ? <span className="text-muted-foreground">자료 없음</span> : moneyText(c?.eok)}</td>
                 </tr>
               );
@@ -154,6 +154,7 @@ export function StockDialog({ stock, initialPeriod, onClose }: { stock: ForeignS
                   {dateText(o.date, true)} <Diff v={o.diff} unit />
                 </li>
               ))}
+              {odd.length > 8 && <li className="text-muted-foreground">외 {odd.length - 8}일</li>}
             </ul>
             <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
               자사주 소각이나 증자로 주식 수가 바뀌었을 수 있습니다. 원인은 그 무렵 공시에서 확인해 주세요. 2023년 12월 이후만 가려낸 것입니다.

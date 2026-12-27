@@ -110,17 +110,19 @@ export async function collectForeignOwnership(): Promise<CollectReport> {
             console.error("외국인 지분율 수집 실패:", ticker, e instanceof Error ? e.message : e);
             return null;
           }),
+          // 읽기에 실패하면 이 종목은 못 받은 것으로 친다. 빈 순매수로 저장하면 급변일 표시와 오류값 거르기가 조용히 사라진다
           retry(() => fetchFlow(ticker)).catch((e: unknown) => {
             console.error("외국인 순매수 읽기 실패:", ticker, e instanceof Error ? e.message : e);
-            return [] as FlowRow[];
+            return null;
           }),
         ]);
-        if (flow.length === 0) noFlow.push(ticker);
-        if (rows) got.set(ticker, { rows, flow });
+        if (flow?.length === 0) noFlow.push(ticker);
+        if (rows && flow) got.set(ticker, { rows, flow });
       })
     );
   }
   if (got.size < targets.length * 0.7) throw new Error(`${targets.length}종목 중 ${got.size}개만 받아 저장하지 않았습니다`);
+  if (noFlow.length > targets.length * 0.2) throw new Error(`순매수가 빈 종목이 ${noFlow.length}개라 저장하지 않았습니다`);
 
   const pendingDates = unsettledDates([...got.values()].map((g) => g.rows));
   const pending = new Set(pendingDates);
@@ -148,7 +150,8 @@ export async function collectForeignOwnership(): Promise<CollectReport> {
       } else missing.push(t.ticker);
       continue;
     }
-    const { rows, odd, removed } = cleanSeries(raw, g.flow);
+    const cleaned = cleanSeries(raw, g.flow);
+    const { rows, odd, removed } = cleaned;
     const last = rows[rows.length - 1];
     stocks.push({
       ticker: t.ticker,
@@ -157,7 +160,7 @@ export async function collectForeignOwnership(): Promise<CollectReport> {
       rank: t.rank,
       date: last.date,
       ratio: last.ratio,
-      changes: Object.fromEntries(PERIODS.map((p) => [p.key, periodChange(rows, g.flow, odd, p.key)])) as Record<PeriodKey, PeriodChange | null>,
+      changes: Object.fromEntries(PERIODS.map((p) => [p.key, periodChange(cleaned, g.flow, p.key)])) as Record<PeriodKey, PeriodChange | null>,
       spark: sparkline(rows),
     });
     series.push({

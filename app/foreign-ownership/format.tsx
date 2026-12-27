@@ -33,10 +33,10 @@ export function moneyText(eok: number | null | undefined): string {
   return `${sign}${Math.round(a).toLocaleString("ko-KR")}억`;
 }
 
-/** 지분율과 실제 매매의 방향이 어긋났거나, 매매로 설명되지 않는 급변이 섞였으면 짧은 이유 */
+/** 순매수로 설명되지 않는 급변일이 기간에 섞였으면 짧은 표시 */
 export function mismatch(c: PeriodChange | null): string | null {
   if (!c) return null;
-  if (c.other !== 0) return "매매 외 변화 포함";
+  if (c.oddCount > 0) return "매매 외 변화 포함";
   return null;
 }
 

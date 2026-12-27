@@ -70,11 +70,23 @@ assert.equal(backDate("2026-01-03", "w1"), "2025-12-27");
 
 // 7. 기간 변화: 이력이 모자라면 null, 순매수가 하루라도 비면 금액만 null
 const p = make(40);
-assert.equal(periodChange(p.rows, p.flow, [], "m3"), null);
-const m1 = periodChange(p.rows, p.flow, [], "m1")!;
+assert.equal(periodChange(cleanSeries(p.rows, p.flow), p.flow, "m3"), null);
+const m1 = periodChange(cleanSeries(p.rows, p.flow), p.flow, "m1")!;
 const base = p.rows.find((r) => r.date === m1.from)!;
 assert.equal(m1.diff, Math.round((p.rows[39].ratio - base.ratio) * 100) / 100);
 assert.equal(m1.eok, Math.round(p.flow.filter((f) => f.date > m1.from).reduce((s, f) => s + f.amt, 0) / 100));
-assert.equal(periodChange(p.rows, p.flow.slice(0, -1), [], "m1")!.eok, null);
+assert.equal(periodChange(cleanSeries(p.rows, p.flow), p.flow.slice(0, -1), "m1")!.eok, null);
+
+// 8. 순매수 자료가 없는 급변일은 "없음"이 아니라 null
+const blind = cleanSeries(burn.rows, burn.flow.slice(70));
+assert.deepEqual(blind.unknown, [day(60)]);
+assert.equal(periodChange(blind, burn.flow.slice(70), "m3")!.other, null);
+const seen = periodChange(c4, burn.flow, "m3")!;
+assert.equal(seen.oddCount, 1);
+assert.ok(Math.abs(seen.other! - 5) < 0.3);
+
+// 9. 한 종목만 새 날짜를 먼저 받아도 기준일은 대다수를 따른다
+const ahead = many.map((x, i) => (i === 0 ? x.slice(0, 8).concat({ date: day(8), ratio: 99 }) : x.slice(0, 8)));
+assert.deepEqual(unsettledDates(ahead), [day(8)]);
 
 console.log("외국인 지분율 규칙 점검 통과");
