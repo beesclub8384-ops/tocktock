@@ -75,8 +75,8 @@ const streakText = (r: JointRow) => (r.streak >= 2 ? `${r.streak}일 연속` : "
 
 /** 기간을 바꾸면 목록이 새로 만들어지므로, 눌렀던 버튼에 초점을 돌려준다 */
 let refocusPeriod = false;
-const markRefocus = () => {
-  refocusPeriod = true;
+const markRefocus = (on: boolean) => {
+  refocusPeriod = on;
 };
 
 export function JointList({ data }: { data: JointResult }) {
@@ -120,13 +120,14 @@ export function JointList({ data }: { data: JointResult }) {
   }, []);
 
   const change = (part: Partial<JointView>) => {
+    markRefocus(false); // 기간을 바꾸는 사이 다른 칸을 쓰기 시작했으면 초점을 뺏지 않는다
     setView((v) => ({ ...v, ...part }));
     setShown(PAGE);
     setOpen(null);
   };
   const goPeriod = (p: JointPeriod) => {
     if (p === period || pending) return;
-    markRefocus();
+    markRefocus(true);
     const next: JointView = {
       ...view,
       minJoint: defaultMinJoint(p),
@@ -210,7 +211,9 @@ export function JointList({ data }: { data: JointResult }) {
       ? ["하루 동안 함께 산", "하루 동안 함께 샀고"]
       : view.minJoint === 0
         ? [`최근 ${period}거래일 합계가 셋 다 순매수인`, `최근 ${period}거래일 합계가 셋 다 순매수이고`]
-        : [`최근 ${period}거래일 중 ${view.minJoint}일 이상 함께 산`, `최근 ${period}거래일 중 ${view.minJoint}일 이상 함께 샀고`];
+        : view.minJoint === period
+          ? [`최근 ${period}거래일 내내 함께 산`, `최근 ${period}거래일 내내 함께 샀고`]
+          : [`최근 ${period}거래일 중 ${view.minJoint}일 이상 함께 산`, `최근 ${period}거래일 중 ${view.minJoint}일 이상 함께 샀고`];
   const what = `${view.minEok === 0 ? head[0] : `${head[1]}, 셋이 각각 ${view.minEok}억원 이상 산`} ${view.market === "all" ? "" : view.market === "KOSPI" ? "코스피 " : "코스닥 "}종목은`;
   const mixed = " 같은 날 산 적이 없는 종목도 들어 있습니다.";
   const count = <b className="whitespace-nowrap text-foreground">{list.length}개</b>;
@@ -398,7 +401,7 @@ function DesktopTable({ period, rows, open, details, onToggle }: ListProps) {
               {on && (
                 <tr className="border-b border-border/60">
                   <td colSpan={7} id={`d-${r.code}`} className="pb-4 pl-5">
-                    <DayDetail code={r.code} name={r.name} state={details[r.code]} wide />
+                    <DayDetail code={r.code} name={r.name} state={details[r.code]} />
                   </td>
                 </tr>
               )}

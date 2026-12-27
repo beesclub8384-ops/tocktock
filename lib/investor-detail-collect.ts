@@ -9,7 +9,7 @@
  *  3) 실패하면 1초 뒤 한 번 다시 시도한다 (KIS "초당 거래건수 초과" 대비).
  *  4) KIS 가 "TIME LIMIT"(KST 00:00~15:40 조회 불가)로 거절하면 새 종목을 더 시작하지 않고
  *     멈춘다. 상태의 note 에 이유를 남긴다.
- *  5) 250초가 지나면 새 종목을 시작하지 않고, 남은 종목 수를 상태에 남긴다.
+ *  5) 235초가 지나면 새 종목을 시작하지 않고, 남은 종목 수를 상태에 남긴다.
  *     건너뛰는 종목이 매일 같지 않도록 날마다 시작 위치를 바꾼다.
  *  6) 95% 이상 성공해야 "제대로 끝난 수집"(ok)이다. 빈 응답은 성공으로 세지 않는다.
  *     ok 가 아니면 cron 이 500 을 돌려주고, 화면은 lastOkAt 으로 갱신이 멈췄는지 판단한다.
@@ -25,7 +25,7 @@ import { requireDb } from "./ant-trend/supabase.ts";
 
 const WORKERS = 4;
 const SLEEP_MS = 60;
-const STOP_TAKING_MS = 250_000;
+const STOP_TAKING_MS = 235_000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export interface CollectStatus {

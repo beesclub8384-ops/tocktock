@@ -14,15 +14,17 @@ export type DetailState = DetailDay[] | "loading" | "error" | undefined;
 
 const tone = (v: number) => (v > 0 ? "text-red-600 dark:text-red-400" : v < 0 ? "text-blue-600 dark:text-blue-400" : "text-muted-foreground");
 
-export function DayDetail({ code, name, state, wide = false }: { code: string; name: string; state: DetailState; wide?: boolean }) {
+export function DayDetail({ code, name, state }: { code: string; name: string; state: DetailState }) {
   const cols = [
-    ["외국인", "foreign_amt"],
-    ["투신", "trust_amt"],
-    ["사모", "private_amt"],
-    ...(wide ? ([["연기금", "pension_amt"], ["개인", "individual_amt"]] as const) : []),
+    ["외국인", "foreign_amt", ""],
+    ["투신", "trust_amt", ""],
+    ["사모", "private_amt", ""],
+    // 자리가 넉넉할 때만 보인다
+    ["연기금", "pension_amt", "hidden @min-[560px]:table-cell"],
+    ["개인", "individual_amt", "hidden @min-[560px]:table-cell"],
   ] as const;
   return (
-    <div className="rounded-lg bg-muted/50 px-3 py-3">
+    <div className="@container rounded-lg bg-muted/50 px-3 py-3">
       {state === "error" ? (
         <p className="text-sm">이 종목의 하루하루 숫자를 불러오지 못했습니다. 접었다가 다시 펴 주세요.</p>
       ) : !Array.isArray(state) ? (
@@ -32,14 +34,15 @@ export function DayDetail({ code, name, state, wide = false }: { code: string; n
           <p className="text-xs leading-relaxed text-muted-foreground">
             최근 {state.length}거래일 순매수(억원). +는 산 금액이, −는 판 금액이 더 많은 날입니다.
           </p>
+          <div className="overflow-x-auto">
           <table className="mt-1 w-full text-[13px] tabular-nums">
             <caption className="sr-only">{name} 하루하루 순매수</caption>
             <thead>
               <tr className="border-b border-border text-right text-xs text-muted-foreground">
                 <th scope="col" className="py-1.5 text-left font-normal">날짜</th>
                 <th scope="col" className="py-1.5 pl-1 font-normal">종가</th>
-                {cols.map(([t]) => (
-                  <th key={t} scope="col" className="py-1.5 pl-1 font-normal">{t}</th>
+                {cols.map(([t, , c]) => (
+                  <th key={t} scope="col" className={`py-1.5 pl-1 font-normal ${c}`}>{t}</th>
                 ))}
               </tr>
             </thead>
@@ -51,13 +54,14 @@ export function DayDetail({ code, name, state, wide = false }: { code: string; n
                     {d.foreign_amt > 0 && d.trust_amt > 0 && d.private_amt > 0 && <b className="ml-1 text-xs">함께</b>}
                   </th>
                   <td className="py-1.5 pl-1">{d.close?.toLocaleString("ko-KR") ?? "–"}</td>
-                  {cols.map(([t, k]) => (
-                    <td key={t} className={`whitespace-nowrap py-1.5 pl-1 ${tone(d[k])}`}>{signedEok(d[k])}</td>
+                  {cols.map(([t, k, c]) => (
+                    <td key={t} className={`whitespace-nowrap py-1.5 pl-1 ${c} ${tone(d[k])}`}>{signedEok(d[k])}</td>
                   ))}
                 </tr>
               ))}
             </tbody>
           </table>
+          </div>
         </>
       )}
       <a
