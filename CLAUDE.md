@@ -331,9 +331,9 @@ Next.js 가 브라우저 번들에 값을 그대로 심는다 — 사이트를 �
 
 ## 📋 구현된 페이지 및 기능
 
-페이지: /(→ /sectors 로 이동), /news, /calendar, /credit, /daytrading, /foreign-ownership, /futures-trading, /global-indicators, /inflation, /investor-flow, /ken-fisher, /ken-fisher/dcf-calculator, /ken-fisher/earnings-yield-vs-bond, /ken-fisher/korea-market, /liquidity/us, /liquidity/us/backtest, /liquidity/global, /market/tradevalue, /reports, /reports/login, /sectors, /sectors/history, /sectors/history/[sector], /sectors-us, /stock/[symbol], /superinvestor, /trend-buy, /trend-buy/[symbol], /virtual-trading, /ai-trading, /observatory, /observatory/[section], /observatory/{지표 20개 — lib/observatory-catalog.ts}
+페이지: /(→ /sectors 로 이동), /news, /calendar, /credit, /daytrading, /foreign-ownership, /futures-trading, /global-indicators, /inflation, /investor-flow, /joint-buying, /liquidity/us, /liquidity/us/backtest, /liquidity/global, /market/tradevalue, /reports, /reports/login, /sectors, /sectors/history, /sectors/history/[sector], /sectors-us, /stock/[symbol], /superinvestor, /trend-buy, /trend-buy/[symbol], /virtual-trading, /ai-trading, /observatory, /observatory/[section], /observatory/{지표 20개 — lib/observatory-catalog.ts}
 
-API(31개): /api/stock/[symbol]/quote|chart|trendlines|growth-score|search, /api/usd-krw, /api/oil-prices, /api/credit-balance|overheat|vs-index, /api/money-flow-data|analysis, /api/treasury-auction|bill-history, /api/global-indicators, /api/foreign-ownership, /api/liquidity/us|backtest, /api/market-events, /api/ai-trading, /api/virtual-trading
+API(31개): /api/stock/[symbol]/quote|chart|trendlines|growth-score|search, /api/usd-krw, /api/oil-prices, /api/credit, /api/money-flow-data|analysis, /api/treasury-auction|bill-history, /api/global-indicators, /api/foreign-ownership, /api/liquidity/us|backtest, /api/market-events, /api/ai-trading, /api/virtual-trading
 
 Cron(8개): refresh-credit(평일 01:00 UTC), virtual-trading-scan(평일 07:00), virtual-trading-trade(평일 00:05), ai-trading-scan(평일 07:00), ai-trading-trade(평일 00:05), update-fomc-dot-plot(분기), market-events 한국장(평일 07:30), 미국장(평일 22:30)
 
@@ -364,10 +364,36 @@ Cron(8개): refresh-credit(평일 01:00 UTC), virtual-trading-scan(평일 07:00)
 
 ---
 
+빚투(/credit): 신용융자 금액과 시가총액 대비 비율을 보여 주는 화면(2026-12-27 전면 개편).
+- 자료는 `lib/credit-data.ts` 한 곳에서 모은다(API `/api/credit` 하나). 온전한 결과만 저장하고, 마지막 자료가 16일 넘게 낡았거나 0건이면 오류로 처리한다. 일부만 받은 응답은 저장하지 않는다.
+- cron `/api/cron/refresh-credit` 은 자료를 직접 새로 받아 점검한다. `revalidatePath/Tag` 는 함수가 끝난 뒤 실행되므로, 비운 직후 자기 API 를 불러 점검하면 옛 값을 보게 된다.
+- 요약 계산은 `lib/credit-summary.ts`(순수 함수). 바꾸면 `npx tsx scripts/verify-credit-summary.ts` 를 돌린다.
+- 구간 이름(낮음/보통/높음/매우 높음)은 빌린 돈의 크기만 뜻한다. "하락 확률", "매수 신호" 같은 문구를 다시 넣지 말 것: 0.85%를 넘었던 날은 거의 모두 2020~2022년 한 시기에 몰려 있고, 고점·저점은 지나고 나서야 알 수 있다.
+- 숫자를 손으로 적은 통계 표를 넣지 말 것(2026-02 에 멈춘 표가 열 달 동안 남아 있었다).
+
+---
+
 외국인 지분율(/foreign-ownership): 수집은 Vercel cron `/api/cron/foreign-ownership`(평일 12:00 UTC = 21:00 KST), 규칙은 `lib/foreign-ownership.ts`.
 - 예전 GitHub Actions 방식은 비밀키가 비어 있어 성공으로 표시되면서 저장이 안 됐다(2026-12-27 폐기).
 - Redis: `foreign:{종목}`(최근 2년), `foreign:full:{종목}`(2015년부터), `foreign:meta`. 전체 기간을 목록 응답에 싣지 말 것(응답 한도 초과).
 - 네이버는 그날 지분율이 확정되기 전에 전날 값을 복사해 둔다. 80% 이상 종목이 전날과 같으면 그날을 뺀다.
+
+---
+
+외국인·투신·사모 동시 매수(/joint-buying): 셋이 같은 날 함께 순매수한 종목을 사실만 보여 주는 화면. 이후 수익 우위는 없었다(docs/investor-detail-backtest-20261203.md) — 수익을 암시하는 말을 쓰지 말 것.
+- 수집: Vercel cron 두 개(대형 21시대, 중소형 22시대 KST, 월~토) → Supabase `investor_detail_daily`(금액 = 백만원). KIS 가 00:00~15:40 에는 조회를 막으므로 저녁에만 돈다. 당일 값은 저녁까지 바뀌어 저장하지 않는다.
+- 계산: DB 함수 `investor_detail_screen_v2`. 바꾸면 `docs/investor-detail-screen-v2.sql` 도 같이 고친다. 거르지 않은 전체를 돌려주고, 함께 산 날·최소 금액 거르기는 화면(`lib/joint-buying.ts`)이 한다.
+- ⚠ 날짜가 다 들어왔는지는 "바로 앞 10거래일 최댓값의 80%"로 본다. 더 긴 기간의 최댓값과 견주지 말 것(새 종목이 옛 날짜까지 채워져 최신 날짜가 빠진다).
+- 갱신 멈춤은 Redis 수집 상태의 `lastOkAt` 으로 판단한다(자료 날짜로 보면 연휴마다 잘못 울린다).
+
+---
+
+글로벌 지표(/global-indicators): 시세 8개 + 미국 공식 통계 9개를 기준일과 함께 보여 주는 화면(2026-12-27 전면 정비).
+- 목록·설명은 `lib/global-indicators-catalog.ts`, 계산 규칙은 `lib/global-indicators-core.ts`(순수 함수), 수집은 `lib/global-indicators.ts`. 규칙을 바꾸면 `npx tsx scripts/verify-global-indicators.ts` 를 돌린다.
+- ⚠ 야후 `quote` 의 change 는 휴장일에 0 이 된다(VIX 실제 −5.5% 인데 0). 시세 변화는 일봉의 직전 거래일 종가와 비교한다. 환율 일봉은 종가가 시가와 거의 같아 못 쓴다 → 1시간봉으로 24시간 전과 비교한다.
+- 변화 `null`(비교 자료 없음)과 0(변동 없음)을 섞지 말 것. 설명 문구에 지금 값을 적거나 근거 없는 기준선·인용·매수 표현을 넣지 말 것.
+- 신용카드 연체율은 손으로 넣는다(`lib/global-indicators.ts` 의 MANUAL). 구인 건수는 BLS 공개 API 로 받고, 못 받으면 MANUAL 값을 쓴다. 기한이 지나면 화면에 "새 자료 확인 필요"가 붙는다.
+- 일부라도 실패한 응답은 1분만, 모두 실패한 응답은 CDN 에 보관하지 않는다. 마지막 값은 Redis 해시 `global-indicators:last-good:v2`.
 
 ---
 

@@ -1,26 +1,23 @@
 export interface CreditBalanceItem {
   date: string;             // YYYY-MM-DD
   totalLoan: number;        // 신용융자 전체 (억원)
-  kospiLoan: number;        // 유가증권 융자
-  kosdaqLoan: number;       // 코스닥 융자
-  totalShortSell: number;   // 대주 전체
-  depositLoan: number;      // 예탁증권담보융자
+  kospiLoan: number;        // 유가증권 융자 (억원)
+  kosdaqLoan: number;       // 코스닥 융자 (억원)
+  totalShortSell: number;   // 대주 전체 (억원)
+  depositLoan: number;      // 예탁증권담보융자 (억원)
 }
 
 export interface OverheatIndexItem {
   date: string;             // YYYY-MM-DD
-  index: number;            // 과열지수 = totalLoan / (KOSPI + KOSDAQ)
+  index: number;            // 신용융자 ÷ (코스피+코스닥 시가총액) × 100 (%)
 }
 
-export interface OverheatIndexResponse {
-  data: OverheatIndexItem[];
-  stats: {
-    interestLine: number;   // 0.500% — 관심 구간 시작
-    cautionLine: number;    // 0.750% — 주의 구간 시작
-    dangerLine: number;     // 0.850% — 위험 구간 시작
-    current: number;        // 최신 과열지수
-    status: "safe" | "interest" | "caution" | "danger";
-    dataPoints: number;     // 응답에 담긴 과열지수 날짜 수
-  };
-  source: "marketCap" | "indexClose";
+/** /api/credit 응답 — 전송량을 줄이려고 줄마다 배열로 보낸다 */
+export interface CreditPageData {
+  /** [날짜, 전체, 코스피, 코스닥] 억원 */
+  loans: [string, number, number, number][];
+  /** [날짜, 시가총액 대비 %]. 받지 못하면 null */
+  ratio: [string, number][] | null;
+  /** [날짜, 코스피 종가]. 받지 못하면 null */
+  kospi: [string, number][] | null;
 }

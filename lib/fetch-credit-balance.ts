@@ -44,6 +44,7 @@ function millionsToEok(val: number): number {
 
 export interface FetchCreditBalanceOptions {
   beginBasDt?: string;  // YYYYMMDD, default: 6개월 전
+  fresh?: boolean;      // true 면 저장해 둔 응답을 쓰지 않고 새로 받는다
   numOfRows?: number;   // 한 번에 받을 줄 수(쪽 크기), default: 200. 전체 건수(totalCount)까지 쪽을 넘겨 모두 받는다
 }
 
@@ -82,7 +83,10 @@ export async function fetchCreditBalanceData(
     url.searchParams.set("pageNo", String(pageNo));
     url.searchParams.set("beginBasDt", beginBasDt);
 
-    const res = await fetch(url.toString(), { next: { revalidate: 3600 }, signal: AbortSignal.timeout(10000) });
+    const res = await fetch(url.toString(), {
+      ...(options?.fresh ? { cache: "no-store" as const } : { next: { revalidate: 3600 } }),
+      signal: AbortSignal.timeout(10000),
+    });
     if (!res.ok) {
       throw new Error(`API responded with ${res.status}`);
     }
@@ -98,6 +102,10 @@ export async function fetchCreditBalanceData(
     totalCount = Number(json.response?.body?.totalCount ?? 0);
     items.push(...pageItems);
     if (pageItems.length === 0 || items.length >= totalCount) break;
+  }
+  // 정상 코드에 0건이 오면 옛 CSV(2021년까지)만 남아 옛 값이 지금 값처럼 보인다 (2026-12-27)
+  if (totalCount === 0 || items.length === 0) {
+    throw new Error("신용융자 자료가 0건입니다");
   }
   if (items.length < totalCount) {
     throw new Error(`신용융자 ${totalCount}건 중 ${items.length}건만 받았습니다`);
@@ -136,6 +144,7 @@ interface FreeSISResponse {
 export async function fetchFreeSISRecentData(
   days: number = 14,
   timeoutMs: number = 10000, // 개미 동향 cron 은 FreeSIS 가 느릴 때를 대비해 더 길게 준다
+  fresh: boolean = false,
 ): Promise<CreditBalanceItem[]> {
   const now = new Date();
   const start = new Date(now);
@@ -160,7 +169,7 @@ export async function fetchFreeSISRecentData(
         OBJ_NM: "STATSCU0100000070BO",
       },
     }),
-    next: { revalidate: 3600 },
+    ...(fresh ? { cache: "no-store" as const } : { next: { revalidate: 3600 } }),
     signal: AbortSignal.timeout(timeoutMs),
   });
 

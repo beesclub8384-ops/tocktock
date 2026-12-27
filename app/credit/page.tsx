@@ -1,42 +1,18 @@
-import { CreditBalanceChart } from "@/components/credit-balance-chart";
-import { CreditOverheatChart } from "@/components/credit-overheat-chart";
-import { CreditVsIndexChart } from "@/components/credit-vs-index-chart";
+import type { Metadata } from "next";
+import { CreditDashboard } from "@/components/credit-dashboard";
 
-export const metadata = {
-  title: "빚투 지표 | TockTock",
-  description: "신용융자잔고, 빚투 과열지수, 신용융자 vs 지수 비교",
+export const metadata: Metadata = {
+  title: "빚투 현황 | TockTock",
+  description: "개인투자자가 증권사에서 빌려 주식을 산 돈이 얼마인지, 늘고 있는지, 시장 크기에 비해 많은지 봅니다.",
 };
 
 export default function CreditPage() {
   return (
-    <div className="max-w-3xl px-4 sm:px-8 py-20">
-      <header className="mb-16">
-        <h1 className="text-4xl font-bold tracking-tight">빚투 지표</h1>
-        <p className="mt-2 text-muted-foreground">
-          신용융자잔고와 과열지수를 확인하세요.
-        </p>
-      </header>
-
-      <div className="space-y-8">
-        <section>
-          <h2 className="mb-4 text-lg font-semibold">
-            빚투 지표 (신용융자잔고)
-          </h2>
-          <CreditBalanceChart />
-        </section>
-        <section>
-          <h2 className="mb-4 text-lg font-semibold">
-            TockTock 빚투 과열지수
-          </h2>
-          <CreditOverheatChart />
-        </section>
-        <section>
-          <h2 className="mb-4 text-lg font-semibold">
-            신용융자잔고 vs 지수 비교
-          </h2>
-          <CreditVsIndexChart />
-        </section>
-      </div>
+    // [contain:inline-size] — <main> 이 flex 항목이라, 없으면 폰에서 본문이 화면보다 넓어질 수 있다
+    <div className="mx-auto max-w-4xl break-keep px-4 py-10 [contain:inline-size] sm:px-8 sm:py-16">
+      <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">빚투 현황</h1>
+      <p className="mt-2 text-muted-foreground">개인투자자가 증권사에서 빌려 주식을 산 돈이 얼마나 되는지 봅니다.</p>
+      <CreditDashboard />
     </div>
   );
 }
