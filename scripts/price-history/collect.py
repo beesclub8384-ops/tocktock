@@ -219,11 +219,14 @@ def load(d):
 
 def usa():
     U = us_universe(); have = {d["date"]: d for d in server(dict(op="days", market="US"))["days"]}
-    # 어제까지 있던 종목은 상장 목록에서 빠졌어도 마지막 날까지 챙긴다
+    # 최근 닷새 안에 있던 종목은 상장 목록에서 빠졌어도 마지막 날까지 챙긴다
     if have:
         idle_days = (datetime.now(NY).date() - datetime.strptime(max(have), "%Y-%m-%d").date()).days
         RANGE[0] = "1mo" if idle_days < 25 else "3mo" if idle_days < 80 else "2y"
-    before = set(load(max(have))) if have and not DRY else set()
+    before = set().union(*(load(d) for d in sorted(have)[-5:])) if have and not DRY else set()
+    if have:
+        gone = [s for s in have[max(have)]["info"].get("idle", []) if s not in U]
+        if len(gone) > 10: problems.append(f"미국: 상장 목록에서 빠지면서 마지막 날을 못 받은 종목 {len(gone)}개 {gone[:10]}")
     ALL = sorted(set(U) | before); print("상장 목록에서 빠진 종목", sorted(before - set(U))[:30])
     with ThreadPoolExecutor(8) as z: Y = dict(zip(ALL, z.map(yahoo, ALL)))
     failed = [s for s, v in Y.items() if v is None]
@@ -237,14 +240,14 @@ def usa():
     past = days[:-1]
     # 1달러 미만은 야후가 소수 둘째 자리로 잘라 주므로 늘 네이버의 자세한 값을 받는다
     penny = {s for s in ALL if Y[s] and min(v[3] for v in Y[s].values()) < 1}
-    need = [s for s in ALL if s in N and (s in penny or any((not P.get(d) and d not in have) or s not in P.get(d, {}) or (s in P.get(d, {}) and P[d][s][6] == 1 and P[d][s][4] > 0) for d in past))]
+    need = [s for s in ALL if s in N and (s in penny or any((not P.get(d) and d not in have) or s not in P.get(d, {}) or (s in P.get(d, {}) and P[d][s][6] < 2) for d in past))]
     with ThreadPoolExecutor(6) as z: H = dict(zip(need, z.map(lambda s: naver_days(s, N[s]["code"], days[0]), need)))
     print("종목별 대조", len(need), "받음", sum(bool(v) for v in H.values()), flush=True)
     for i, d in enumerate(days):
-        try: us_day(i, d, days, U, ALL, Y, N, H, have.get(d), P.get(d))
+        try: us_day(i, d, days, U, ALL, Y, N, H, have.get(d), P.get(d), P.get(days[i - 1]) if i else None)
         except Exception as e: problems.append(f"미국 {d} 저장 실패: {e!r}"[:300])   # 하루가 막혀도 다른 날은 저장한다
 
-def us_day(i, d, days, U, ALL, Y, N, H, old, prev):
+def us_day(i, d, days, U, ALL, Y, N, H, old, prev, before):
     # 대조할 값: 네이버의 그날 종가, 이미 다음 거래일로 넘어갔으면 네이버의 "전날 종가"
     nx = days[i + 1] if i + 1 < len(days) else None; last = nx is None
     ref = {}
@@ -286,17 +289,26 @@ def us_day(i, d, days, U, ALL, Y, N, H, old, prev):
     for s in list(unresolved):
         c = C.get(s)
         if c and c["date"] < d: unresolved.remove(s); idle.append(s)
+    # 분할 당일에는 출처들이 전날 종가를 미리 고쳐 보여 줄 수 있다. 하루에 크게 뛴 값은 바로 확정하지 않고 다음 실행이 다시 대조한다
+    for s, x in list(rows.items()) if last else []:
+        b = (before or {}).get(s)
+        if b and b[4] and x[4] and x[6] == 2 and x[5] == 1 and abs(math.log(x[3] / b[3])) > .4:
+            y = Yd.get(s)
+            rows[s] = (y if y and abs(math.log(y[3] / b[3])) < .4 else x)[:6] + (1,)
     info = (old or {}).get("info", {})
     if old:
         add = [s for s in rows if s not in prev]
         up = [s for s in rows if s in prev and prev[s][6] < 2 and (rows[s][6] == 2 or rows[s][6] < prev[s][6])]
         up += [s for s in rows if s in prev and s in fine and prev[s][6] == rows[s][6] == 2 and rows[s][3] < 1 and rows[s][:4] != prev[s][:4] and abs(rows[s][3] - prev[s][3]) <= .00501]   # 더 자세한 값으로
-        fixed = [s for s in rows if s in prev and s not in up and prev[s][6] == rows[s][6] == 1 and prev[s][4] and rows[s][4] and abs(rows[s][3] / prev[s][3] - 1) > .005]
+        fixed = [s for s in rows if s in prev and s in fine and s not in up and prev[s][6] == rows[s][6] == 1 and prev[s][4] and rows[s][4] and abs(rows[s][3] / prev[s][3] - 1) > .005]
         if fixed: print(d, "확정 전 값을 고침", [f"{s} {prev[s][3]}→{rows[s][3]}" for s in fixed][:40])
         up += fixed
         moved = [f"{s} {prev[s][3]}→{rows[s][3]}" for s in rows if s in prev and s not in up and prev[s][4] and rows[s][4] and abs(rows[s][3] / prev[s][3] - 1) > .005]
         if moved: print(d, "저장한 뒤 야후 종가가 바뀐 종목(저장값 유지)", len(moved), moved[:10])
         if len(moved) > 20: problems.append(f"미국 {d}: 저장한 뒤 야후 종가가 바뀐 종목 {len(moved)}개 {moved[:5]}")
+        late = [s for s in rows if s in prev and s not in up and prev[s][5] == 1 and rows[s][5] != 1]   # 분할 표시가 뒤늦게 온 종목: 가격은 두고 표시만 더한다
+        for s in late: rows[s] = prev[s][:5] + (rows[s][5], prev[s][6])
+        up += late
         if not add and not up: return
         print(d, "채움", len(add), add[:20], "확정", len(up))
         rows = {**prev, **{s: rows[s] for s in add + up}}
