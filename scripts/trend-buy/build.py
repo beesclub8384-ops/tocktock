@@ -148,6 +148,12 @@ def main():
         if h: [d.pop(k, None) for k in ("k", "center", "buy1", "buy2")]
         detail[u["symbol"]] = d
     if len(err) > .02 * len(got): sys.exit(f"계산 오류가 {len(err)}개라 저장하지 않습니다: {err[:3]}")
+    day = {}
+    for (u, p), r in zip(got, R):
+        N = nv.get(u["symbol"]) or {}
+        for dd, vv in zip(p[0][-18:], p[1][-18:]):
+            if dd in N: z = day.setdefault(dd, [0, 0, 0]); z[0] += 1; z[1] += abs(vv / N[dd] - 1) > .001; z[2] += abs(vv / N[dd] - 1) > .01
+    print("날짜별 대조 [비교, 0.1% 넘게 다름, 1% 넘게 다름]", json.dumps(dict(sorted(day.items()))))
     if checked > 500 and len(bad) > .05 * checked: sys.exit(f"네이버와 다른 종목이 {len(bad)}/{checked}개라 저장하지 않습니다: {bad[:5]}")
     kd = Counter(r[4] for r in rows if r[2] != "US").most_common(1); ud = Counter(r[4] for r in rows if r[2] == "US").most_common(1)
     meta = dict(updatedAt=datetime.now(timezone.utc).isoformat(timespec="seconds"), krDate=kd[0][0] if kd else None, usDate=ud[0][0] if ud else None, universe=len(U), priced=len(got), listSource=src,
