@@ -124,6 +124,17 @@ def jumps(symbol, market, days, close, vol, calm=frozenset()):
     return [int(i) + 1 for i in np.flatnonzero((r > 1.0) | (r < -.6) | (old & (r < -.4)))]
 
 
+def halts(close, vol):
+    """거래량 0 에 종가도 그대로인 날이 60거래일 넘게 이어진 구간 [(시작, 끝 다음)]"""
+    out, run = [], 0
+    for i in range(len(close) + 1):
+        if i < len(close) and vol[i] == 0 and (i == 0 or close[i] == close[i - 1]): run += 1
+        else:
+            if run >= HALT_RUN: out.append((i - run, i))
+            run = 0
+    return out
+
+
 def repair(symbol, market, days, close, vol, calm=frozenset(), ref=None):
     """자르기 전에 고칠 수 있는 자리를 고친다. ref = 네이버 수정주가 {날짜: 원} (없으면 튀는 값만 뺀다)
     돌려주는 값: days, close, vol, 뺀 날짜들, [(이 날 전 가격에, 곱한 비율)]"""
@@ -136,7 +147,14 @@ def repair(symbol, market, days, close, vol, calm=frozenset(), ref=None):
     else: cut = []
     fix = []
     if ref:
-        close = close.copy()
+        close, vol = close.copy(), vol.copy()
+        # 야후만 오래 멈춰 있고 네이버 가격은 움직였으면 거래정지가 아니다. 그 구간을 네이버 변동으로 채운다
+        for a, b in halts(close, vol):
+            base = ref.get(str(days[a - 1])) if a > 0 else None; got = [ref.get(str(d)) for d in days[a:b]]
+            if base and len({x for x in got if x}) >= 5:
+                last = 1.0
+                for i, x in zip(range(a, b), got): last = x / base if x else last; close[i] = close[a - 1] * last; vol[i] = 1
+                cut += [str(d) for d in days[a:b]]
         for i in reversed(jumps(symbol, market, days, close, vol, calm)):
             p, q = ref.get(str(days[i - 1])), ref.get(str(days[i]))
             if not p or not q or _over(q / p - 1, market, days[i], _span(days, close, vol, i - 1, calm)): continue
@@ -147,13 +165,7 @@ def repair(symbol, market, days, close, vol, calm=frozenset(), ref=None):
 def events(symbol, market, days, close, vol, calm=frozenset()):
     """옛 자료와 끊어야 하는 자리 [(시작 위치, 이유, 날짜)] — 날짜 순. 각 자리는 그날까지의 자료만으로 정해진다"""
     out = [(i, "jump", str(days[i])) for i in jumps(symbol, market, days, close, vol, calm)]
-    run = 0
-    for i in range(len(close)):
-        if vol[i] == 0 and (i == 0 or close[i] == close[i - 1]):
-            run += 1
-        else:
-            if run >= HALT_RUN: out.append((i, "halt", str(days[i])))
-            run = 0
+    out += [(b, "halt", str(days[b])) for _, b in halts(close, vol) if b < len(close)]
     if symbol in MANUAL_START:
         d, _ = MANUAL_START[symbol]
         out.append((int(np.searchsorted(days, d)), "manual", d))

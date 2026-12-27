@@ -161,7 +161,7 @@ def main():
     # 야후 가격이 끊겨 보이는 한국 종목은 네이버 수정주가를 상장일부터 받아 이을 수 있는지 본다
     calm = core.calm_days((p[0], p[2]) for u, p in got if u["market"] != "US"); none = frozenset(); ref = {}
     if not A.px:
-        J = [u["symbol"] for u, p in got if u["market"] != "US" and core.jumps(u["symbol"], u["market"], np.array(p[0]), np.array(p[1], float), np.array(p[2], float), calm)]
+        J = [u["symbol"] for u, p in got if u["market"] != "US" and core.events(u["symbol"], u["market"], np.array(p[0]), np.array(p[1], float), np.array(p[2], float), calm)]
         with ThreadPoolExecutor(6) as z: ref = {s: c for s, c in zip(J, z.map(lambda s: naver_close(s, "19900101"), J)) if c}
         print("멈춘 날", len(calm), "끊겨 보이는 종목", len(J), "그중 네이버 자료 받음", len(ref))
     with ProcessPoolExecutor() as z: R = list(z.map(calc, [(u, p, today, calm if u["market"] != "US" else none, ref.get(u["symbol"])) for u, p in got], chunksize=16))
