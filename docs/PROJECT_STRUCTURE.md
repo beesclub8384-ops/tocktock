@@ -103,8 +103,7 @@ docs/                    # 문서 (본 파일)
 | `/api/credit-vs-index` | GET | 신용융자잔고 vs 지수 비교 |
 | `/api/daytrading` | GET·POST·DELETE | 단타 매매기록 조회·추가·삭제 |
 | `/api/dcf/[symbol]` | GET | 종목 DCF 밸류에이션 분석 |
-| `/api/foreign-ownership` | GET | 종목별 외국인 지분율 조회 |
-| `/api/foreign-ownership/diagnose` | GET | 외국인 지분율(KRX) 수집 상태 진단 |
+| `/api/foreign-ownership` | GET | 외국인 지분율 목록(인자 없음), 한 종목 일별 값(`?ticker=`) |
 | `/api/futures-trading` | GET·POST·PATCH·DELETE | 선물매매 기록 CRUD (비밀번호 인증) |
 | `/api/futures-trading/dynamic-symbols` | GET | 선물매매 동적 심볼 목록 |
 | `/api/futures-trading/messages` | GET·POST·DELETE | 선물매매 메시지 CRUD |
@@ -203,7 +202,7 @@ docs/                    # 문서 (본 파일)
 | `futures-trading:kis-futures-code` | KIS 선물 종목 코드 |
 | `system:redis-usage-log` | Redis 사용량 점검 로그 |
 | `lock:cron:*` | 크론 동시 실행 방지 락(ai-trading-scan/trade, virtual-trading-scan/trade, investor-flow-collect/universe, superinvestor-scan) |
-| `foreign:{ticker}` | 외국인 지분율 종목별 캐시 |
+| `foreign:v2:list`, `foreign:v2:series:{ticker}`, `foreign:v2:lock` | 외국인 지분율 목록·종목별 일별 값·첫 수집 잠금 |
 
 ---
 
@@ -259,11 +258,10 @@ docs/                    # 문서 (본 파일)
 | Yahoo Finance (`yahoo-finance2`) | `lib/dcf-engine.ts`·`stock-score.ts`·`futures-market-data.ts`·`us-sector-board.ts`·`weekly-calendar.ts`·`korea-market-engine.ts`·`superinvestor-store.ts`, `app/api/stock/*`·`usd-krw`·`oil-prices`·`global-indicators`·`liquidity/us(+backtest)`·`credit-*`·`treasury-market-reaction` | 주가/차트 OHLC, 시세·PER/EPS, 지수·환율·유가·선물, 실적 캘린더 |
 | FRED (`api.stlouisfed.org`) | `lib/fetch-fred.ts`·`news-collector.ts`·`korea-market-engine.ts`·`weekly-calendar.ts`, `app/api/liquidity/us(+backtest)`·`inflation/data`·`treasury-market-reaction` | 기준금리(DFF)·국채금리(DGS10/DGS2)·유동성·물가 시계열, 한국 10년물, 지표 발표일 |
 | 네이버 금융 모바일 (`m.stock.naver.com`) | `lib/stock-universe.ts`·`sector-board.ts`, `app/api/cron/{ai,virtual}-trading-{scan,trade}` | 시총 순위 종목 리스트, 종목 현재가 |
-| 네이버 금융 시세 API (`api.finance.naver.com/siseJson`) | `lib/stock-universe.ts`, `app/api/foreign-ownership`, `app/api/cron/{ai,virtual}-trading-scan` | 한국 종목 일봉 OHLC(외국인 지분 포함) |
+| 네이버 금융 시세 API (`api.finance.naver.com/siseJson`) | `lib/stock-universe.ts`, `lib/foreign-ownership.ts`, `app/api/cron/{ai,virtual}-trading-scan` | 한국 종목 일봉 OHLC(외국인 지분 포함) |
 | 네이버 금융 웹 (`finance.naver.com/item/frgn`) | `lib/naver-investor-scraper.ts` | 종목별 외국인·기관 순매매(HTML 스크래핑) |
 | 한국투자증권 KIS (`openapi.koreainvestment.com:9443`) | `lib/kis-client.ts`(사용: `futures-market-data.ts`·`investor-flow-engine.ts`·`investor-flow-archive.ts`·`korea-market-engine.ts`) | OAuth 토큰, 현재가·PER/EPS/PBR, 투자자별 매매동향, KOSPI200 선물 1분봉·마스터 |
 | 공공데이터포털 (`apis.data.go.kr`) | `lib/fetch-market-index.ts`·`fetch-credit-balance.ts` | KOSPI/KOSDAQ 상장시가총액, 신용융자잔고 |
-| KRX (`data.krx.co.kr`) | `app/api/foreign-ownership/diagnose` | 외국인 보유 진단용 JSON/CSV(OTP 발급 후 다운로드) |
 | Google News RSS (`news.google.com/rss`) | `lib/news-rss.ts` | AP·Reuters·Bloomberg 등 미국 증시/정치 헤드라인 |
 | BBC RSS (`feeds.bbci.co.uk`) | `lib/news-rss.ts` | BBC Business·World 헤드라인 |
 | Dataroma (`www.dataroma.com`) | `lib/superinvestor-store.ts` | 슈퍼투자자 활동/보유종목/매니저(HTML 스크래핑) |

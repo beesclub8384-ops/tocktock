@@ -51,8 +51,8 @@ export function Guide({ list, samsung }: { list: ForeignList; samsung: ForeignSt
       <div className="space-y-2 border-t border-border pt-6 text-sm text-muted-foreground">
         <h3 className="font-bold text-foreground">자료 안내</h3>
         <ul className="list-disc space-y-1 pl-5">
-          <li>지분율은 네이버 금융의 종목별 일별 시세(외국인소진율)에서 가져옵니다. 2015년부터 있고, 그 뒤 상장한 종목은 상장 이후부터입니다.</li>
-          <li>통신사, 한국전력처럼 외국인이 살 수 있는 한도가 법으로 정해진 종목은 네이버 값에 한도를 곱해 전체 주식 대비 지분율로 바꿨습니다.</li>
+          <li>지분율은 네이버 금융의 종목별 일별 시세에서 가져옵니다. 2015년부터 있고, 그 뒤 상장한 종목은 상장 이후부터입니다.</li>
+          <li>네이버 자료에는 이 값이 &ldquo;외국인소진율&rdquo;이라고 적혀 있습니다. 외국인 한도가 있는 SK텔레콤을 증권사 보고서와 견줘, 전체 주식 대비 지분율과 맞는 것을 확인했습니다.</li>
           <li>순매수는 한국투자증권이 제공하는 한국거래소 거래분입니다. 2023년 12월부터 있고, 대체거래소에서 거래한 금액은 들어 있지 않을 수 있습니다.</li>
           <li>종목은 코스피와 코스닥의 시가총액 상위 {TOP_PER_MARKET}개씩(우선주 제외)과, 전부터 보여 드리던 종목입니다. 순위는 수집할 때마다 새로 매깁니다.</li>
           <li>기간은 마지막 날짜에서 달력으로 거꾸로 셉니다. 그날이 쉬는 날이면 바로 앞 거래일과 비교합니다.</li>

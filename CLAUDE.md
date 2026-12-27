@@ -360,10 +360,15 @@ Cron(8개): refresh-credit(평일 01:00 UTC), virtual-trading-scan(평일 07:00)
 
 ---
 
-외국인 지분율(/foreign-ownership): 수집은 Vercel cron `/api/cron/foreign-ownership`(평일 12:00 UTC = 21:00 KST), 규칙은 `lib/foreign-ownership.ts`.
-- 예전 GitHub Actions 방식은 비밀키가 비어 있어 성공으로 표시되면서 저장이 안 됐다(2026-12-27 폐기).
-- Redis: `foreign:{종목}`(최근 2년), `foreign:full:{종목}`(2015년부터), `foreign:meta`. 전체 기간을 목록 응답에 싣지 말 것(응답 한도 초과).
-- 네이버는 그날 지분율이 확정되기 전에 전날 값을 복사해 둔다. 80% 이상 종목이 전날과 같으면 그날을 뺀다.
+외국인 지분율(/foreign-ownership): 시총 상위 종목의 외국인 지분율 변화를 실제 순매수와 나란히 보여 주는 화면(2026-12-27 다시 만듦).
+- 수집은 Vercel cron 두 번: `/api/cron/foreign-ownership`(평일 14:00 UTC = 23시대 KST, 순매수 수집 뒤), `/api/cron/foreign-ownership-morning`(평일 00:00 UTC = 09시대 KST). 하는 일은 같다. 네이버가 그날 값을 늦게 확정해서 두 번 돈다.
+- 파일: 계산 규칙 `lib/foreign-ownership-core.ts`(순수 함수), 수집·읽기 `lib/foreign-ownership.ts`. 규칙을 바꾸면 `npx tsx scripts/verify-foreign-ownership.ts` 를 돌린다.
+- 종목: 수집할 때마다 코스피·코스닥 보통주 시총 상위 50개씩 + 처음부터 보여 주던 39종목(ALWAYS_SHOW).
+- ⚠ 네이버 siseJson 의 이름은 "외국인소진율"이지만 실제 값은 전체 주식 대비 지분율이다(한도 49% 인 SK텔레콤으로 확인). 한도를 곱하지 말 것.
+- 순매수는 Supabase `investor_detail_daily`(한국투자증권, 2023-12부터). 지분율은 소각·증자로도 바뀌므로 순매수로 설명되지 않는 급변일(하루 0.7%p 이상, 그 60% 이상)을 "매매 외"로 표시한다.
+- 오류값 제거: 동떨어진 0%·100%, 매매 없이 1.5%p 이상 튀었다가 5거래일 안에 돌아온 구간. 뺀 날은 종목 창에 적는다.
+- 네이버는 확정 전 날짜에 전날 값을 복사해 둔다. 절반 이상 종목이 전날과 같은 날을 끝에서부터 이어서 뺀다.
+- Redis: `foreign:v2:list`(목록 전체, 한 번에 교체), `foreign:v2:series:{종목}`(2015년부터), `foreign:v2:lock`(목록이 비었을 때만 화면 요청이 수집. 10분에 한 번). 옛 키 `foreign:{종목}` 등은 만료로 사라진다.
 
 ---
 

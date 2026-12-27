@@ -33,8 +33,6 @@ export interface ForeignStockSummary {
   date: string;
   /** 외국인 지분율 (%) */
   ratio: number;
-  /** 외국인 취득 한도 (0.49 = 49%). 한도가 따로 없으면 null */
-  limit: number | null;
   /** 이력이 모자라면 null */
   changes: Record<PeriodKey, PeriodChange | null>;
   /** 최근 1년 흐름 (주 단위로 솎은 지분율) */

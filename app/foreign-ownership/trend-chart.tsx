@@ -163,7 +163,7 @@ export function TrendChart({ series, period }: { series: ForeignSeries; period: 
           })}
 
           <text x={PAD_L} y={barTop - 6} fontSize={12} fill="currentColor" fillOpacity={0.65}>
-            외국인 순매수 ({unitText}씩)
+            외국인 순매수 ({unitText}씩{(period === "y3" || period === "all") && ", 2023년 12월부터"})
           </text>
           <line x1={PAD_L} x2={PAD_L + inner} y1={zero} y2={zero} stroke="currentColor" strokeOpacity={0.25} />
           {bars.map((b) => {

@@ -1,6 +1,6 @@
 /** 외국인 지분율 계산 규칙 점검: npx tsx scripts/verify-foreign-ownership.ts (외부 접속 없음) */
 import assert from "node:assert/strict";
-import { backDate, cleanSeries, parseSiseJson, periodChange, ratioScale, unsettledDates, type FlowRow, type RatioRow } from "../lib/foreign-ownership-core.ts";
+import { backDate, cleanSeries, parseSiseJson, periodChange, unsettledDates, type FlowRow, type RatioRow } from "../lib/foreign-ownership-core.ts";
 
 const day = (i: number) => new Date(Date.UTC(2025, 0, 1 + i)).toISOString().slice(0, 10);
 /** 주식 100만 주인 회사. 순매수 q 주면 지분율이 q/10000 %p 움직인다 */
@@ -76,11 +76,5 @@ const base = p.rows.find((r) => r.date === m1.from)!;
 assert.equal(m1.diff, Math.round((p.rows[39].ratio - base.ratio) * 100) / 100);
 assert.equal(m1.eok, Math.round(p.flow.filter((f) => f.date > m1.from).reduce((s, f) => s + f.amt, 0) / 100));
 assert.equal(periodChange(p.rows, p.flow.slice(0, -1), [], "m1")!.eok, null);
-
-// 8. 소진율인지 지분율인지: 한도 49% 종목이면 약 2.04
-const s = make(120);
-assert.ok(Math.abs(ratioScale(s.rows, s.flow, 1_000_000)! - 1) < 0.1);
-const limited = s.rows.map((r) => ({ ...r, ratio: r.ratio / 0.49 }));
-assert.ok(Math.abs(ratioScale(limited, s.flow, 1_000_000)! - 2.04) < 0.2);
 
 console.log("외국인 지분율 규칙 점검 통과");

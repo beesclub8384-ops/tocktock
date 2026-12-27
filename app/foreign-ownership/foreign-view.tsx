@@ -17,8 +17,8 @@ const MARKETS: { id: Market; label: string }[] = [
 ];
 const SORTS: { id: Sort; label: string }[] = [
   { id: "cap", label: "시가총액 순" },
-  { id: "up", label: "지분율 많이 는 순" },
-  { id: "down", label: "지분율 많이 준 순" },
+  { id: "up", label: "지분율 많이 늘어난 순" },
+  { id: "down", label: "지분율 많이 줄어든 순" },
   { id: "buy", label: "순매수 많은 순" },
   { id: "sell", label: "순매도 많은 순" },
   { id: "ratio", label: "지분율 높은 순" },
@@ -162,7 +162,8 @@ export function ForeignView({ initial }: { initial: ForeignList | null }) {
     }
     const url = `/foreign-ownership${q.size ? `?${q}` : ""}`;
     if (push) window.history.pushState({ foreignDialog: true }, "", url);
-    else window.history.replaceState(window.history.state, "", url);
+    // 지금 state 를 그대로 넘기면 Next 가 자기 것으로 보고 useSearchParams 를 갱신하지 않는다
+    else window.history.replaceState(null, "", url);
   }, []);
   const openStock = useCallback((t: string) => go({ t }, true), [go]);
   const closeStock = useCallback(() => {
@@ -265,14 +266,14 @@ export function ForeignView({ initial }: { initial: ForeignList | null }) {
       </div>
 
       <p className="mt-5 text-lg font-bold leading-snug sm:text-xl" aria-live="polite">
-        최근 {label} 동안 외국인 지분율이 <span className={tone(1)}>는 종목 {top.up.length}개</span>, <span className={tone(-1)}>준 종목 {top.down.length}개</span>
+        최근 {label} 동안 외국인 지분율이 <span className={tone(1)}>늘어난 종목 {top.up.length}개</span>, <span className={tone(-1)}>줄어든 종목 {top.down.length}개</span>
         {top.flat > 0 && <span className="text-muted-foreground">, 그대로 {top.flat}개</span>}
       </p>
       {from && <p className="mt-1 text-xs text-muted-foreground">{dateText(from, true)}과 {dateText(list.lastDate, true)}을 비교했습니다.</p>}
 
       <div className="mt-3 grid gap-3 md:grid-cols-2">
-        <TopList title="많이 는 종목" stocks={top.up.slice(0, 5)} period={period} onOpen={openStock} />
-        <TopList title="많이 준 종목" stocks={top.down.slice(0, 5)} period={period} onOpen={openStock} />
+        <TopList title="많이 늘어난 종목" stocks={top.up.slice(0, 5)} period={period} onOpen={openStock} />
+        <TopList title="많이 줄어든 종목" stocks={top.down.slice(0, 5)} period={period} onOpen={openStock} />
       </div>
 
       <div className="mt-8 flex flex-wrap items-center justify-between gap-2">

@@ -185,20 +185,3 @@ export function sparkline(rows: RatioRow[]): number[] {
   const year = rows.filter((r) => r.date >= since);
   return year.filter((_, i) => (year.length - 1 - i) % 5 === 0).map((r) => r.ratio);
 }
-
-/**
- * 네이버 값이 "한도 대비 소진율"인지 "전체 주식 대비 지분율"인지 자료로 확인하는 숫자.
- * 최근 60거래일 (지분율 변화 × 전체 주식 수) ÷ (순매수 수량 × 100) 의 가운데 값.
- * 지분율이면 1, 한도 49% 의 소진율이면 약 2.04 가 나온다. 자료가 모자라면 null
- */
-export function ratioScale(rows: RatioRow[], flowRows: FlowRow[], shares: number): number | null {
-  const flow = new Map(flowRows.map((f) => [f.date, f]));
-  const v: number[] = [];
-  for (let i = Math.max(1, rows.length - 60); i < rows.length; i++) {
-    const d = rows[i].ratio - rows[i - 1].ratio;
-    const q = flow.get(rows[i].date)?.qty ?? 0;
-    if (Math.abs(d) >= 0.03 && q !== 0) v.push((d * shares) / (q * 100));
-  }
-  if (v.length < 10) return null;
-  return round2(v.sort((a, b) => a - b)[Math.floor(v.length / 2)]);
-}

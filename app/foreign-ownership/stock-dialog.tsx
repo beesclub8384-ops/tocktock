@@ -161,7 +161,6 @@ export function StockDialog({ stock, initialPeriod, onClose }: { stock: ForeignS
           </div>
         )}
         <p className="mt-4 text-xs leading-relaxed text-muted-foreground">
-          {stock.limit !== null && `외국인 취득 한도가 ${stock.limit * 100}%인 종목이라, 전체 주식 대비로 바꾼 값입니다. `}
           {series && series.removed.length > 0 && `자료 오류로 보고 뺀 날: ${series.removed.map((r) => (r.from === r.to ? r.from : `${r.from}~${r.to.slice(5)}`)).join(", ")}.`}
         </p>
       </div>

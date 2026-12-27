@@ -1,14 +1,16 @@
 /**
  * 외국인 지분율 수집·저장·읽기 (서버 전용). 계산 규칙은 lib/foreign-ownership-core.ts
  *
- * 출처: 지분율 = 네이버 siseJson 의 외국인소진율(%), 순매수 = Supabase investor_detail_daily(한국투자증권),
+ * 출처: 지분율 = 네이버 siseJson 의 외국인소진율(%). 이름과 달리 한도 대비가 아니라 전체 주식 대비 값이다
+ *       (2026-12-27 확인: 한도 49% 인 SK텔레콤 2026-04-27 값 38.92 ≒ 증권사 보고서 외국인지분율 38.97,
+ *       큰 매도일의 변화폭도 전체 주식 수로 나눈 값과 맞음). 한도를 곱하지 말 것. 순매수 = Supabase investor_detail_daily(한국투자증권),
  *       종목 순위 = 네이버 시가총액 목록(보통주).
  * 키: foreign:v2:list = 목록 전체(한 번에 바뀐다), foreign:v2:series:{종목} = 2015년부터의 일별 값.
  */
 import { redis } from "./redis.ts";
 import { requireDb } from "./ant-trend/supabase.ts";
 import { fetchAllListedStocks } from "./stock-universe.ts";
-import { cleanSeries, parseSiseJson, periodChange, ratioScale, sparkline, unsettledDates, type FlowRow, type RatioRow } from "./foreign-ownership-core.ts";
+import { cleanSeries, parseSiseJson, periodChange, sparkline, unsettledDates, type FlowRow, type RatioRow } from "./foreign-ownership-core.ts";
 import { ALWAYS_SHOW, PERIODS, TOP_PER_MARKET, type ForeignList, type ForeignMarket, type ForeignSeries, type ForeignStockSummary, type PeriodChange, type PeriodKey } from "./types/foreign-ownership.ts";
 
 const FULL_START = "20150101";
@@ -19,19 +21,6 @@ const LIST_KEY = "foreign:v2:list";
 const LOCK_KEY = "foreign:v2:lock";
 const seriesKey = (t: string) => `foreign:v2:series:${t}`;
 
-/**
- * 외국인 취득 한도가 정해진 종목. 네이버 값은 "한도 대비" 비율이라 한도를 곱해야 전체 주식 대비 지분율이 된다.
- * 여기 없는데 자료로 볼 때 한도 종목 같으면(ratioScale ≥ 1.4) 틀린 값을 보여 주지 않고 목록에서 뺀다.
- */
-const FOREIGN_LIMIT: Record<string, number> = {
-  "030200": 0.49, // KT
-  "017670": 0.49, // SK텔레콤
-  "032640": 0.49, // LG유플러스
-  "015760": 0.4, // 한국전력
-  "036460": 0.3, // 한국가스공사
-  "003490": 0.4999, // 대한항공
-};
-
 export interface CollectReport {
   updatedAt: string;
   lastDate: string;
@@ -40,8 +29,6 @@ export interface CollectReport {
   carried: string[];
   missing: string[];
   noFlow: string[];
-  /** 한도 종목 확인용: [종목, 적용한 한도, ratioScale] */
-  scales: [string, number | null, number | null][];
 }
 
 interface Target {
@@ -49,8 +36,6 @@ interface Target {
   name: string;
   market: ForeignMarket;
   rank: number | null;
-  /** 전체 주식 수 추정 = 시가총액 ÷ 종가 */
-  capKRW: number | null;
 }
 
 function kstYmd(): string {
@@ -79,19 +64,16 @@ async function fetchRatios(ticker: string): Promise<RatioRow[]> {
   return rows;
 }
 
-async function fetchFlow(ticker: string): Promise<{ flow: FlowRow[]; close: number | null }> {
+async function fetchFlow(ticker: string): Promise<FlowRow[]> {
   const { data, error } = await requireDb()
     .from("investor_detail_daily")
-    .select("date,foreign_qty,foreign_amt,close")
+    .select("date,foreign_qty,foreign_amt")
     .eq("code", ticker)
     .order("date", { ascending: false })
     .limit(1000); // Supabase 한 번 응답 한도. 약 4년치
   if (error) throw new Error(`순매수 ${ticker} ${error.message}`);
-  const rows = (data ?? []) as { date: string; foreign_qty: number; foreign_amt: number; close: number | null }[];
-  return {
-    flow: rows.map((r) => ({ date: r.date, qty: Number(r.foreign_qty), amt: Number(r.foreign_amt) })).reverse(),
-    close: rows[0]?.close ?? null,
-  };
+  const rows = (data ?? []) as { date: string; foreign_qty: number; foreign_amt: number }[];
+  return rows.map((r) => ({ date: r.date, qty: Number(r.foreign_qty), amt: Number(r.foreign_amt) })).reverse();
 }
 
 /** 시장별 시총 상위 + 처음부터 보여 주던 종목. 순위를 못 받으면 앞선 목록을 그대로 쓴다 */
@@ -103,12 +85,12 @@ async function pickTargets(prev: ForeignList | null): Promise<{ targets: Target[
   // 쪽 하나만 빠져도 순위가 틀어지므로 충분히 받았을 때만 쓴다 (보통주 코스피 약 800, 코스닥 약 1,700)
   if (kospi.length < 600 || kosdaq.length < 1300) {
     if (!prev) throw new Error(`종목 목록이 모자랍니다 (코스피 ${kospi.length}, 코스닥 ${kosdaq.length})`);
-    return { targets: prev.stocks.map((s) => ({ ticker: s.ticker, name: s.name, market: s.market, rank: s.rank, capKRW: null })), ranksFresh: false };
+    return { targets: prev.stocks.map((s) => ({ ticker: s.ticker, name: s.name, market: s.market, rank: s.rank })), ranksFresh: false };
   }
   const keep = new Set(ALWAYS_SHOW);
   const targets = [kospi, kosdaq].flatMap((list) =>
     list
-      .map((s, i) => ({ ticker: s.code, name: s.name, market: s.market, rank: i + 1, capKRW: s.marketCapKRW }))
+      .map((s, i) => ({ ticker: s.code, name: s.name, market: s.market, rank: i + 1 }))
       .filter((s) => s.rank <= TOP_PER_MARKET || keep.has(s.ticker))
   );
   return { targets, ranksFresh: true };
@@ -118,7 +100,7 @@ async function pickTargets(prev: ForeignList | null): Promise<{ targets: Target[
 export async function collectForeignOwnership(): Promise<CollectReport> {
   const prev = await redis.get<ForeignList>(LIST_KEY).catch(() => null);
   const { targets, ranksFresh } = await pickTargets(prev);
-  const got = new Map<string, { rows: RatioRow[]; flow: FlowRow[]; close: number | null }>();
+  const got = new Map<string, { rows: RatioRow[]; flow: FlowRow[] }>();
   const noFlow: string[] = [];
   for (let i = 0; i < targets.length; i += BATCH) {
     await Promise.all(
@@ -130,11 +112,11 @@ export async function collectForeignOwnership(): Promise<CollectReport> {
           }),
           retry(() => fetchFlow(ticker)).catch((e: unknown) => {
             console.error("외국인 순매수 읽기 실패:", ticker, e instanceof Error ? e.message : e);
-            return { flow: [] as FlowRow[], close: null };
+            return [] as FlowRow[];
           }),
         ]);
-        if (flow.flow.length === 0) noFlow.push(ticker);
-        if (rows) got.set(ticker, { rows, ...flow });
+        if (flow.length === 0) noFlow.push(ticker);
+        if (rows) got.set(ticker, { rows, flow });
       })
     );
   }
@@ -153,7 +135,6 @@ export async function collectForeignOwnership(): Promise<CollectReport> {
   const series: ForeignSeries[] = [];
   const carried: string[] = [];
   const missing: string[] = [];
-  const scales: CollectReport["scales"] = [];
   for (const t of targets) {
     const g = got.get(t.ticker);
     const raw = g?.rows.filter((r) => !pending.has(r.date)) ?? [];
@@ -167,16 +148,7 @@ export async function collectForeignOwnership(): Promise<CollectReport> {
       } else missing.push(t.ticker);
       continue;
     }
-    const limit = FOREIGN_LIMIT[t.ticker] ?? null;
-    const scale = t.capKRW && g.close ? ratioScale(raw, g.flow, t.capKRW / g.close) : null;
-    if (limit !== null || (scale !== null && (scale >= 1.4 || scale <= 0.6))) scales.push([t.ticker, limit, scale]);
-    if (limit === null && scale !== null && scale >= 1.4) {
-      console.error("외국인 한도 종목으로 보이는데 한도를 몰라 뺍니다:", t.ticker, t.name, scale);
-      missing.push(t.ticker);
-      continue;
-    }
-    const scaled = limit === null ? raw : raw.map((r) => ({ date: r.date, ratio: Math.round(r.ratio * limit * 100) / 100 }));
-    const { rows, odd, removed } = cleanSeries(scaled, g.flow);
+    const { rows, odd, removed } = cleanSeries(raw, g.flow);
     const last = rows[rows.length - 1];
     stocks.push({
       ticker: t.ticker,
@@ -185,7 +157,6 @@ export async function collectForeignOwnership(): Promise<CollectReport> {
       rank: t.rank,
       date: last.date,
       ratio: last.ratio,
-      limit,
       changes: Object.fromEntries(PERIODS.map((p) => [p.key, periodChange(rows, g.flow, odd, p.key)])) as Record<PeriodKey, PeriodChange | null>,
       spark: sparkline(rows),
     });
@@ -204,7 +175,7 @@ export async function collectForeignOwnership(): Promise<CollectReport> {
   const updatedAt = new Date().toISOString();
   const list: ForeignList = { updatedAt, lastDate, pendingDates, carried, missing, ranksFresh, stocks };
   await redis.set(LIST_KEY, list, { ex: TTL_SECONDS });
-  return { updatedAt, lastDate, pendingDates, stocks: stocks.length, carried, missing, noFlow, scales };
+  return { updatedAt, lastDate, pendingDates, stocks: stocks.length, carried, missing, noFlow };
 }
 
 export function readForeignList(): Promise<ForeignList | null> {
