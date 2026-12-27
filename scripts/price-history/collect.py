@@ -9,7 +9,7 @@ check 열: 2 = 두 곳 이상 일치, 1 = 한 곳에서만 확인, 0 = 서로 �
 거래량 0 = 정규 거래(100주 단위)가 없던 날. 거래소 관례대로 직전 종가를 그대로 적는다(지어낸 값이 아니라 그날의 유효한 종가).
 가격은 그날 실제 거래된 값(뒤에 생긴 분할은 되돌림). split 열은 그날 적용된 분할 비율(예: 4 = 1주가 4주).
 """
-import json, os, re, sys, time
+import json, math, os, re, sys, time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -22,6 +22,7 @@ NY = ZoneInfo("America/New_York")
 HEAD = "symbol,open,high,low,close,volume,split,check"
 problems = []
 RANGE = ["1mo"]   # 오래 멈췄다가 다시 돌면 빈 기간만큼 늘린다
+YADJ = {}     # 야후가 준 그대로의(분할을 과거까지 반영한) 종가
 SPLITS = {}   # 종목별 최근 한 달 분할 {날짜: 비율}
 
 def get(url, tries=5, timeout=30, **k):
@@ -128,7 +129,7 @@ def yahoo(s):
         x = r.json()["chart"]["result"][0]; q = x["indicators"]["quote"][0]
         day = lambda t: datetime.fromtimestamp(t, NY).strftime("%Y-%m-%d")
         sp = {day(v["date"]): v["numerator"] / v["denominator"] for v in ((x.get("events") or {}).get("splits") or {}).values() if v.get("denominator")}
-        SPLITS[s] = sp; out = {}
+        SPLITS[s] = sp; YADJ[s] = {day(t): c for t, c in zip(x.get("timestamp") or [], q["close"]) if c}; out = {}
         for i, t in enumerate(x.get("timestamp") or []):
             d = day(t); v = [q[k][i] for k in ("open", "high", "low", "close")]
             if any(a is None or a <= 0 for a in v) or q["volume"][i] is None or not settled(d): continue
@@ -159,8 +160,14 @@ def naver():
     print("네이버", len(out), Counter(v["date"] for v in out.values()).most_common(3), flush=True)
     return out
 
-def naver_days(code, start):
-    """종목별 일별 시세 {날짜: (시,고,저,종,거래량)}. 분할로 고치지 않은 그날 거래 가격이고 소수 넷째 자리까지 온다"""
+def jump(px, e):
+    """e 날 시작할 때 가격이 몇 배로 뛰었나 (로그). 앞뒤 값이 없으면 None"""
+    a = [d for d in px if d < e]; b = [d for d in px if d >= e]
+    return math.log(px[min(b)] / px[max(a)]) if a and b else None
+
+def naver_days(s, code, start):
+    """종목별 일별 시세 {날짜: (시,고,저,종,거래량)}. 소수 넷째 자리까지 온다.
+    종목에 따라 분할을 과거까지 반영한 값과 아닌 값이 섞여 온다. 분할일에 가격이 이어지면 반영된 것이므로 되돌려 그날 거래 가격으로 맞춘다"""
     r = get(f"https://api.stock.naver.com/chart/foreign/item/{code}/day", tries=3, params=dict(startDateTime=start.replace("-", "") + "0000", endDateTime=datetime.now(NY).strftime("%Y%m%d") + "0000"))
     out = {}
     try: J = r.json() if r is not None and r.status_code == 200 else []
@@ -170,7 +177,19 @@ def naver_days(code, start):
             d = x["localDate"]; v = tuple(round(x[k], 4) for k in ("openPrice", "highPrice", "lowPrice", "closePrice"))
             if min(v) > 0: out[f"{d[:4]}-{d[4:6]}-{d[6:]}"] = v + (int(x["accumulatedTradingVolume"]),)
         except (KeyError, TypeError): pass
+    for e, k in SPLITS.get(s, {}).items():
+        j = jump({d: v[3] for d, v in out.items()}, e)
+        if j is not None and abs(j) < abs(j + math.log(k)):   # 이어짐 = 이미 반영됨
+            out = {d: (tuple(round(p * k, 4) for p in v[:4]) + (round(v[4] / k),) if d < e else v) for d, v in out.items()}
     return out
+
+def yahoo_broken(s, h, d):
+    """d 뒤의 분할에서 야후 값만 끊겨 있는가 (야후가 분할을 잘못 반영한 경우)"""
+    for e, k in SPLITS.get(s, {}).items():
+        if e <= d: continue
+        a, b = jump(YADJ.get(s, {}), e), jump({x: v[3] for x, v in h.items()}, e)
+        if a is not None and b is not None and abs(a) > .9 and abs(b + math.log(k)) < .5: return True
+    return False
 
 def cnbc(syms):
     out = {}
@@ -218,8 +237,8 @@ def usa():
     past = days[:-1]
     # 1달러 미만은 야후가 소수 둘째 자리로 잘라 주므로 늘 네이버의 자세한 값을 받는다
     penny = {s for s in ALL if Y[s] and min(v[3] for v in Y[s].values()) < 1}
-    need = [s for s in ALL if s in N and (s in penny or any((not P.get(d) and d not in have) or (s not in P.get(d, {}) and d >= min(list(Y[s] or {}) or [days[0]])) or (s in P.get(d, {}) and P[d][s][6] == 1 and P[d][s][4] > 0) for d in past))]
-    with ThreadPoolExecutor(6) as z: H = dict(zip(need, z.map(lambda s: naver_days(N[s]["code"], days[0]), need)))
+    need = [s for s in ALL if s in N and (s in penny or any((not P.get(d) and d not in have) or s not in P.get(d, {}) or (s in P.get(d, {}) and P[d][s][6] == 1 and P[d][s][4] > 0) for d in past))]
+    with ThreadPoolExecutor(6) as z: H = dict(zip(need, z.map(lambda s: naver_days(s, N[s]["code"], days[0]), need)))
     print("종목별 대조", len(need), "받음", sum(bool(v) for v in H.values()), flush=True)
     for i, d in enumerate(days):
         try: us_day(i, d, days, U, ALL, Y, N, H, have.get(d), P.get(d))
@@ -261,7 +280,7 @@ def us_day(i, d, days, U, ALL, Y, N, H, old, prev):
         y = Yd[s]; r = ref[s]; c = C.get(s); c = c if c and c["date"] == d else None; full = okshape(r[2]) and r[2][4] > 0
         if y and c and same(y[3], c["close"], c["dec"]): rows[s] = y + (2,)
         elif full and c and same(r[0], c["close"], c["dec"]): rows[s] = r[2] + (SPLITS.get(s, {}).get(d, 1), 2 if s in SPLITS else 1); voted.append(s)   # 야후를 못 받아 분할을 모르면 확정하지 않는다
-        elif y and full and any(e > d for e in SPLITS.get(s, {})): rows[s] = r[2] + (y[5], 1)   # 야후 값은 분할을 되돌려 셈한 것이라 그날 가격 그대로인 네이버를 적는다
+        elif y and full and s in fine and yahoo_broken(s, H[s], d): rows[s] = r[2] + (y[5], 1)
         elif y: rows[s] = y + (0,)
         else: rows[s] = r[2] + (SPLITS.get(s, {}).get(d, 1), 1)
     for s in list(unresolved):
@@ -272,6 +291,9 @@ def us_day(i, d, days, U, ALL, Y, N, H, old, prev):
         add = [s for s in rows if s not in prev]
         up = [s for s in rows if s in prev and prev[s][6] < 2 and (rows[s][6] == 2 or rows[s][6] < prev[s][6])]
         up += [s for s in rows if s in prev and s in fine and prev[s][6] == rows[s][6] == 2 and rows[s][3] < 1 and rows[s][:4] != prev[s][:4] and abs(rows[s][3] - prev[s][3]) <= .00501]   # 더 자세한 값으로
+        fixed = [s for s in rows if s in prev and s not in up and prev[s][6] == rows[s][6] == 1 and prev[s][4] and rows[s][4] and abs(rows[s][3] / prev[s][3] - 1) > .005]
+        if fixed: print(d, "확정 전 값을 고침", [f"{s} {prev[s][3]}→{rows[s][3]}" for s in fixed][:40])
+        up += fixed
         moved = [f"{s} {prev[s][3]}→{rows[s][3]}" for s in rows if s in prev and s not in up and prev[s][4] and rows[s][4] and abs(rows[s][3] / prev[s][3] - 1) > .005]
         if moved: print(d, "저장한 뒤 야후 종가가 바뀐 종목(저장값 유지)", len(moved), moved[:10])
         if len(moved) > 20: problems.append(f"미국 {d}: 저장한 뒤 야후 종가가 바뀐 종목 {len(moved)}개 {moved[:5]}")
