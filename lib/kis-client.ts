@@ -504,12 +504,12 @@ export interface KisMarketInvestorDaily {
   date: string; // YYYY-MM-DD
   indexClose: number | null;
   indexChgPct: number | null;
-  /** 순매수 대금 (억원, 매수=양수) */
-  individualEok: number;
-  foreignEok: number;
-  institutionEok: number;
-  /** 개인+외국인+기관계+기타 (억원). 시장 전체 순매수 합이라 0 근처여야 정상 */
-  sumCheckEok: number;
+  /** 순매수 대금 (억원, 매수=양수). 원자료가 빈칸이면 0이 아니라 null */
+  individualEok: number | null;
+  foreignEok: number | null;
+  institutionEok: number | null;
+  /** 개인+외국인+기관계+기타 (억원). 시장 전체 순매수 합이라 0 근처여야 정상. 빈칸이 있으면 null */
+  sumCheckEok: number | null;
 }
 
 export async function fetchKisMarketInvestorDaily(
@@ -554,7 +554,11 @@ export async function fetchKisMarketInvestorDaily(
     throw new Error(`KIS market investor failed: rt_cd=${j.rt_cd} msg=${j.msg1}`);
   }
   const raw = j.output ?? [];
-  const toEok = (v?: string) => Math.round(safeNum(v) / 100); // 백만원 → 억원
+  // 백만원 → 억원. 빈칸을 0으로 바꾸면 5일 합이 조용히 틀리므로 null 로 둔다.
+  const toEok = (v?: string): number | null => {
+    const n = v == null || v.trim() === "" ? NaN : Number(v.replace(/,/g, ""));
+    return Number.isFinite(n) ? Math.round(n / 100) : null;
+  };
   const rows: KisMarketInvestorDaily[] = [];
   for (const r of raw) {
     const ymd = r.stck_bsop_date;
@@ -562,6 +566,7 @@ export async function fetchKisMarketInvestorDaily(
     const individualEok = toEok(r.prsn_ntby_tr_pbmn);
     const foreignEok = toEok(r.frgn_ntby_tr_pbmn);
     const institutionEok = toEok(r.orgn_ntby_tr_pbmn);
+    const etcEok = toEok(r.etc_ntby_tr_pbmn);
     rows.push({
       date: `${ymd.slice(0, 4)}-${ymd.slice(4, 6)}-${ymd.slice(6, 8)}`,
       indexClose: r.bstp_nmix_prpr ? safeNum(r.bstp_nmix_prpr) : null,
@@ -569,7 +574,10 @@ export async function fetchKisMarketInvestorDaily(
       individualEok,
       foreignEok,
       institutionEok,
-      sumCheckEok: individualEok + foreignEok + institutionEok + toEok(r.etc_ntby_tr_pbmn),
+      sumCheckEok:
+        individualEok == null || foreignEok == null || institutionEok == null || etcEok == null
+          ? null
+          : individualEok + foreignEok + institutionEok + etcEok,
     });
   }
   rows.sort((a, b) => a.date.localeCompare(b.date));

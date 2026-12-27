@@ -13,11 +13,19 @@
  * - 응답 모양이 다르면 "0건"이 아니라 에러로 올린다 (조용히 비지 않게).
  */
 
+import { cleanText } from "./text";
+
 const BASE = "https://m.stock.naver.com";
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0 Safari/537.36";
 const PAGE_SIZE = 100;
-export const BOARD_PAGES = 3;
+/**
+ * 지난 24시간 글을 끝까지 따라가되 이 쪽수에서 멈춘다(4,000개).
+ * 예전에는 3쪽(300개)만 봐서 삼성전자·하이닉스는 저녁 2~4시간치 글만 들어왔다 (2026-12-27 점검).
+ */
+export const BOARD_MAX_PAGES = 40;
+/** 종목 하나에서 저장할 글 수. 24시간 글 전체에서 고르게 뽑으므로 저장량은 예전과 같다. */
+export const BOARD_SAMPLE = 300;
 
 export interface BoardPost {
   id: string; // nv:<code>:<nid>
@@ -65,11 +73,11 @@ async function fetchPage(
     const nid = p.id != null ? String(p.id) : "";
     const at = String(p.writtenAt ?? "");
     const m = at.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(:\d{2})?/);
-    const title = (p.title ?? "").replace(/\s+/g, " ").trim();
+    const title = cleanText((p.title ?? "").replace(/\s+/g, " ").trim(), 300);
     if (!nid || !m || !title) continue;
     posts.push({
       id: `nv:${code}:${nid}`,
-      text: title.slice(0, 300),
+      text: title,
       publishedAt: `${m[1]}T${m[2]}${m[3] ?? ":00"}+09:00`,
       kstDate: m[1],
       likeCount: Number(p.recommendCount ?? 0) || 0,
@@ -79,23 +87,52 @@ async function fetchPage(
   return { posts, next };
 }
 
-/** sinceKstDate(YYYY-MM-DD) 이후 글 제목만 돌려준다. */
-export async function fetchBoardPosts(code: string, sinceKstDate: string): Promise<BoardPost[]> {
+/** 글 번호로 만든 고정된 순서값. 같은 글은 언제 다시 돌려도 같은 값이라 표본이 흔들리지 않는다. */
+export function sampleRank(id: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  h = Math.imul(h ^ (h >>> 16), 2246822507);
+  h = Math.imul(h ^ (h >>> 13), 3266489909);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+export function samplePosts(posts: BoardPost[], n: number): BoardPost[] {
+  if (posts.length <= n) return posts;
+  return [...posts].sort((a, b) => sampleRank(a.id) - sampleRank(b.id)).slice(0, n);
+}
+
+export interface BoardResult {
+  posts: BoardPost[]; // 저장할 표본
+  total: number; // since 이후 실제로 본 글 수
+  complete: boolean; // since 까지 다 봤는가 (쪽수 한도에 걸리면 false)
+  oldest: string | null; // 본 글 중 가장 오래된 시각
+}
+
+/** since(시각) 이후 글을 끝까지 따라가 고르게 뽑은 표본을 돌려준다. */
+export async function fetchBoardPosts(code: string, since: Date, deadlineMs: number): Promise<BoardResult> {
   if (!/^\d{6}$/.test(code)) throw new Error(`invalid code: ${code}`);
-  const all: BoardPost[] = [];
+  const sinceMs = since.getTime();
+  const all = new Map<string, BoardPost>();
   let offset: string | null = null;
-  for (let p = 1; p <= BOARD_PAGES; p++) {
-    const { posts, next } = await fetchPage(code, offset);
-    all.push(...posts);
-    const reachedOld = posts.some((x) => x.kstDate < sinceKstDate);
-    if (reachedOld || posts.length === 0 || !next) break;
-    offset = next;
-    await new Promise((r) => setTimeout(r, 600)); // 서버 부담 줄이기
+  let complete = false;
+  for (let p = 1; p <= BOARD_MAX_PAGES && Date.now() < deadlineMs; p++) {
+    let page: { posts: BoardPost[]; next: string | null };
+    try {
+      page = await fetchPage(code, offset);
+    } catch (e) {
+      if (p === 1) throw e;
+      break; // 앞쪽에서 받은 글은 살린다. complete=false 로 남는다
+    }
+    for (const x of page.posts) all.set(x.id, x);
+    if (page.posts.length === 0 || !page.next || page.posts.some((x) => Date.parse(x.publishedAt) < sinceMs)) {
+      complete = true;
+      break;
+    }
+    if (page.next === offset) break; // 같은 쪽이 되풀이되면 멈춘다
+    offset = page.next;
+    await new Promise((r) => setTimeout(r, 400)); // 서버 부담 줄이기
   }
-  const seen = new Set<string>();
-  return all.filter((x) => {
-    if (x.kstDate < sinceKstDate || seen.has(x.id)) return false;
-    seen.add(x.id);
-    return true;
-  });
+  const inWindow = [...all.values()].filter((x) => Date.parse(x.publishedAt) >= sinceMs);
+  const oldest = inWindow.reduce<string | null>((m, x) => (m == null || x.publishedAt < m ? x.publishedAt : m), null);
+  return { posts: samplePosts(inWindow, BOARD_SAMPLE), total: inWindow.length, complete, oldest };
 }

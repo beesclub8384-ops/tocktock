@@ -4,7 +4,7 @@
  * ⚠ Vercel Hobby 의 cron 은 "그 시(hour) 안 아무 때"에 돈다. 수집(10시대)과 같은 시간대에 두면
  *   분류가 수집보다 먼저 돌 수 있어서, 한 시간 뒤(11시대)로 떼어 놓았다.
  *
- * 1) 아직 분류 안 된 댓글을 Claude 로 9가지 유형 + 욕설 여부로 나눈다
+ * 1) 아직 분류 안 된 댓글을 긍정/부정/빼기 + 욕설 여부로 나눈다 (AI_PAUSED 면 건너뜀)
  * 2) 최근 10일 날짜별로 말·행동을 합쳐 네 칸 판정을 다시 계산한다
  * 3) 이번 주 사람 검사 표본(50개)이 모자라면 채운다
  *
@@ -21,7 +21,8 @@ export const maxDuration = 300;
 const CLASSIFY_BUDGET_MS = 220_000;
 
 export async function GET(request: Request) {
-  if (request.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
+  // CRON_SECRET 이 비어 있으면 "Bearer undefined" 가 통과하므로 먼저 막는다
+  if (!process.env.CRON_SECRET || request.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   if (!antTrendDb()) {

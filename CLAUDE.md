@@ -349,14 +349,16 @@ Cron(8개): refresh-credit(평일 01:00 UTC), virtual-trading-scan(평일 07:00)
 
 ---
 
-개미 동향(/ant-trend): 개인투자자의 말(댓글)과 행동(실제 돈)을 나란히 놓고 "지금 어느 칸인가"를 보여 주는 화면(예측 없음).
+개미 동향(/ant-trend): 개인투자자가 실제로 샀는지 팔았는지(행동)를 먼저 보여 주고, 댓글 분위기(말)는 자료가 있을 때만 보여 주는 화면(예측 없음). 2026-12-27 전면 점검, 기록은 `docs/ant-trend-audit-20261227.md`.
 - 저장소는 Redis 가 아니라 **Supabase**(프로젝트 `tocktock`, 테이블 `ant_*`). 원문 댓글이 계속 쌓이고 나중에 다시 검산해야 해서 지워지지 않는 DB 를 쓴다. RLS 만 켜고 정책 없음 → 서버 키로만 읽고 쓴다.
-- cron: `/api/cron/ant-trend-collect`(매일 10:00 UTC = 19:00 KST, 수집) → `/api/cron/ant-trend-classify`(11:30 UTC = 20:30 KST, Claude 분류·판정·주간 검사 표본). Hobby cron 은 그 시간대 안 아무 때나 돌아서 두 작업을 다른 시간대에 둔다. 실행 결과는 `ant_runs`, 출처별 상태는 `ant_sources.last_status` 에 남고 화면 5번 섹션에 보인다.
-- 행동: KIS 시장별 투자자매매동향(일별, FHPTJ04040000, `lib/kis-client.ts`) 개인 순매수(백만원→억원). FreeSIS 증시자금추이(STATSCU0100000060BO: 예탁금·미수금·반대매매) + 신용융자(0070BO). 모두 억원 저장.
-- 말: 유튜브 6채널(`ant_sources`, 박종훈 채널은 주식 영상만) + 네이버 종목토론 5종목 글 제목. ⚠ 2026-09-10 네이버가 finance.naver.com 을 stock.naver.com 으로 옮겨 옛 board.naver HTML 은 302(표 없음) → m.stock.naver.com `/front-api/discussion/list` JSON 을 쓴다(`lib/ant-trend/naver-board.ts`). 댓글은 **긍정 / 부정 / 빼기 세 가지**(2026-11-29 태양님 결정, `ant_comments.sentiment`), 욕설은 따로 표시. 기준은 `lib/ant-trend/types.ts` 의 SENTIMENT_GUIDE — 태양님이 직접 단 정답(`ant_gold` 테이블)에서 뽑았다. 정답 원문을 AI 지시문에 넣지 말 것(맞히기 시험이 무의미해짐). 예전 11가지 유형(`category` 칸)은 기록용으로만 남아 있다.
-- 판정 규칙(`lib/ant-trend/summary-core.ts`, 순수 함수): 행동 = 최근 5거래일 코스피+코스닥 개인 순매수 합의 부호, 말 = 긍정 개수 vs 부정 개수(빼기는 세지 않음). 빠진 날은 0으로 채우지 않고 판정 보류. 규칙을 바꾸면 `npx tsx scripts/verify-ant-trend.ts` 를 돌린다.
-- ⏸ AI 멈춤 스위치: `lib/ant-trend/classify.ts` 의 `AI_PAUSED`(2026-11-29 true, 태양님 요청). true 면 Claude 를 부르지 않는다(분류·박종훈 영상 판정 모두). 수집은 계속되고 분류 안 된 댓글은 쌓인다. 다시 켜기 전에 종토방 300개 한도 문제(하이닉스·삼성은 하루 중 몇 시간치만 들어옴)부터 해결할 것.
-- 주간 검사(/ant-trend/review): 매주 50개 무작위 표본을 사람이 확인. `/reports` 와 같은 비밀번호 쿠키로 막는다(proxy.ts).
+- cron: `/api/cron/ant-trend-collect`(매일 10:00 UTC = 19:00 KST, 수집) → `/api/cron/ant-trend-classify`(11:30 UTC = 20:30 KST, 분류·판정·주간 검사 표본). Hobby cron 은 그 시간대 안 아무 때나 돌아서 두 작업을 다른 시간대에 둔다. 실행 결과는 `ant_runs`, 출처별 상태는 `ant_sources` 에 남고 비밀번호로 막은 `/ant-trend/status` 에서 본다. 공개 화면에는 운영 정보·오류 원문을 내보내지 않는다.
+- 행동: KIS 시장별 투자자매매동향(일별, FHPTJ04040000, `lib/kis-client.ts`) 개인 순매수(백만원→억원). 빈칸은 0이 아니라 null. 개인+외국인+기관+기타 합이 ±100억을 넘는 날은 쓰지 않는다. 당일 저녁 값은 잠정치라 다음 날 바뀐다. 자금은 FreeSIS → 실패하면 공공데이터포털(실제로는 거의 매번 이쪽). 모두 억원 저장.
+- 말: 유튜브 6채널(`ant_sources`, 박종훈 채널은 주식 영상만) + 네이버 종목토론 5종목 글 제목. ⚠ 2026-09-10 네이버가 finance.naver.com 을 stock.naver.com 으로 옮겨 옛 board.naver HTML 은 302(표 없음) → m.stock.naver.com `/front-api/discussion/list` JSON 을 쓴다(`lib/ant-trend/naver-board.ts`). 지난 24시간 글을 훑어 종목마다 300개를 고르게 뽑는다(2026-12-27 이전 자료는 저녁 몇 시간 글에 몰려 있어 그 뒤와 바로 비교하면 안 된다). 글자를 자를 때는 반드시 `lib/ant-trend/text.ts` 의 cleanText 를 쓴다(slice 는 이모지를 반으로 갈라 저장이 통째로 실패한다).
+- 댓글 분류는 **긍정 / 부정 / 빼기 세 가지**(2026-11-29 태양님 결정, `ant_comments.sentiment`), 욕설은 따로 표시. 기준은 `lib/ant-trend/types.ts` 의 SENTIMENT_GUIDE — 태양님이 직접 단 정답(`ant_gold` 테이블)에서 뽑았다. 정답 원문을 AI 지시문에 넣지 말 것(맞히기 시험이 무의미해짐). 예전 11가지 유형(`category` 칸)은 기록용으로만 남아 있다.
+- 판정 규칙(`lib/ant-trend/summary-core.ts`, 순수 함수): 행동 = 최근 5거래일 코스피+코스닥 개인 순매수 합의 부호, 말 = 긍정 개수 vs 부정 개수(빼기는 세지 않음, 합쳐 100개 미만이면 보류). 빠진 날은 0으로 채우지 않고 판정 보류. 평일인데 줄이 없으면 수집이 확인된 날만 휴장으로 본다. 화면 계산은 `lib/ant-trend/view.ts`. 규칙을 바꾸면 `npx tsx scripts/verify-ant-trend.ts` 를 돌린다.
+- ⏸ AI 멈춤 스위치: `lib/ant-trend/classify.ts` 의 `AI_PAUSED`(2026-11-29 true, 태양님 요청). true 면 Claude 를 부르지 않는다(분류·박종훈 영상 판정 모두). 수집은 계속된다. 다시 켜면 최근 10일 댓글만 최신 날짜부터 나눈다. 돈 안 드는 방식(낱말 규칙·통계 19가지)은 2026-12-27 시험에서 합격선을 못 넘어 쓰지 않는다.
+- 주간 검사(/ant-trend/review)·정답 달기(/ant-trend/label): `/reports` 와 같은 비밀번호 쿠키로 막는다(proxy.ts).
+- 화면 확인용: `ANT_TREND_LOCAL_FILE=자료.json npm run dev`. Vercel 에서는 무시된다.
 
 ---
 
