@@ -22,8 +22,8 @@ export function TradingViewButton() {
     return () => observer.disconnect();
   }, []);
 
-  // 추세선 매수가·개미 동향 화면에서는 차트와 가격을 가려서 띄우지 않는다
-  if (/^\/(trend-buy|ant-trend)/.test(pathname ?? "")) return null;
+  // 추세선 매수가·개미 동향·빚투 화면에서는 차트와 가격을 가려서 띄우지 않는다
+  if (/^\/(trend-buy|ant-trend|credit$)/.test(pathname ?? "")) return null;
 
   return (
     <>

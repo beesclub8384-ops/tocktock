@@ -1,0 +1,210 @@
+/**
+ * 전 종목 일별 시세 보관소 (서버 전용)
+ *
+ *  - 시세: Supabase 비공개 보관함 price-history 에 하루 한 파일 {시장}/{연도}/{날짜}.csv.gz
+ *  - 장부: 표 price_days 에 하루 한 줄(종목 수, 종가 지문, 검사 결과). 빠진 날은 장부로 찾는다.
+ *  - 가격은 그날 실제로 거래된 값 그대로다(액면분할로 과거를 고치지 않는다).
+ *  - 원자료는 재배포 제한이 있으니 화면에 그대로 내보내지 말 것.
+ */
+import { createHash } from "node:crypto";
+import { gunzipSync, gzipSync } from "node:zlib";
+import { requireDb } from "@/lib/ant-trend/supabase";
+
+export type PriceMarket = "KR" | "US";
+export interface PriceDay {
+  market: PriceMarket;
+  date: string;
+  status: "ok" | "holiday";
+  rows: number;
+  close_hash: string | null;
+  path: string | null;
+  info: Record<string, unknown>;
+}
+
+const BUCKET = "price-history";
+/** 공공데이터포털 주식시세정보가 제공하는 가장 이른 날 */
+const KR_START = "2020-01-02";
+const KR_API = "https://apis.data.go.kr/1160100/GetStockSecuritiesInfoService_V3/getStockPriceInfo_V3";
+const KR_PAGE = 5000;
+const KR_HEAD = "code,name,market,open,high,low,close,volume,value,base,shares";
+const DAY = 86_400_000;
+
+const pathOf = (market: PriceMarket, date: string) => `${market}/${date.slice(0, 4)}/${date}.csv.gz`;
+const kstToday = () => new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+const daysAgo = (date: string) => Math.round((Date.parse(kstToday()) - Date.parse(date)) / DAY);
+
+export async function listPriceDays(market: PriceMarket, since = "1900-01-01"): Promise<PriceDay[]> {
+  const out: PriceDay[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await requireDb()
+      .from("price_days")
+      .select("market,date,status,rows,close_hash,path,info")
+      .eq("market", market)
+      .gte("date", since)
+      .order("date")
+      .range(from, from + 999);
+    if (error) throw new Error(`장부 읽기 실패: ${error.message}`);
+    out.push(...((data ?? []) as PriceDay[]));
+    if ((data ?? []).length < 1000) return out;
+  }
+}
+
+async function saveLedger(day: PriceDay) {
+  const { error } = await requireDb()
+    .from("price_days")
+    .upsert({ ...day, updated_at: new Date().toISOString() }, { onConflict: "market,date" });
+  if (error) throw new Error(`장부 저장 실패: ${error.message}`);
+}
+
+/** 파일을 먼저 올리고 장부는 마지막에 적는다. 중간에 끊기면 장부에 없으니 다음 실행이 다시 받는다 */
+export async function savePriceDay(market: PriceMarket, date: string, csv: string, closeHash: string, rows: number, info: Record<string, unknown>) {
+  const path = pathOf(market, date);
+  const { error } = await requireDb()
+    .storage.from(BUCKET)
+    .upload(path, gzipSync(Buffer.from(csv, "utf-8")), { contentType: "application/gzip", upsert: true, cacheControl: "0" });
+  if (error) throw new Error(`보관함 저장 실패: ${error.message}`);
+  await saveLedger({ market, date, status: "ok", rows, close_hash: closeHash, path, info });
+}
+
+export async function readPriceDay(market: PriceMarket, date: string): Promise<string | null> {
+  const { data, error } = await requireDb().storage.from(BUCKET).download(pathOf(market, date));
+  if (error || !data) return null;
+  return gunzipSync(Buffer.from(await data.arrayBuffer())).toString("utf-8");
+}
+
+/** 종목:종가 를 코드 순으로 이어 만든 지문. 다른 곳에 있는 같은 날 자료와 통째로 같은지 비교할 때 쓴다 */
+export const closeHashOf = (pairs: [string, string][]) =>
+  createHash("sha256")
+    .update(pairs.map(([c, p]) => `${c}:${p}`).sort().join("\n"))
+    .digest("hex");
+
+// ── 한국: 금융위원회_주식시세정보(한국거래소 제공) ──────────────────────────
+
+type KrItem = Record<"srtnCd" | "itmsNm" | "mrktCtg" | "clpr" | "vs" | "mkp" | "hipr" | "lopr" | "trqu" | "trPrc" | "lstgStCnt", string>;
+
+async function krPage(date: string, pageNo: number): Promise<{ total: number; items: KrItem[] }> {
+  const key = process.env.DATA_GO_KR_API_KEY;
+  if (!key) throw new Error("DATA_GO_KR_API_KEY 없음");
+  let why = "";
+  for (let k = 0; k < 3; k++) {
+    if (k > 0) await new Promise((r) => setTimeout(r, 1500 * k));
+    try {
+      const q = new URLSearchParams({ serviceKey: key, resultType: "json", basDt: date.replaceAll("-", ""), numOfRows: String(KR_PAGE), pageNo: String(pageNo) });
+      const res = await fetch(`${KR_API}?${q}`, { cache: "no-store", signal: AbortSignal.timeout(40_000) });
+      const j = JSON.parse(await res.text());
+      if (j.response?.header?.resultCode !== "00") {
+        why = `결과 코드 ${j.response?.header?.resultCode ?? res.status}`;
+        continue;
+      }
+      const item = j.response.body?.items?.item ?? [];
+      const total = Number(j.response.body?.totalCount);
+      if (!Number.isInteger(total)) {
+        why = "전체 건수가 없음";
+        continue;
+      }
+      return { total, items: Array.isArray(item) ? item : [item] };
+    } catch (e) {
+      // 주소에 키가 들어 있으니 오류 문구 대신 종류만 남긴다
+      why = e instanceof Error ? e.name : "알 수 없는 오류";
+    }
+  }
+  throw new Error(`${date} 받기 실패: ${why}`);
+}
+
+async function collectKrDay(date: string, openDays: Set<string>, near: number): Promise<"ok" | "holiday" | "waiting"> {
+  const first = await krPage(date, 1);
+  const items = first.items;
+  for (let p = 2; (p - 1) * KR_PAGE < first.total; p++) items.push(...(await krPage(date, p)).items);
+  if (first.total === 0) {
+    // 0건은 휴장이 아니라 아직 올라오지 않았거나 그쪽 고장일 수 있다. 장이 열린 날이면 휴장으로 적지 않는다
+    if (daysAgo(date) < 8 || openDays.has(date)) return "waiting";
+    await saveLedger({ market: "KR", date, status: "holiday", rows: 0, close_hash: null, path: null, info: {} });
+    return "holiday";
+  }
+  if (items.length !== first.total) throw new Error(`${date} 건수가 다름: 전체 ${first.total}, 받은 것 ${items.length}`);
+  // 한 시장만 먼저 올라온 상태를 완성본으로 저장하지 않는다
+  const by = (m: string) => items.filter((x) => x.mrktCtg === m).length;
+  if (by("KOSPI") < 800 || by("KOSDAQ") < 1200 || items.length < near * 0.98) return "waiting";
+  const codes = new Set(items.map((x) => x.srtnCd));
+  if (codes.size !== items.length) throw new Error(`${date} 같은 종목이 두 번 있음`);
+  let untraded = 0;
+  const badShape: string[] = [];
+  const lines = items
+    .sort((a, b) => (a.srtnCd < b.srtnCd ? -1 : 1))
+    .map((x) => {
+      const [o, h, l, c, v] = [x.mkp, x.hipr, x.lopr, x.clpr, x.trqu].map(Number);
+      if (!(c > 0)) throw new Error(`${date} ${x.srtnCd} 종가가 이상함`);
+      if (v === 0 || o === 0) untraded++;
+      else if (l > Math.min(o, c) || h < Math.max(o, c)) badShape.push(x.srtnCd);
+      return [x.srtnCd, x.itmsNm.replaceAll(",", " "), x.mrktCtg, x.mkp, x.hipr, x.lopr, x.clpr, x.trqu, x.trPrc, String(c - Number(x.vs)), x.lstgStCnt].join(",");
+    });
+  await savePriceDay("KR", date, `${KR_HEAD}\n${lines.join("\n")}\n`, closeHashOf(items.map((x) => [x.srtnCd, x.clpr])), items.length, {
+    source: "금융위원회_주식시세정보(한국거래소)",
+    untraded,
+    badShape,
+  });
+  return "ok";
+}
+
+/** 투자자 수급 수집(한국투자증권)이 따로 받아 둔 종가와 비교한다. 하루 늦게 채워져서 나중 실행이 확인한다 */
+async function crossCheckKr(day: PriceDay): Promise<{ checked: number; diff: string[] } | null> {
+  const { data, error } = await requireDb().from("investor_detail_daily").select("code,close").eq("date", day.date).limit(1000);
+  if (error) throw new Error(`대조 자료 읽기 실패: ${error.message}`);
+  if (!data || data.length < 500) return null;
+  const csv = await readPriceDay("KR", day.date);
+  if (!csv) throw new Error(`${day.date} 장부에는 있는데 파일이 없음`);
+  const mine = new Map(csv.trimEnd().split("\n").slice(1).map((l) => l.split(",")).map((r) => [r[0], Number(r[6])]));
+  const diff = data.filter((r) => mine.get(r.code) !== r.close).map((r) => `${r.code} 거래소 ${mine.get(r.code) ?? "없음"} 증권사 ${r.close}`);
+  return { checked: data.length, diff };
+}
+
+/** 장부에 없는 평일을 찾아 받는다. budgetMs 가 지나면 멈추고 남은 날 수를 알려 준다 */
+export async function collectKr(budgetMs: number, openDays: Set<string>) {
+  const t0 = Date.now();
+  const have = await listPriceDays("KR");
+  const known = new Set(have.map((d) => d.date));
+  const saved = have.filter((d) => d.status === "ok");
+  // 그날 바로 앞에 저장된 날(열흘 안)의 종목 수. 없으면 0 (비교하지 않음)
+  const near = (date: string) => {
+    const p = saved.filter((d) => d.date < date).at(-1);
+    return p && Date.parse(date) - Date.parse(p.date) <= 10 * DAY ? p.rows : 0;
+  };
+  const todo: string[] = [];
+  const last = Date.parse(kstToday()) - DAY;
+  for (let t = Date.parse(KR_START); t <= last; t += DAY) {
+    const d = new Date(t);
+    const s = d.toISOString().slice(0, 10);
+    if (d.getUTCDay() !== 0 && d.getUTCDay() !== 6 && !known.has(s)) todo.push(s);
+  }
+  todo.reverse(); // 최근 날부터
+  const count = { ok: 0, holiday: 0 };
+  const waiting: string[] = [];
+  const errors: string[] = [];
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: 4 }, async () => {
+      while (next < todo.length && Date.now() - t0 < budgetMs && errors.length < 10) {
+        const date = todo[next++];
+        try {
+          const r = await collectKrDay(date, openDays, near(date));
+          if (r === "waiting") waiting.push(date);
+          else count[r]++;
+        } catch (e) {
+          errors.push(e instanceof Error ? e.message : String(e));
+        }
+      }
+    })
+  );
+  const checks: { date: string; checked: number; diff: number }[] = [];
+  if (next >= todo.length) {
+    const recent = (await listPriceDays("KR", new Date(Date.now() - 30 * DAY).toISOString().slice(0, 10))).filter((d) => d.status === "ok" && !d.info.kis);
+    for (const d of recent) {
+      if (Date.now() - t0 > budgetMs) break;
+      const kis = await crossCheckKr(d);
+      if (!kis) continue;
+      await saveLedger({ ...d, info: { ...d.info, kis } });
+      checks.push({ date: d.date, checked: kis.checked, diff: kis.diff.length });
+    }
+  }
+  return { ...count, waiting: waiting.sort(), errors, remaining: todo.length - next, checks };
+}
