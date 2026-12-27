@@ -16,7 +16,7 @@ from collections import Counter
 import requests
 from collect import DRY, NY, UA, datetime, get, naver, re, server, timedelta, timezone, us_universe
 KST = timezone(timedelta(hours=9))
-VERSION = 2   # 대조 방법이 바뀌면 올린다. 다른 판으로 저장된 종목은 다시 받는다
+VERSION = dict(US=3, KR=2)   # 대조 방법이 바뀌면 올린다. 다른 판으로 저장된 종목은 다시 받는다
 HEAD = "date,open,high,low,close,volume,check"
 
 def yahoo_all(s, tz):
@@ -171,8 +171,13 @@ def pack(rows, us):
         L.append(f"{d},{o},{h:.6g},{l:.6g},{c:.6g},{int(v)},{k}")
     return lzma.compress(("\n".join(L) + "\n").encode(), preset=9)
 
+def leaps(R):
+    """하루에 4배 넘게 뛰거나 4분의 1 밑으로 떨어진 날 [날짜, 전날, 그날]. 진짜 급등락일 수도, 출처들이 병합·분할을 빠뜨린 것일 수도 있어 고치지 않고 적어만 둔다"""
+    D = [d for d in sorted(R) if R[d][4] > 0]
+    return [[d, float(f"{R[p][3]:.6g}"), float(f"{R[d][3]:.6g}")] for p, d in zip(D, D[1:]) if not .25 <= R[d][3] / R[p][3] <= 4][:50]
+
 def main(m):
-    us = m == "US"; done = {x["symbol"] for x in server(dict(op="histlist", market=m)).get("rows", []) if x["info"].get("v") == VERSION}
+    us = m == "US"; done = {x["symbol"] for x in server(dict(op="histlist", market=m)).get("rows", []) if x["info"].get("v") == VERSION[m]}
     if us:
         N = naver(); U = [(s, s, N[s]["code"] if s in N else None) for s in sorted(us_universe())]
     else:
@@ -224,7 +229,7 @@ def main(m):
             R = x["rows"]; b = pack(R, us); D = sorted(R); n = [sum(v[6] == k for v in R.values()) for k in range(3)]
             stat["rows"] += len(R); stat["c0"] += n[0]; stat["c1"] += n[1]; stat["c2"] += n[2]; stat["bytes"] += len(b); stat["sym"] += 1; stat["voted"] += len(x["voted"])
             for d, v in R.items(): y = years.setdefault(d[:4], [0, 0, 0]); y[v[6]] += 1
-            info = dict(v=VERSION, splits=x["splits"], breaks=x["breaks"][:30], voted=len(x["voted"]), asof=datetime.now(KST).strftime("%Y-%m-%d"))
+            info = dict(v=VERSION[m], jumps=leaps(R) if us else [], splits=x["splits"], breaks=x["breaks"][:30], voted=len(x["voted"]), asof=datetime.now(KST).strftime("%Y-%m-%d"))
             allb.append((n[0], s, len(R), [(d, R[d][3]) for d in D if R[d][6] == 0][:3]))
             batch[s] = base64.b64encode(b).decode(); size += len(b) * 4 // 3
             meta.append(dict(symbol=s, first=D[0], last=D[-1], rows=len(R), bytes=len(b), confirmed=n[2], single=n[1], differ=n[0], info=info))
