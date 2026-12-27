@@ -18,11 +18,11 @@ export function StockPicker({ onPick }: { onPick: (code: string) => void }) {
   const ready = found.q === text;
   const hits = ready ? (found.hits ?? []) : [];
 
-  const pick = (code: string) => {
+  const pick = (code: string, byKey = false) => {
     waiting.current = false;
     setQ("");
     setOpen(false);
-    input.current?.blur();
+    if (!byKey) input.current?.blur(); // 누른 경우에만 휴대폰 자판을 내린다. 키보드로 고르면 자리를 지킨다
     onPick(code);
   };
   const pickRef = useRef(pick);
@@ -39,7 +39,7 @@ export function StockPicker({ onPick }: { onPick: (code: string) => void }) {
         .then((j: { stocks: StockHit[] }) => {
           setFound({ q: text, hits: j.stocks });
           setActive(0);
-          if (waiting.current && j.stocks[0]) pickRef.current(j.stocks[0].code);
+          if (waiting.current && j.stocks[0]) pickRef.current(j.stocks[0].code, true);
           waiting.current = false;
         })
         .catch((e: Error) => {
@@ -74,15 +74,17 @@ export function StockPicker({ onPick }: { onPick: (code: string) => void }) {
           setOpen(true);
         }}
         onFocus={() => setOpen(true)}
+        onClick={() => setOpen(true)}
         onBlur={() => setOpen(false)}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return;
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
+            if (!open) return setOpen(true);
             if (hits.length) setActive((a) => (a + (e.key === "ArrowDown" ? 1 : -1) + hits.length) % hits.length);
           } else if (e.key === "Enter") {
             e.preventDefault();
-            if (hits[active]) pick(hits[active].code);
+            if (hits[active]) pick(hits[active].code, true);
             else if (text && !ready) waiting.current = true;
           } else if (e.key === "Escape") setOpen(false);
         }}
@@ -108,7 +110,7 @@ export function StockPicker({ onPick }: { onPick: (code: string) => void }) {
               className={`flex min-h-11 cursor-pointer items-center justify-between gap-3 px-4 ${i === active ? "bg-muted" : ""}`}
             >
               <span className="truncate">{h.name}</span>
-              <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+              <span className="shrink-0 text-xs tabular-nums text-foreground/70">
                 {h.code} · {h.market === "KOSPI" ? "코스피" : "코스닥"}
               </span>
             </li>

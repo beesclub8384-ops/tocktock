@@ -15,7 +15,7 @@ import { loadCodesOn, loadTradingDates } from "@/lib/investor-flow-store";
 import { HISTORY_START, kstDate } from "@/lib/investor-flow-core";
 
 const REQUEST_KEY = "investor-detail:requested";
-/** 찾아본 종목을 받아 줄 상한. 저장 공간(무료 500MB)과 매일 수집 시간을 지키려는 것 */
+/** 아직 채우지 못한, 찾아본 종목의 상한. 저장 공간(무료 500MB)과 매일 수집 시간을 지키려는 것 */
 const REQUEST_MAX = 150;
 const DONE_KEY = "investor-detail:backfill-done";
 const STATUS_KEY = "investor-detail:backfill-status";
@@ -90,10 +90,13 @@ export async function runInvestorDetailBackfill(t0 = Date.now()): Promise<Backfi
     redis.smembers(REQUEST_KEY),
     redis.smembers(DONE_KEY),
   ]);
-  const known = new Set([...latest, ...w1, ...w3, ...w5, ...w8, ...requested]);
+  // 찾아본 종목을 맨 앞에 둔다 (화면에서 "다음 평일 밤"이라고 안내하므로)
+  const stored = new Set([...latest, ...w1, ...w3, ...w5, ...w8]);
+  const known = new Set([...requested, ...stored]);
   const doneSet = new Set(done);
-  const resume = [...known].filter((c) => !latest.has(c));
-  const fill = [...known].filter((c) => !first.has(c) && !doneSet.has(c));
+  const asked = new Set(requested.filter((c) => !doneSet.has(c)));
+  const resume = [...stored].filter((c) => !latest.has(c));
+  const fill = [...known].filter((c) => asked.has(c) || (!first.has(c) && !doneSet.has(c)));
 
   const failures: BackfillStatus["failures"] = [];
   let resumed = 0;
@@ -101,34 +104,36 @@ export async function runInvestorDetailBackfill(t0 = Date.now()): Promise<Backfi
   let rows = 0;
   let stop: string | null = null;
 
-  const jobs: { code: string; run: () => Promise<void> }[] = [
-    ...resume.map((code) => ({
-      code,
-      run: async () => {
-        rows += (await savePage(code, today, token)).length;
-        resumed++;
-      },
-    })),
-    ...fill.map((code) => ({
-      code,
-      run: async () => {
-        const from = await firstStoredDate(code);
-        let end = from ? prevYmd(from.replace(/-/g, "")) : prevYmd(today);
-        for (let i = 0; i < MAX_PAGES; i++) {
-          if (Date.now() - t0 > STOP_MS) return; // 저장한 데까지는 남고, 내일 그 앞부터 잇는다
-          const days = await savePage(code, end, token);
-          rows += days.length;
-          // 30거래일이 안 되면 상장일까지 온 것이다
-          if (days.length < 30 || days[0].date <= HISTORY_START) {
-            await redis.sadd(DONE_KEY, code);
-            filled++;
-            return;
-          }
-          end = prevYmd(days[0].date.replace(/-/g, ""));
+  const resumeJobs = resume.map((code) => ({
+    code,
+    run: async () => {
+      rows += (await savePage(code, today, token)).length;
+      resumed++;
+    },
+  }));
+  const fillJobs = fill.map((code) => ({
+    code,
+    run: async () => {
+      const from = await firstStoredDate(code);
+      let end = from ? prevYmd(from.replace(/-/g, "")) : prevYmd(today);
+      for (let i = 0; i < MAX_PAGES; i++) {
+        if (Date.now() - t0 > STOP_MS) return; // 저장한 데까지는 남고, 내일 그 앞부터 잇는다
+        const days = await savePage(code, end, token);
+        rows += days.length;
+        // 저장분도 없고 응답도 비었으면 상장일이 아니라 응답 이상일 수 있다. 끝난 것으로 치지 않는다
+        if (days.length === 0 && !from && i === 0) throw new Error("빈 응답");
+        // 30거래일이 안 되면 상장일까지 온 것이다
+        if (days.length < 30 || days[0].date <= HISTORY_START) {
+          await redis.sadd(DONE_KEY, code);
+          await redis.srem(REQUEST_KEY, code); // 자리를 비운다. 이후에는 저장된 종목이라 매일 이어 받는다
+          filled++;
+          return;
         }
-      },
-    })),
-  ];
+        end = prevYmd(days[0].date.replace(/-/g, ""));
+      }
+    },
+  }));
+  const jobs = [...fillJobs.filter((j) => asked.has(j.code)), ...resumeJobs, ...fillJobs.filter((j) => !asked.has(j.code))];
   let next = 0;
   const worker = async () => {
     while (next < jobs.length && !stop && Date.now() - t0 < STOP_MS) {

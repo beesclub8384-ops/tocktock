@@ -16,7 +16,7 @@ import {
   type Subject,
 } from "@/lib/investor-flow-core";
 import { DailyTable } from "./daily-table";
-import { FlowChart } from "./flow-chart";
+import { FlowChart, type LineId } from "./flow-chart";
 import { josa, md, pct, pill, price, shares, SUBJECT_LABEL, tone, won, wonAbs, ymd } from "./format";
 import { StockPicker } from "./stock-picker";
 
@@ -52,6 +52,8 @@ export function FlowView() {
   const [picking, setPicking] = useState(false);
   const [retry, setRetry] = useState(0);
   const [res, setRes] = useState<{ key: string; data?: InvestorFlowData; error?: string } | null>(null);
+
+  const [lines, setLines] = useState<{ code: string; on: Record<LineId, boolean> } | null>(null);
 
   const go = useCallback(
     (code: string, when: { p?: string; start?: string }) => {
@@ -110,14 +112,20 @@ export function FlowView() {
               {p.label}
             </button>
           ))}
-          <button type="button" aria-expanded={picking || custom} className={pill(custom)} onClick={() => setPicking((v) => !v)}>
-            직접 고르기
+          <button type="button" aria-expanded={picking} className={pill(custom)} onClick={() => setPicking((v) => !v)}>
+            {custom ? `${urlStart.replaceAll("-", ".")}부터` : "직접 고르기"}
           </button>
         </div>
-        {(picking || custom) && <StartDate key={urlStart} value={custom ? urlStart : ""} onPick={(start) => go(urlCode, { start })} />}
+        {picking && <StartDate key={urlStart} value={custom ? urlStart : ""} onPick={(start) => {
+              setPicking(false);
+              go(urlCode, { start });
+            }} />}
       </div>
 
-      <div aria-live="polite" aria-busy={!now}>
+      <p role="status" className="sr-only">
+        {!now ? "자료를 불러오고 있습니다." : now.data ? `${now.data.name ?? now.data.code} 자료를 열었습니다.` : ""}
+      </p>
+      <div aria-busy={!now}>
         {!now && <Loading />}
         {now?.error && (
           <div role="alert" className="mt-6 rounded-xl border border-amber-500/60 p-4 text-[15px]">
@@ -127,7 +135,7 @@ export function FlowView() {
             </button>
           </div>
         )}
-        {now?.data && <Result key={key} data={now.data} />}
+        {now?.data && <Result key={now.data.code} data={now.data} chosen={lines?.code === urlCode ? lines.on : null} onChoose={(on) => setLines({ code: urlCode, on })} />}
       </div>
     </div>
   );
@@ -166,8 +174,7 @@ function StartDate({ value, onPick }: { value: string; onPick: (start: string) =
 
 function Loading() {
   return (
-    <div className="mt-6" role="status">
-      <span className="sr-only">자료를 불러오고 있습니다.</span>
+    <div className="mt-6 min-h-[1700px]" aria-hidden>
       <div className="h-8 w-56 animate-pulse rounded-lg bg-muted" />
       <div className="mt-3 h-5 w-full max-w-lg animate-pulse rounded bg-muted" />
       <div className="mt-6 h-64 animate-pulse rounded-xl bg-muted" />
@@ -179,7 +186,7 @@ function Loading() {
 const MAIN = ["foreign", "institution", "individual", "other"] as const;
 const DETAIL = ["trust", "private", "pension"] as const;
 
-function Result({ data }: { data: InvestorFlowData }) {
+function Result({ data, chosen, onChoose }: { data: InvestorFlowData; chosen: Record<LineId, boolean> | null; onChoose: (on: Record<LineId, boolean>) => void }) {
   const { days } = data;
   const totals = useMemo(() => {
     const t = {} as Record<Subject, FlowTotal | null>;
@@ -225,7 +232,7 @@ function Result({ data }: { data: InvestorFlowData }) {
         <>
           <Summary days={days} totals={totals} />
           <Totals totals={totals} comparable={data.sharesComparable} />
-          <FlowChart days={days} totals={totals} name={title} />
+          <FlowChart days={days} totals={totals} name={title} chosen={chosen} onChoose={onChoose} />
           <DailyTable days={days} baseClose={data.baseClose} comparable={data.sharesComparable} />
         </>
       ) : (
@@ -238,9 +245,11 @@ function Result({ data }: { data: InvestorFlowData }) {
 function Notices({ data }: { data: InvestorFlowData }) {
   const { days, shorter, missing, failed } = data;
   const list: string[] = [];
-  if (failed.includes("history")) list.push("과거 자료를 모두 받지 못해 기간이 짧거나 빠진 날이 있을 수 있습니다. 잠시 후 다시 열어 주세요.");
+  if (failed.includes("history")) list.push(
+      `지금은 과거 자료를 받지 못했습니다. ${ymd(data.requestedStart)}부터 고르셨지만 아래 합계는 ${ymd(days[0].date)}부터 더한 값이고, 중간에 빠진 날이 있을 수 있습니다. 잠시 후 다시 열어 주세요.`
+    );
   if (failed.includes("recent")) list.push(`최근 자료를 받지 못해 ${md(days[days.length - 1].date)}까지만 보여 드립니다.`);
-  if (shorter)
+  if (shorter && !failed.includes("history"))
     list.push(
       `고르신 기간 가운데 ${ymd(days[0].date)}부터의 자료만 있습니다. 아래 합계도 그날부터 더했습니다. ` +
         (data.queued
@@ -310,7 +319,7 @@ function Totals({ totals, comparable }: { totals: Record<Subject, FlowTotal | nu
           {comparable && <span className="block whitespace-nowrap text-xs text-muted-foreground">{shares(t.shares)}주</span>}
         </span>
         <span className="col-span-3 mt-0.5 whitespace-nowrap text-xs tabular-nums text-muted-foreground sm:col-span-1 sm:mt-0 sm:text-right">
-          산 날 {t.buyDays}일 · 판 날 {t.sellDays}일
+          더 산 날 {t.buyDays} · 더 판 날 {t.sellDays}
         </span>
       </li>
     );

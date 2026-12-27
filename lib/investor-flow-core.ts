@@ -69,19 +69,22 @@ export function blankEmptyDay(d: FlowDay): FlowDay {
 
 /**
  * 주식 수를 날짜끼리 비교해도 되는가.
- * 종가는 분할·병합을 반영한 수정주가인데 수량은 그날의 원래 수량이라, 분할이 있던 종목은
- * 금액 ÷ 수량이 종가와 크게 어긋난다. 그런 날이 하나라도 있으면(거래가 충분한 날만 본다) false.
+ * 종가는 분할·병합·무상증자를 반영한 수정주가인데 수량은 그날의 원래 수량이라, 그런 일이 있던 종목은
+ * (금액 ÷ 수량 ÷ 종가)의 수준이 어느 날을 기점으로 바뀐다. 하루 값은 흔들리므로 10일씩 묶은
+ * 가운데 값끼리 견줘, 가장 큰 것과 작은 것이 12% 넘게 다르면 false.
  */
 export function sharesComparable(days: FlowDay[]): boolean {
-  let off = 0;
+  const ratios: number[] = [];
   for (const d of days) {
     const f = [d.foreign, d.institution, d.individual].reduce<Flow>((a, b) => (b && (!a || Math.abs(b[1]) > Math.abs(a[1])) ? b : a), null);
-    // 순매수가 작은 날은 산 값과 판 값의 차이 때문에 비율이 흔들린다
+    // 순매수가 작은 날은 산 값과 판 값의 차이 때문에 비율이 크게 흔들린다
     if (!f || !d.close || Math.abs(f[1]) < 1e8 || f[0] === 0) continue;
     const r = f[1] / f[0] / d.close;
-    if (r < 0.6 || r > 1.6) off++;
+    if (r > 0) ratios.push(r);
   }
-  return off < 3;
+  const mids: number[] = [];
+  for (let i = 0; i + 10 <= ratios.length; i += 10) mids.push(ratios.slice(i, i + 10).sort((x, y) => x - y)[5]);
+  return mids.length < 2 ? ratios.length === 0 || mids.every((m) => m > 0.88 && m < 1.12) : Math.max(...mids) / Math.min(...mids) <= 1.12;
 }
 
 /**
@@ -249,10 +252,12 @@ export function fullDates(rows: Map<string, ScanRow[]>): string[] {
 export function scanStocks(
   rows: Map<string, ScanRow[]>,
   info: Record<string, { name: string; cap: number }>,
+  /** 거래일 (오름차순). 마지막 11일을 쓴다 */
+  tradingDates = fullDates(rows),
   now = new Date()
 ): ScanResult | null {
   // 10거래일 + 등락률의 출발점이 되는 직전 거래일 하루
-  const dates = fullDates(rows).slice(-(SCAN_DAYS + 1));
+  const dates = tradingDates.slice(-(SCAN_DAYS + 1));
   if (dates.length < SCAN_DAYS + 1) return null;
   let checked = 0;
   let excluded = 0;

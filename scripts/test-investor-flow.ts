@@ -4,6 +4,7 @@ import {
   blankEmptyDay, flowOf, groupDays, isRealDate, kstDate, mergeDays, monthsBefore, scanStocks, sharesComparable, streakOf, totalOf,
   type Flow, type FlowDay, type ScanRow,
 } from "../lib/investor-flow-core";
+import { won, wonTick } from "../app/investor-flow/format";
 
 const f = (v: number): Flow => [v / 100, v];
 const day = (date: string, a: number, b: number, c: number, close: number | null = 100): FlowDay => ({
@@ -41,10 +42,18 @@ const g = groupDays([day("2026-01-02", 1, 1, 1, 10), day("2026-01-05", 2, 2, 2, 
 assert.deepEqual(g.map((r) => [r.from, r.date, r.foreign![1], r.close]), [["2026-01-02", "2026-01-02", 1, 10], ["2026-01-05", "2026-01-09", 5, 12], ["2026-02-02", "2026-02-02", 4, 13]]);
 assert.deepEqual(groupDays([day("2026-01-02", 1, 1, 1), z, day("2026-02-02", 4, 4, 4)], "month").map((r) => r.foreign![1]), [1, 4]);
 
-// 분할된 종목은 주식 수를 견주지 않는다
-const flow = (shares: number, value: number): FlowDay => ({ ...day("x", 0, 0, 0, 1000), foreign: [shares, value] });
-assert.equal(sharesComparable(Array(5).fill(flow(200_000, 200_000_000))), true);
-assert.equal(sharesComparable(Array(5).fill(flow(1_000_000, 200_000_000))), false);
+// 분할·무상증자가 있던 종목은 주식 수를 견주지 않는다
+const flow = (k: number, noise = 0): FlowDay => ({ ...day("x", 0, 0, 0, 1000), foreign: [2_000_000, 2_000_000_000 * k * (1 + noise)] });
+const run = (k: number, n: number) => Array.from({ length: n }, (_, i) => flow(k, [0.03, -0.02, 0.01, -0.04, 0.02][i % 5]));
+assert.equal(sharesComparable(run(1, 60)), true);
+assert.equal(sharesComparable([...run(0.2, 30), ...run(1, 30)]), false); // 1주를 5주로
+assert.equal(sharesComparable([...run(0.68, 30), ...run(1, 30)]), false); // 삼성바이오로직스 2025-11
+assert.equal(sharesComparable([...run(1.3, 30), ...run(1, 30)]), false);
+assert.equal(sharesComparable([flow(3), ...run(1, 60), flow(0.3)]), true); // 하루 이틀 튀는 값에는 흔들리지 않는다
+
+// 눈금 글자
+assert.deepEqual([1e8, 1e9, 1e10, -5e11, 2.5e12, 1e14, 2.5e9, 0, 5e7].map(wonTick), ["1억", "10억", "100억", "-5,000억", "2.5조", "100조", "25억", "0", "5,000만"]);
+assert.deepEqual([-4.53e12, 99.96e10, 8.7e8, 9.96e8, 3000].map(won), ["-4.53조", "+1.00조", "+8.7억", "+10억", "0"]);
 
 // 조건 검색
 const dates = Array.from({ length: 11 }, (_, i) => `2026-12-${String(i + 1).padStart(2, "0")}`);

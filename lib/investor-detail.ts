@@ -155,6 +155,8 @@ export async function fetchInvestorDetailPage(
         "Content-Type": "application/json",
       },
       cache: "no-store",
+      // 응답이 오지 않는 종목 하나가 전체 수집 시간을 다 쓰지 않게 한다
+      signal: AbortSignal.timeout(10_000),
     }
   );
   const j = (await res.json().catch(() => ({}))) as {

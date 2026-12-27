@@ -32,7 +32,7 @@ export function DailyTable({ days, baseClose, comparable }: { days: FlowDay[]; b
   }, [days, unit, baseClose]);
   const inShares = byShares && comparable;
   const label = (r: { from: string; date: string }) =>
-    unit === "month" ? r.date.slice(0, 7).replace("-", ".") : unit === "week" ? `${dot(r.from.slice(5))}~${dot(r.date.slice(5))}` : dot(r.date.slice(5));
+    unit === "month" ? `${r.date.slice(0, 7).replace("-", ".")}${r.from === days[0].date && Number(r.from.slice(8)) > 5 ? ` (${Number(r.from.slice(8))}일부터)` : ""}` : unit === "week" ? `${dot(r.from.slice(5))}~${dot(r.date.slice(5))}` : dot(r.date.slice(5));
   const long = days[0].date.slice(0, 4) !== days[days.length - 1].date.slice(0, 4);
 
   return (
@@ -63,7 +63,10 @@ export function DailyTable({ days, baseClose, comparable }: { days: FlowDay[]; b
           )}
         </div>
       </div>
-      <p className="mt-2 text-sm text-muted-foreground">단위: {inShares ? "주" : "억원"}</p>
+      <p className="mt-2 text-sm text-muted-foreground">
+        단위: {inShares ? "주" : "억원"}
+        <span className="sm:hidden">{inShares && " · 옆으로 밀어 볼 수 있습니다"} · 기타법인은 화면을 가로로 돌리면 보입니다</span>
+      </p>
       <div className="mt-1 overflow-x-auto rounded-xl border border-border bg-card" tabIndex={0} role="region" aria-label="날짜별 순매수 표">
         <table className="w-full whitespace-nowrap text-[13px] tabular-nums sm:text-sm">
           <thead className="bg-muted/50 text-xs text-muted-foreground">

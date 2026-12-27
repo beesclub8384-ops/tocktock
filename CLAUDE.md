@@ -370,7 +370,7 @@ Cron(8개): refresh-credit(평일 01:00 UTC), virtual-trading-scan(평일 07:00)
 투자자 동향 추적(/investor-flow): 한 종목을 외국인·기관·개인·기타법인이 얼마나 사고팔았는지 주가와 함께 보여 주는 화면(2026-12-27 전면 점검, 기록 `docs/investor-flow-audit-20261227.md`).
 - 과거는 Supabase `investor_detail_daily`(약 830종목, 2023-12-01부터, 금액 = 백만원), 최근 30거래일은 KIS 가 우선. 당일 값은 확정 전이라 쓰지 않는다. Redis 누적분(`investor-flow:archive:*`)은 Supabase 장애 때의 예비 + 조건 검색의 가장 최근 하루용.
 - ⚠ 고른 기간보다 자료가 짧거나 중간이 비면 반드시 화면에 적는다(`shorter`, `missing`). 말없이 짧은 합계를 보여 주던 것이 이번에 고친 가장 큰 문제다.
-- 기타법인 = 외국인+기관+개인 합의 반대쪽(계산값). 세 주체가 모두 0인 날은 거래정지·자료 없음이라 "순매수 0"으로 세지 않는다. 종가는 수정주가, 수량은 원래 수량이라 분할 종목은 주식 수를 숨긴다.
+- 기타법인 = 외국인+기관+개인 합의 반대쪽(계산값). 세 주체가 모두 0인 날은 거래정지·자료 없음이라 "순매수 0"으로 세지 않는다. 종가는 수정주가, 수량은 원래 수량이라 분할·무상증자가 있던 종목은 주식 수를 숨긴다(`sharesComparable`).
 - 계산 규칙은 `lib/investor-flow-core.ts`(순수 함수). 바꾸면 `npx tsx scripts/test-investor-flow.ts` 를 돌린다.
 - 조건 검색(외국인·기관은 사고 개인은 판 종목, `lib/accumulation-scan.ts`)은 이후 수익을 예측하지 못했다(위 기록의 과거 시험). "매집", "세력", "신호"라고 쓰지 않는다.
 - cron: 대형주 21시대 → 중소형주 22시대 → 과거 채우기 `/api/cron/investor-detail-backfill` 23시대(평일, KST). 마지막 것은 목록에서 빠져 멈춘 종목을 이어 받고, 새로 들어온 종목과 찾아본 종목(최대 150개)의 과거를 채운다. 상태는 Redis `investor-detail:backfill-status`.

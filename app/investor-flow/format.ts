@@ -22,6 +22,14 @@ export function wonAbs(v: number): string {
 const sign = (v: number, text: string) => (text === "0" ? "0" : `${v < 0 ? "-" : "+"}${text}`);
 export const won = (v: number) => sign(v, wonAbs(v));
 
+/** 눈금: 100억, 2.5조, -5,000억 (필요 없는 소수점 0은 뺀다) */
+export function wonTick(v: number): string {
+  const a = Math.abs(v);
+  if (a < 1) return "0";
+  const [n, u] = a >= 1e12 ? [a / 1e12, "조"] : a >= 1e8 ? [a / 1e8, "억"] : [a / 1e4, "만"];
+  return `${v < 0 ? "-" : ""}${Number(n.toFixed(2)).toLocaleString("ko-KR")}${u}`;
+}
+
 /** 표에 쓰는 억원 숫자 (단위 없이). 10억 미만은 소수 한 자리 */
 export function eok(v: number): string {
   const a = Math.abs(v) / 1e8;
@@ -49,6 +57,6 @@ export function josa(word: string, pair: "은는" | "을를" | "이가"): string
 }
 
 export const pill = (on: boolean) =>
-  `inline-flex min-h-10 items-center rounded-full border px-3.5 text-sm transition-colors ${
+  `inline-flex min-h-10 items-center rounded-full border px-3.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground ${
     on ? "border-foreground bg-foreground text-background" : "border-border hover:bg-muted"
   }`;

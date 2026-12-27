@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { flowOf, type FlowDay, type FlowTotal, type Subject } from "@/lib/investor-flow-core";
-import { dot, price, SUBJECT_LABEL, tone, won, wonAbs } from "./format";
+import { dot, price, SUBJECT_LABEL, tone, won, wonTick } from "./format";
 
 /**
  * 위: 주가, 아래: 누적 순매수 금액. 날짜 축을 같이 쓴다.
@@ -15,9 +15,14 @@ const LINES = [
   { s: "individual", c: "#d97706", dash: undefined },
   { s: "other", c: "#7a7a74", dash: "5 4" },
 ] as const;
-type LineId = (typeof LINES)[number]["s"];
+export type LineId = (typeof LINES)[number]["s"];
 
+/** 읽기 좋은 눈금. 적어도 두 개가 나오도록 간격을 줄인다 */
 function niceTicks(lo: number, hi: number, n: number): number[] {
+  const out = ticksBy(lo, hi, n);
+  return out.length < 2 && n < 12 ? niceTicks(lo, hi, n + 2) : out;
+}
+function ticksBy(lo: number, hi: number, n: number): number[] {
   const span = hi - lo || Math.abs(hi) || 1;
   const raw = span / n;
   const e = 10 ** Math.floor(Math.log10(raw));
@@ -27,15 +32,23 @@ function niceTicks(lo: number, hi: number, n: number): number[] {
   return out;
 }
 
-export function FlowChart({ days, totals, name }: { days: FlowDay[]; totals: Record<Subject, FlowTotal | null>; name: string }) {
+export function FlowChart({ days, totals, name, chosen, onChoose }: {
+  days: FlowDay[];
+  totals: Record<Subject, FlowTotal | null>;
+  name: string;
+  /** 사용자가 고른 선. 고르지 않았으면 null (기간을 바꿔도 남도록 바깥에서 들고 있다) */
+  chosen: Record<LineId, boolean> | null;
+  onChoose: (on: Record<LineId, boolean>) => void;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [at, setAt] = useState<number | null>(null);
-  const [on, setOn] = useState<Record<LineId, boolean>>(() => {
+  const auto = useMemo((): Record<LineId, boolean> => {
     // 기타법인은 다른 주체만큼 클 때만 처음부터 켠다 (자사주 매입처럼 흐름의 주인공일 때)
     const max = Math.max(...(["foreign", "institution", "individual"] as const).map((s) => Math.abs(totals[s]?.value ?? 0)));
     return { foreign: true, institution: true, individual: true, other: Math.abs(totals.other?.value ?? 0) >= max * 0.3 };
-  });
+  }, [totals]);
+  const on = chosen ?? auto;
 
   useEffect(() => {
     const el = box.current;
@@ -112,12 +125,14 @@ export function FlowChart({ days, totals, name }: { days: FlowDay[]; totals: Rec
     setAt(Math.max(0, Math.min(n - 1, Math.round(((px - L) / (width - L - R)) * (n - 1)))));
   };
   const keys = (e: KeyboardEvent) => {
-    const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (e.key === "Escape") return setAt(null);
+    const d = { ArrowLeft: -1, ArrowRight: 1, Home: -n, End: n }[e.key];
     if (!d) return;
     e.preventDefault();
     setAt((i) => Math.max(0, Math.min(n - 1, (i ?? n - 1) + d)));
   };
-  const i = at ?? n - 1;
+  const i = Math.min(at ?? n - 1, n - 1); // 기간을 바꾸면 날 수가 줄 수 있다
+  const any = LINES.some((l) => on[l.s]);
   const day = days[i];
 
   return (
@@ -130,8 +145,8 @@ export function FlowChart({ days, totals, name }: { days: FlowDay[]; totals: Rec
             key={l.s}
             type="button"
             aria-pressed={on[l.s]}
-            onClick={() => setOn((o) => ({ ...o, [l.s]: !o[l.s] }))}
-            className={`inline-flex min-h-10 items-center gap-2 rounded-full border px-3.5 text-sm ${on[l.s] ? "border-foreground/60" : "border-border text-muted-foreground line-through decoration-1"}`}
+            onClick={() => onChoose({ ...on, [l.s]: !on[l.s] })}
+            className={`inline-flex min-h-10 items-center gap-2 rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground border px-3.5 text-sm ${on[l.s] ? "border-foreground/60" : "border-border text-muted-foreground line-through decoration-1"}`}
           >
             <svg width="16" height="4" aria-hidden>
               <line x1="0" x2="16" y1="2" y2="2" stroke={l.c} strokeWidth="3" strokeDasharray={l.dash} opacity={on[l.s] ? 1 : 0.4} />
@@ -163,9 +178,9 @@ export function FlowChart({ days, totals, name }: { days: FlowDay[]; totals: Rec
             className="block touch-pan-y select-none outline-none focus-visible:ring-2 focus-visible:ring-ring"
             role="img"
             tabIndex={0}
-            aria-label={`${name} ${dot(days[0].date)}부터 ${dot(days[n - 1].date)}까지 주가와 누적 순매수 차트. 마지막 날 누적: ${LINES.filter((l) => on[l.s])
+            aria-label={`${name} ${dot(days[0].date)}부터 ${dot(days[n - 1].date)}까지 주가와 누적 순매수 차트.${any ? " 마지막 날 누적: " : ""}${LINES.filter((l) => on[l.s])
               .map((l) => `${SUBJECT_LABEL[l.s]} ${won(cum[l.s][n - 1])}원`)
-              .join(", ")}. 좌우 화살표로 날짜를 옮길 수 있습니다.`}
+              .join(", ")}${any ? "." : ""} 좌우 화살표로 날짜를 옮길 수 있습니다.`}
             onPointerMove={move}
             onPointerDown={move}
             onPointerLeave={(e) => e.pointerType === "mouse" && setAt(null)}
@@ -182,11 +197,14 @@ export function FlowChart({ days, totals, name }: { days: FlowDay[]; totals: Rec
                 </g>
               ))}
               <text x={0} y={top2 - 14} className="fill-foreground" fontWeight={600}>누적 순매수 (원)</text>
-              {niceTicks(v.f[0], v.f[1], 4).map((t) => (
+              {!any && (
+                <text x={(L + width - R) / 2} y={top2 + H2 / 2 - 12} textAnchor="middle">위에서 투자자를 하나 이상 골라 주세요.</text>
+              )}
+              {(any ? niceTicks(v.f[0], v.f[1], 4) : [0]).map((t) => (
                 <g key={t}>
                   <line x1={L} x2={width - R} y1={yf(t)} y2={yf(t)} className={Math.abs(t) < 1 ? "stroke-foreground/50" : "stroke-border"} />
                   <text x={L - 6} y={yf(t) + 4} textAnchor="end">
-                    {Math.abs(t) < 1 ? "0" : `${t < 0 ? "-" : ""}${wonAbs(t).replace(/\.?0+(?=[조억])/, "")}`}
+                    {wonTick(t)}
                   </text>
                 </g>
               ))}

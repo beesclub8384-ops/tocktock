@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { SCAN_DAYS, SCAN_MIN_RATIO, type ScanResult } from "@/lib/investor-flow-core";
 import { md, pct, pill, tone, won, wonAbs } from "./format";
 
 const SORTS = [
   { id: "quiet", label: "주가가 덜 움직인 순" },
-  { id: "ratio", label: "많이 산 순" },
+  { id: "ratio", label: "시가총액에 비해 많이 산 순" },
 ] as const;
 const FIRST = 9;
 
@@ -15,6 +16,7 @@ export function ScanList() {
   const [scan, setScan] = useState<ScanResult | "failed" | null>(null);
   const [sort, setSort] = useState<(typeof SORTS)[number]["id"]>("quiet");
   const [limit, setLimit] = useState(FIRST);
+  const period = useSearchParams().get("p") ?? "3";
 
   useEffect(() => {
     const ac = new AbortController();
@@ -36,8 +38,8 @@ export function ScanList() {
     <section className="mt-14">
       <h2 className="text-xl font-bold tracking-tight">외국인·기관은 사고 개인은 판 종목</h2>
       <p className="mt-1 max-w-3xl text-[15px] leading-relaxed text-muted-foreground">
-        시가총액 1,000억~1조원 종목 가운데, 최근 {SCAN_DAYS}거래일 동안 외국인과 기관이 각각 순매수했고 둘을 합친 금액이 시가총액의 {SCAN_MIN_RATIO}% 이상이며 개인은 순매도한 종목입니다.{" "}
-        <b className="text-foreground">앞으로 오른다는 뜻이 아닙니다.</b> 비슷한 조건을 3년치로 시험했을 때 그 뒤 수익이 평균보다 낫지 않았습니다.
+        시가총액 1,000억~1조원이고 거래가 활발한 종목 가운데, 최근 {SCAN_DAYS}거래일 동안 외국인과 기관이 각각 순매수했고 둘을 합친 금액이 시가총액의 {SCAN_MIN_RATIO}% 이상이며 개인은 순매도한 종목입니다.{" "}
+        <b className="text-foreground">앞으로 오른다는 뜻이 아닙니다.</b> 비슷한 조건을 3년치로 시험했을 때, 그 뒤 수익이 평균보다 뚜렷하게 낫지 않았습니다.
       </p>
       {scan === null && <div className="mt-4 h-48 animate-pulse rounded-xl bg-muted" role="status" aria-label="종목을 불러오고 있습니다" />}
       {scan === "failed" && <p className="mt-4 rounded-xl border border-border p-4 text-[15px]">지금은 이 목록을 불러오지 못했습니다. 잠시 후 다시 열어 주세요.</p>}
@@ -61,8 +63,7 @@ export function ScanList() {
                 {list.slice(0, limit).map((s) => (
                   <li key={s.code}>
                     <Link
-                      href={`/investor-flow?code=${s.code}&p=3`}
-                      onClick={() => window.scrollTo({ top: 0 })}
+                      href={`/investor-flow?code=${s.code}&p=${period}`}
                       className="block h-full rounded-xl border border-border bg-card p-4 transition-colors hover:border-foreground/50"
                     >
                       <span className="flex items-baseline justify-between gap-3">

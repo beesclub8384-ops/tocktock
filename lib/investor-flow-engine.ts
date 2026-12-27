@@ -59,7 +59,7 @@ async function loadRecent(code: string): Promise<FlowDay[]> {
   const cached = await redis.get<FlowDay[]>(key).catch(() => null);
   if (cached) return cached;
   const days = (await fetchKisInvestorTrend(code)).filter((r) => r.date <= yesterday && r.close).map(toDay);
-  await redis.set(key, days, { ex: RECENT_TTL_SEC }).catch(() => {});
+  await redis.set(key, days, { ex: days.length > 0 ? RECENT_TTL_SEC : 600 }).catch(() => {});
   return days;
 }
 

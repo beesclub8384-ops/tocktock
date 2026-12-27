@@ -10,7 +10,7 @@ import { redis } from "@/lib/redis";
 import { loadArchive } from "@/lib/investor-flow-archive";
 import { stockNames } from "@/lib/investor-flow-names";
 import { loadDatesByCode, loadTradingDates } from "@/lib/investor-flow-store";
-import { kstDate, SCAN_DAYS, scanStocks, type ScanResult } from "@/lib/investor-flow-core";
+import { fullDates, kstDate, SCAN_CAP_MAX, SCAN_CAP_MIN, SCAN_DAYS, scanStocks, type ScanResult, type ScanRow } from "@/lib/investor-flow-core";
 
 const RESULT_KEY = "accumulation-scan:v2";
 const RESULT_TTL_SEC = 14 * 24 * 60 * 60;
@@ -25,23 +25,32 @@ export async function runScan(): Promise<ScanResult> {
   const yesterday = kstDate(-1);
   const dates = (await loadTradingDates(kstDate(-45), yesterday)).slice(-(SCAN_DAYS + 3));
   if (dates.length === 0) throw new Error("거래일 자료가 없음");
-  const rows = await loadDatesByCode(dates);
+  const inRange = (c: string) => !!info[c] && info[c].cap >= SCAN_CAP_MIN && info[c].cap <= SCAN_CAP_MAX;
+  const rows = new Map([...(await loadDatesByCode(dates))].filter(([c]) => inRange(c)));
+  const tradingDates = fullDates(rows);
 
+  // 새벽에 받아 둔 더 최근 날을 잇는다
   const lastStored = dates[dates.length - 1];
   const codes = [...rows.keys()];
+  const fresh = new Map<string, number>();
+  let tracked = 0;
   for (let i = 0; i < codes.length; i += ARCHIVE_BATCH) {
     await Promise.all(
       codes.slice(i, i + ARCHIVE_BATCH).map(async (code) => {
-        const blob = await loadArchive(code);
-        for (const e of blob?.entries ?? [])
-          if (e.date > lastStored && e.date <= yesterday && e.foreignValue != null && e.institutionValue != null && e.individualValue != null)
-            rows.get(code)!.push({ date: e.date, close: e.close, foreign: e.foreignValue, institution: e.institutionValue, individual: e.individualValue });
+        const entries = (await loadArchive(code))?.entries ?? [];
+        if (entries.some((e) => e.date === lastStored)) tracked++;
+        for (const e of entries) {
+          if (e.date <= lastStored || e.date > yesterday || e.foreignValue == null || e.institutionValue == null || e.individualValue == null) continue;
+          const row: ScanRow = { date: e.date, close: e.close, foreign: e.foreignValue, institution: e.institutionValue, individual: e.individualValue };
+          rows.get(code)!.push(row);
+          fresh.set(e.date, (fresh.get(e.date) ?? 0) + 1);
+        }
       })
     );
   }
-  // 새벽 수집은 중소형주만 하므로, 거래일은 조사 대상(시가총액 범위) 종목끼리 센다
-  const target = new Map([...rows].filter(([c]) => info[c] && info[c].cap <= 1e12));
-  const result = scanStocks(target, info);
+  // 새벽 수집은 추적 목록만 하므로, 다 들어왔는지는 그 목록끼리 센다 (전체로 세면 최신 하루가 버려질 수 있다)
+  for (const d of [...fresh.keys()].sort()) if (tracked >= 100 && fresh.get(d)! >= tracked * 0.9) tradingDates.push(d);
+  const result = scanStocks(rows, info, tradingDates);
   if (!result || result.checked < 100) throw new Error(`살펴본 종목이 너무 적음: ${result?.checked ?? 0}`);
   await redis.set(RESULT_KEY, result, { ex: RESULT_TTL_SEC });
   return result;
