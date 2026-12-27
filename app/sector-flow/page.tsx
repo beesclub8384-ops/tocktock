@@ -79,7 +79,7 @@ export default async function SectorFlowPage() {
   const weeks: FlowWeek[] = res.weeks.map((w, j) => ({
     end: w.end,
     days: w.tradingDays,
-    open: j === res.weeks.length - 1 && !weekFinished(w.end, closedAt),
+    open: j === res.weeks.length - 1 && (snap.marketLate || !weekFinished(w.end, closedAt)),
   }));
   const lastWeek = weeks[weeks.length - 1];
   const prevWeekEnd = weeks.length >= 2 ? weeks[weeks.length - 2].end : res.windowBase;
