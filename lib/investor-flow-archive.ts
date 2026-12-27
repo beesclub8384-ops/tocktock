@@ -14,7 +14,6 @@
  */
 
 import { redis } from "@/lib/redis";
-import type { KisInvestorDailyEntry } from "@/lib/kis-client";
 
 export interface ArchiveEntry {
   /** YYYY-MM-DD (KST) */
@@ -31,11 +30,16 @@ export interface ArchiveEntry {
   individualValue: number | null;
 }
 
-interface ArchiveBlob {
+export interface ArchiveBlob {
   symbol: string;
   entries: ArchiveEntry[];
   updatedAt: string;
+  /** 3년치 보관소(Supabase)로 빈 날을 채운 시각. 없으면 아직 채운 적이 없다 */
+  backfilledAt?: string;
 }
+
+/** 이 저장소가 시작된 날. 빈 날은 이 날짜부터 채운다 (용량 때문에 더 과거는 넣지 않는다) */
+export const ARCHIVE_START_DATE = "2026-03-19";
 
 const KEY = (symbol: string) => `investor-flow:archive:${symbol}`;
 /** TTL 5년 — 주기적 갱신으로 사실상 영구 보관, 추적 중단 종목은 자연 소멸 */
@@ -65,59 +69,56 @@ export async function loadArchiveRange(
 }
 
 /**
- * 새 KIS 응답을 archive에 병합 저장.
- * - 기존 날짜는 새 값으로 덮어씀 (KIS 데이터가 후일 보정될 수 있으므로)
- * - 결과는 날짜 오름차순 정렬
- * 반환: { added, updated, total } 카운트
+ * 빈 날을 채워야 하는가.
+ *  - 한 번도 채운 적이 없거나
+ *  - 마지막 저장일과 이번에 받은 첫날 사이가 끊겨 있으면 (KIS는 최근 30거래일만 준다) 채운다.
  */
-export async function appendArchive(
-  symbol: string,
-  rows: KisInvestorDailyEntry[]
-): Promise<{ added: number; updated: number; total: number }> {
-  const code = symbol.replace(/\.[A-Z]{2,3}$/, "").trim();
-  if (!/^\d{6}$/.test(code)) {
-    throw new Error(`invalid symbol: ${symbol}`);
-  }
-  if (rows.length === 0) {
-    const existing = await loadArchive(code);
-    return { added: 0, updated: 0, total: existing?.entries.length ?? 0 };
-  }
+export function needsBackfill(
+  existing: ArchiveBlob | null,
+  incoming: { date: string }[]
+): boolean {
+  if (incoming.length === 0) return false;
+  if (!existing?.backfilledAt || existing.entries.length === 0) return true;
+  const firstIncoming = incoming.reduce((m, r) => (r.date < m ? r.date : m), incoming[0].date);
+  const lastExisting = existing.entries.reduce((m, r) => (r.date > m ? r.date : m), "");
+  return lastExisting < firstIncoming;
+}
 
-  const existing = await loadArchive(code);
-  const map = new Map<string, ArchiveEntry>();
-  for (const e of existing?.entries ?? []) map.set(e.date, e);
-
+/**
+ * 저장분·보충분·새 응답을 합친다 (순수 함수).
+ * 같은 날짜가 겹치면 새 KIS 응답 > 기존 저장분 > 보충분 순으로 쓴다
+ * (KIS 값은 나중에 정정될 수 있어 새 응답이 우선, 보충분은 빈 날에만 들어간다).
+ */
+export function mergeArchive(
+  existing: ArchiveEntry[],
+  incoming: ArchiveEntry[],
+  backfill: ArchiveEntry[] = []
+): { entries: ArchiveEntry[]; added: number; updated: number; backfilled: number } {
+  const map = new Map(existing.map((e) => [e.date, e]));
   let added = 0;
   let updated = 0;
-  for (const r of rows) {
-    const next: ArchiveEntry = {
-      date: r.date,
-      close: r.close,
-      foreignShares: r.foreignShares,
-      institutionShares: r.institutionShares,
-      individualShares: r.individualShares,
-      foreignValue: r.foreignValue,
-      institutionValue: r.institutionValue,
-      individualValue: r.individualValue,
-    };
-    if (map.has(r.date)) {
-      updated++;
-    } else {
-      added++;
-    }
-    map.set(r.date, next);
+  let backfilled = 0;
+  for (const r of incoming) {
+    if (map.has(r.date)) updated++;
+    else added++;
+    map.set(r.date, r);
   }
+  for (const r of backfill) {
+    if (map.has(r.date)) continue;
+    map.set(r.date, r);
+    backfilled++;
+  }
+  const entries = [...map.values()].sort((a, b) => a.date.localeCompare(b.date));
+  return { entries, added, updated, backfilled };
+}
 
-  const entries = Array.from(map.values()).sort((a, b) =>
-    a.date.localeCompare(b.date)
-  );
-  const blob: ArchiveBlob = {
-    symbol: code,
-    entries,
-    updatedAt: new Date().toISOString(),
-  };
-  await redis.set(KEY(code), blob, { ex: TTL_SEC });
-  return { added, updated, total: entries.length };
+/** 저장분을 읽는다. 읽기 오류를 "없음"으로 바꾸지 않는다 — 덮어쓰면 과거가 사라지기 때문 */
+export async function readArchiveStrict(code: string): Promise<ArchiveBlob | null> {
+  return (await redis.get<ArchiveBlob>(KEY(code))) ?? null;
+}
+
+export async function saveArchive(blob: ArchiveBlob): Promise<void> {
+  await redis.set(KEY(blob.symbol), blob, { ex: TTL_SEC });
 }
 
 export interface TrackingMetadata {

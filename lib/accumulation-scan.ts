@@ -5,7 +5,7 @@
  * 산출: 외국인+기관 누적 매수가 시총 0.5% 이상이면서 개인은 순매도인 종목 목록.
  *       가격이 거의 안 움직인 순서(|가격변동률| 오름차순)로 정렬 — "조용한 매집" 우선.
  *
- * 실행: 매일 KST 07:00 (월~금) cron으로 갱신, Redis에 26시간 TTL로 저장.
+ * 실행: 매일 KST 07:00 (월~금) cron으로 갱신, Redis에 7일 TTL로 저장.
  *
  * 단위 일관: 모든 금액은 원(₩). priceChange/accumulationRatio는 % 단위.
  */
@@ -39,7 +39,8 @@ export interface AccumulationScanResult {
 }
 
 const RESULT_KEY = "accumulation-scan:v1";
-const RESULT_TTL_SEC = 26 * 60 * 60; // 26h — 매일 cron 갱신을 살짝 넘기는 안전치
+// 7일 — 주말·연휴에는 새로 만들지 않으므로, 그동안 마지막 결과를 기준일과 함께 보여 준다
+const RESULT_TTL_SEC = 7 * 24 * 60 * 60;
 
 const WINDOW_DAYS = 10;
 const ACCUMULATION_RATIO_MIN = 0.3; // %

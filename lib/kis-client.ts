@@ -412,14 +412,16 @@ function safeNum(v: string | undefined): number {
  * 기본 30거래일. KIS API 한계로 그 이상은 네이버 fallback 필요.
  */
 export async function fetchKisInvestorTrend(
-  symbol6: string
+  symbol6: string,
+  /** 여러 종목을 연달아 받을 때 토큰을 한 번만 읽고 넘겨 쓴다 (없으면 여기서 읽는다) */
+  knownToken?: string
 ): Promise<KisInvestorDailyEntry[]> {
   const code = symbol6.replace(/\.[A-Z]{2,3}$/, "").trim();
   if (!/^\d{6}$/.test(code)) {
     throw new Error(`invalid Korean stock code: ${symbol6}`);
   }
 
-  const token = await getKisToken();
+  const token = knownToken ?? (await getKisToken());
   const params = new URLSearchParams({
     FID_COND_MRKT_DIV_CODE: "J",
     FID_INPUT_ISCD: code,
@@ -437,6 +439,8 @@ export async function fetchKisInvestorTrend(
       custtype: "P",
       "Content-Type": "application/json",
     },
+    // 응답이 오지 않는 종목 하나가 전체 수집 시간을 다 쓰지 않게 한다
+    signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) {
     throw new Error(`KIS investor fetch HTTP ${res.status}`);
