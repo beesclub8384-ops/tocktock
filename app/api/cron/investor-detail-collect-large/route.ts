@@ -13,6 +13,8 @@ import { redis } from "@/lib/redis";
 import { INVESTOR_DETAIL_STATUS_LARGE_KEY } from "@/lib/investor-detail";
 import { loadLargeCapUniverse } from "@/lib/investor-detail-universe";
 import { runInvestorDetailCollect } from "@/lib/investor-detail-collect";
+import { peekStockUniverse } from "@/lib/stock-universe";
+import { ALWAYS_SHOW } from "@/lib/types/foreign-ownership";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -31,11 +33,14 @@ export async function GET(request: Request) {
 
   try {
     const uni = await loadLargeCapUniverse();
+    // 외국인 지분율 화면이 늘 보여 주는 종목은 시총이 줄어 두 목록에서 모두 빠져도 순매수를 이어서 모은다 (엔켐이 2026-12-10 에 끊겼다)
+    const mid = new Set((await peekStockUniverse()).symbols);
+    const extra = ALWAYS_SHOW.filter((c) => !mid.has(c) && !uni.symbols.includes(c));
     const status = await runInvestorDetailCollect({
       label: "large",
-      symbols: uni.symbols,
+      symbols: [...uni.symbols, ...extra],
       statusKey: INVESTOR_DETAIL_STATUS_LARGE_KEY,
-      note: `대형주 ${uni.symbols.length}개(코스피 ${uni.kospi}, 코스닥 ${uni.kosdaq}), 목록 계산 ${uni.computedAt}${uni.recomputed ? " (이번에 재계산)" : ""}${uni.note ? ` / ${uni.note}` : ""}`,
+      note: `대형주 ${uni.symbols.length}개(코스피 ${uni.kospi}, 코스닥 ${uni.kosdaq}) + 지분율 화면용 ${extra.length}개, 목록 계산 ${uni.computedAt}${uni.recomputed ? " (이번에 재계산)" : ""}${uni.note ? ` / ${uni.note}` : ""}`,
     });
     return NextResponse.json({ success: true, status });
   } catch (error) {

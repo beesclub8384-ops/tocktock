@@ -129,18 +129,27 @@ export function ForeignView({ initial }: { initial: ForeignList | null }) {
   const [list, setList] = useState(initial);
   const [failed, setFailed] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [round, setRound] = useState(0);
   const [market, setMarket] = useState<Market>(() => oneOf(sp.get("m"), MARKETS.map((m) => m.id), "all"));
   const [period, setPeriod] = useState<PeriodKey>(() => oneOf(sp.get("p"), PERIODS.map((p) => p.key), "m1"));
   const [sort, setSort] = useState<Sort>(() => oneOf(sp.get("s"), SORTS.map((s) => s.id), "cap"));
   const [query, setQuery] = useState("");
   const [shown, setShown] = useState(PAGE);
   const [now] = useState(() => Date.now());
-  const open = sp.get("t");
+  // 종목 창은 주소가 아니라 이 값으로 여닫는다. useSearchParams 는 늦게 바뀌거나 안 바뀌는 때가 있다
+  const [open, setOpen] = useState(() => sp.get("t"));
+
+  useEffect(() => {
+    const onPop = () => setOpen(new URLSearchParams(window.location.search).get("t"));
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
 
   // 저장된 목록이 없을 때만(첫 배포 직후 등) 화면에서 다시 부른다
   useEffect(() => {
     if (list) return;
     const ctl = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
     fetch("/api/foreign-ownership", { signal: ctl.signal })
       .then(async (r) => {
         const json = (await r.json().catch(() => null)) as (ForeignList & { error?: string }) | null;
@@ -148,10 +157,16 @@ export function ForeignView({ initial }: { initial: ForeignList | null }) {
         setList(json);
       })
       .catch((e: unknown) => {
-        if (!ctl.signal.aborted) setFailed(e instanceof Error && /[가-힣]/.test(e.message) ? e.message : "자료를 불러오지 못했습니다.");
+        if (ctl.signal.aborted) return;
+        // 다른 사람이 연 화면에서 모으는 중이면 조금 뒤 스스로 다시 부른다
+        if (e instanceof Error && e.message.includes("모으는 중") && attempt < 12) timer = setTimeout(() => setAttempt((n) => n + 1), 10_000);
+        else setFailed(e instanceof Error && /[가-힣]/.test(e.message) ? e.message : "자료를 불러오지 못했습니다.");
       });
-    return () => ctl.abort();
-  }, [list, attempt]);
+    return () => {
+      ctl.abort();
+      clearTimeout(timer);
+    };
+  }, [list, attempt, round]);
 
   /** 고른 조건을 주소에 남긴다. 종목 창은 뒤로 가기로 닫히게 새 기록으로 쌓는다 */
   const go = useCallback((patch: Record<string, string | null>, push = false) => {
@@ -165,8 +180,15 @@ export function ForeignView({ initial }: { initial: ForeignList | null }) {
     // 지금 state 를 그대로 넘기면 Next 가 자기 것으로 보고 useSearchParams 를 갱신하지 않는다
     else window.history.replaceState(null, "", url);
   }, []);
-  const openStock = useCallback((t: string) => go({ t }, true), [go]);
+  const openStock = useCallback(
+    (t: string) => {
+      setOpen(t);
+      go({ t }, true);
+    },
+    [go]
+  );
   const closeStock = useCallback(() => {
+    setOpen(null);
     if ((window.history.state as { foreignDialog?: boolean } | null)?.foreignDialog) window.history.back();
     else go({ t: null });
   }, [go]);
@@ -200,7 +222,8 @@ export function ForeignView({ initial }: { initial: ForeignList | null }) {
                 type="button"
                 onClick={() => {
                   setFailed(null);
-                  setAttempt((n) => n + 1);
+                  setAttempt(0);
+                  setRound((n) => n + 1);
                 }}
                 className="mt-4 min-h-11 rounded-md border border-border px-5 font-semibold hover:bg-accent"
               >
@@ -230,12 +253,17 @@ export function ForeignView({ initial }: { initial: ForeignList | null }) {
         <p className="mt-2 text-sm">
           <b>{dateText(list.lastDate, true)} 기준</b>
           <span className="text-muted-foreground"> · {list.stocks.length}종목 · </span>
-          <a href="#guide" className="underline underline-offset-4">
+          <button type="button" onClick={() => document.getElementById("guide")?.scrollIntoView({ behavior: "smooth" })} className="-my-3 py-3 underline underline-offset-4">
             보는 법
-          </a>
+          </button>
         </p>
       </header>
 
+      {open && !selected && (
+        <p role="status" className="mt-4 rounded-lg bg-muted/60 p-3 text-sm">
+          주소에 적힌 종목({open.slice(0, 12)})은 이 화면에서 다루지 않습니다. 아래에서 다른 종목을 골라 주세요.
+        </p>
+      )}
       {stale && (
         <p role="alert" className="mt-4 rounded-lg border-2 border-amber-500 bg-amber-500/10 p-3 text-sm">
           <b>갱신이 멈춘 것 같습니다.</b> 아래 숫자는 {dateText(list.lastDate, true)}까지의 값입니다.
@@ -282,7 +310,7 @@ export function ForeignView({ initial }: { initial: ForeignList | null }) {
           <input
             type="search"
             aria-label="종목 이름이나 코드로 찾기"
-            placeholder="종목 이름, 코드"
+            placeholder="종목 찾기"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value.slice(0, 40));
@@ -362,12 +390,12 @@ export function ForeignView({ initial }: { initial: ForeignList | null }) {
                   <th scope="col" className="px-3 py-2.5 text-left font-medium">종목</th>
                   <th scope="col" className="px-3 py-2.5 text-right font-medium">지분율</th>
                   {PERIODS.map((p) => (
-                    <th key={p.key} scope="col" className={`px-2 py-2.5 text-right font-medium ${p.key === period ? "bg-accent text-foreground" : ""}`}>
+                    <th key={p.key} scope="col" className={`px-2 py-2.5 text-right font-medium ${p.key !== period && (p.key === "w1" || p.key === "y1") ? "hidden xl:table-cell" : ""} ${p.key === period ? "bg-accent text-foreground" : ""}`}>
                       {p.label} <span className="font-normal">%p</span>
                     </th>
                   ))}
                   <th scope="col" className="px-3 py-2.5 text-right font-medium">{label} 순매수</th>
-                  <th scope="col" className="hidden px-3 py-2.5 text-right font-medium lg:table-cell">1년 흐름</th>
+                  <th scope="col" className="hidden px-3 py-2.5 text-right font-medium xl:table-cell">1년 흐름</th>
                 </tr>
               </thead>
               <tbody>
@@ -375,7 +403,7 @@ export function ForeignView({ initial }: { initial: ForeignList | null }) {
                   const note = mismatch(s.changes[period]);
                   return (
                     <tr key={s.ticker} onClick={() => openStock(s.ticker)} className="cursor-pointer border-t border-border hover:bg-accent/50">
-                      <td className="max-w-[15rem] px-3 py-2">
+                      <td className="max-w-[13rem] px-3 py-2">
                         <button type="button" onClick={(e) => { e.stopPropagation(); openStock(s.ticker); }} className="block max-w-full truncate rounded text-left font-semibold underline-offset-4 hover:underline focus-visible:outline-2">
                           {s.name}
                         </button>
@@ -388,12 +416,12 @@ export function ForeignView({ initial }: { initial: ForeignList | null }) {
                       </td>
                       <td className="px-3 py-2 text-right font-semibold tabular-nums">{s.ratio.toFixed(2)}%</td>
                       {PERIODS.map((p) => (
-                        <td key={p.key} className={`px-2 py-2 text-right ${p.key === period ? "bg-accent/50 font-semibold" : ""}`}>
+                        <td key={p.key} className={`px-2 py-2 text-right ${p.key !== period && (p.key === "w1" || p.key === "y1") ? "hidden xl:table-cell" : ""} ${p.key === period ? "bg-accent/50 font-semibold" : ""}`}>
                           <Diff v={s.changes[p.key]?.diff} />
                         </td>
                       ))}
                       <td className={`px-3 py-2 text-right tabular-nums ${tone(s.changes[period]?.eok)}`}>{moneyText(s.changes[period]?.eok)}</td>
-                      <td className="hidden px-3 py-2 lg:table-cell">
+                      <td className="hidden px-3 py-2 xl:table-cell">
                         <Spark data={s.spark} />
                       </td>
                     </tr>

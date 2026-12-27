@@ -36,7 +36,7 @@ export function moneyText(eok: number | null | undefined): string {
 /** 순매수로 설명되지 않는 급변일이 기간에 섞였으면 짧은 표시 */
 export function mismatch(c: PeriodChange | null): string | null {
   if (!c) return null;
-  if (c.oddCount > 0) return "매매 외 변화 포함";
+  if (c.oddCount > 0) return "매매 외 포함";
   return null;
 }
 

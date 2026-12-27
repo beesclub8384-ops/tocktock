@@ -70,7 +70,8 @@ async function fetchFlow(ticker: string): Promise<FlowRow[]> {
     .select("date,foreign_qty,foreign_amt")
     .eq("code", ticker)
     .order("date", { ascending: false })
-    .limit(1000); // Supabase 한 번 응답 한도. 약 4년치
+    .limit(1000)
+    .abortSignal(AbortSignal.timeout(8_000)); // Supabase 한 번 응답 한도. 약 4년치
   if (error) throw new Error(`순매수 ${ticker} ${error.message}`);
   const rows = (data ?? []) as { date: string; foreign_qty: number; foreign_amt: number }[];
   return rows.map((r) => ({ date: r.date, qty: Number(r.foreign_qty), amt: Number(r.foreign_amt) })).reverse();
@@ -196,7 +197,10 @@ export function readForeignSeries(ticker: string): Promise<ForeignSeries | null>
 export async function collectIfEmpty(): Promise<ForeignList | null> {
   const lock = await redis.set(LOCK_KEY, Date.now(), { nx: true, ex: 600 });
   if (lock === null) return null;
-  const report = await collectForeignOwnership();
+  const report = await collectForeignOwnership().catch(async (e: unknown) => {
+    await redis.set(LOCK_KEY, Date.now(), { ex: 60 }); // 실패했으면 1분 뒤 다시 해 볼 수 있게 한다
+    throw e;
+  });
   console.log("외국인 지분율 첫 수집:", JSON.stringify(report));
   return readForeignList();
 }

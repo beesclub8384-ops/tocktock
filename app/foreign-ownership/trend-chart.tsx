@@ -64,7 +64,7 @@ export function TrendChart({ series, period }: { series: ForeignSeries; period: 
       if (d <= rows[0][0] || d > rows[rows.length - 1][0]) continue; // 첫날은 비교 기준일이라 합계에서 뺀다
       while (rows[next][0] < d) next++;
       const i = next; // 지분율을 오류로 뺀 날의 순매수는 다음 날 자리에 그려 합계를 맞춘다
-      const k = bucketOf(d, unit);
+      const k = bucketOf(rows[i][0], unit);
       const b = bars.get(k);
       if (b) {
         b.to = i;

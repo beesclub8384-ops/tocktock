@@ -38,7 +38,7 @@ export function Guide({ list, samsung }: { list: ForeignList; samsung: ForeignSt
       </div>
 
       <div className="space-y-2">
-        <h3 className="font-bold">&ldquo;매매 외 변화 포함&rdquo;은 무엇인가요</h3>
+        <h3 className="font-bold">&ldquo;매매 외 포함&rdquo;은 무엇인가요</h3>
         <p>그 기간에 순매수만으로는 설명되지 않는 급변일이 있었다는 표시입니다. 하루에 0.7%p 이상 움직였고, 그 절반 넘게 그날 순매수로 설명되지 않을 때 붙입니다. 평소 순매수와 지분율이 함께 움직인 정도로 계산한 추정입니다.</p>
         <p>자사주 소각, 증자, 합병, 큰 장외거래, 자료 오류가 모두 원인일 수 있습니다. 순매수 자료가 모자라 가려낼 수 없을 때는 &ldquo;확인 불가&rdquo;로 적습니다. 종목을 누르면 어느 날인지 나옵니다. 원인은 그날 무렵의 회사 공시에서 확인해 주세요.</p>
       </div>
