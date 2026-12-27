@@ -42,7 +42,9 @@ jobs:
         if: inputs.history != ''
         env:
           MARKET: ${{ inputs.history }}
-        run: python scripts/price-history/history.py "$MARKET"
+        run: |
+          python scripts/price-history/history.py "$MARKET"
+          python scripts/price-history/history_audit.py "$MARKET"
       - run: python scripts/price-history/collect.py
         if: inputs.history == ''
         env:
