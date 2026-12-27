@@ -42,15 +42,15 @@
     },
     {
       "path": "/api/cron/investor-detail-collect-large",
-      "schedule": "0 12 * * 1-5"
+      "schedule": "0 12 * * 1-6"
     },
     {
       "path": "/api/cron/investor-detail-collect",
-      "schedule": "0 13 * * 1-5"
+      "schedule": "0 13 * * 1-6"
     },
     {
       "path": "/api/cron/investor-detail-backfill",
-      "schedule": "0 14 * * 1-5"
+      "schedule": "0 14 * * 1-6"
     },
     {
       "path": "/api/cron/accumulation-scan",

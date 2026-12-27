@@ -25,7 +25,8 @@ async function fromFile(): Promise<Record<string, NameInfo>> {
 /** full = 전 종목 목록을 받았는가 (시가총액이 들어 있다) */
 export async function stockNames(): Promise<{ map: Record<string, NameInfo>; full: boolean }> {
   if (memo && Date.now() - memo.at < (memo.full ? FRESH_MS : RETRY_MS)) return memo;
-  const [{ map }, file] = await Promise.all([loadNames(), fromFile()]);
+  const [names, file] = await Promise.all([loadNames(), fromFile()]);
+  const map = names?.map ?? {};
   const full = Object.keys(map).length > 1000;
   memo = { at: Date.now(), map: { ...file, ...map }, full };
   return memo;

@@ -246,7 +246,7 @@ export function fullDates(rows: Map<string, ScanRow[]>): string[] {
   const n = new Map<string, number>();
   for (const list of rows.values()) for (const r of list) n.set(r.date, (n.get(r.date) ?? 0) + 1);
   const max = Math.max(0, ...n.values());
-  return [...n].filter(([, c]) => c >= max * 0.9).map(([d]) => d).sort();
+  return [...n].filter(([, c]) => c >= max * 0.8).map(([d]) => d).sort();
 }
 
 export function scanStocks(

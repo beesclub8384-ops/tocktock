@@ -331,9 +331,9 @@ Next.js 가 브라우저 번들에 값을 그대로 심는다 — 사이트를 �
 
 ## 📋 구현된 페이지 및 기능
 
-페이지: /(→ /sectors 로 이동), /news, /calendar, /credit, /daytrading, /foreign-ownership, /futures-trading, /global-indicators, /inflation, /investor-flow, /ken-fisher, /ken-fisher/dcf-calculator, /ken-fisher/earnings-yield-vs-bond, /ken-fisher/korea-market, /liquidity/us, /liquidity/us/backtest, /liquidity/global, /market/tradevalue, /reports, /reports/login, /sectors, /sectors/history, /sectors/history/[sector], /sectors-us, /stock/[symbol], /superinvestor, /trend-buy, /trend-buy/[symbol], /virtual-trading, /ai-trading, /observatory, /observatory/[section], /observatory/{지표 20개 — lib/observatory-catalog.ts}
+페이지: /(→ /sectors 로 이동), /news, /calendar, /credit, /daytrading, /foreign-ownership, /futures-trading, /global-indicators, /inflation, /investor-flow, /joint-buying, /liquidity/us, /liquidity/us/backtest, /liquidity/global, /market/tradevalue, /reports, /reports/login, /sectors, /sectors/history, /sectors/history/[sector], /sectors-us, /stock/[symbol], /superinvestor, /trend-buy, /trend-buy/[symbol], /virtual-trading, /ai-trading, /observatory, /observatory/[section], /observatory/{지표 20개 — lib/observatory-catalog.ts}
 
-API(31개): /api/stock/[symbol]/quote|chart|trendlines|growth-score|search, /api/usd-krw, /api/oil-prices, /api/credit-balance|overheat|vs-index, /api/money-flow-data|analysis, /api/treasury-auction|bill-history, /api/global-indicators, /api/foreign-ownership, /api/liquidity/us|backtest, /api/market-events, /api/ai-trading, /api/virtual-trading
+API(31개): /api/stock/[symbol]/quote|chart|trendlines|growth-score|search, /api/usd-krw, /api/oil-prices, /api/credit, /api/money-flow-data|analysis, /api/treasury-auction|bill-history, /api/global-indicators, /api/foreign-ownership, /api/liquidity/us|backtest, /api/market-events, /api/ai-trading, /api/virtual-trading
 
 Cron(8개): refresh-credit(평일 01:00 UTC), virtual-trading-scan(평일 07:00), virtual-trading-trade(평일 00:05), ai-trading-scan(평일 07:00), ai-trading-trade(평일 00:05), update-fomc-dot-plot(분기), market-events 한국장(평일 07:30), 미국장(평일 22:30)
 
@@ -360,6 +360,15 @@ Cron(8개): refresh-credit(평일 01:00 UTC), virtual-trading-scan(평일 07:00)
 
 ---
 
+빚투(/credit): 신용융자 금액과 시가총액 대비 비율을 보여 주는 화면(2026-12-27 전면 개편).
+- 자료는 `lib/credit-data.ts` 한 곳에서 모은다(API `/api/credit` 하나). 온전한 결과만 저장하고, 마지막 자료가 16일 넘게 낡았거나 0건이면 오류로 처리한다. 일부만 받은 응답은 저장하지 않는다.
+- cron `/api/cron/refresh-credit` 은 자료를 직접 새로 받아 점검한다. `revalidatePath/Tag` 는 함수가 끝난 뒤 실행되므로, 비운 직후 자기 API 를 불러 점검하면 옛 값을 보게 된다.
+- 요약 계산은 `lib/credit-summary.ts`(순수 함수). 바꾸면 `npx tsx scripts/verify-credit-summary.ts` 를 돌린다.
+- 구간 이름(낮음/보통/높음/매우 높음)은 빌린 돈의 크기만 뜻한다. "하락 확률", "매수 신호" 같은 문구를 다시 넣지 말 것: 0.85%를 넘었던 날은 거의 모두 2020~2022년 한 시기에 몰려 있고, 고점·저점은 지나고 나서야 알 수 있다.
+- 숫자를 손으로 적은 통계 표를 넣지 말 것(2026-02 에 멈춘 표가 열 달 동안 남아 있었다).
+
+---
+
 외국인 지분율(/foreign-ownership): 수집은 Vercel cron `/api/cron/foreign-ownership`(평일 12:00 UTC = 21:00 KST), 규칙은 `lib/foreign-ownership.ts`.
 - 예전 GitHub Actions 방식은 비밀키가 비어 있어 성공으로 표시되면서 저장이 안 됐다(2026-12-27 폐기).
 - Redis: `foreign:{종목}`(최근 2년), `foreign:full:{종목}`(2015년부터), `foreign:meta`. 전체 기간을 목록 응답에 싣지 말 것(응답 한도 초과).
@@ -373,7 +382,15 @@ Cron(8개): refresh-credit(평일 01:00 UTC), virtual-trading-scan(평일 07:00)
 - 기타법인 = 외국인+기관+개인 합의 반대쪽(계산값). 세 주체가 모두 0인 날은 거래정지·자료 없음이라 "순매수 0"으로 세지 않는다. 종가는 수정주가, 수량은 원래 수량이라 분할·무상증자가 있던 종목은 주식 수를 숨긴다(`sharesComparable`).
 - 계산 규칙은 `lib/investor-flow-core.ts`(순수 함수). 바꾸면 `npx tsx scripts/test-investor-flow.ts` 를 돌린다.
 - 조건 검색(외국인·기관은 사고 개인은 판 종목, `lib/accumulation-scan.ts`)은 이후 수익을 예측하지 못했다(위 기록의 과거 시험). "매집", "세력", "신호"라고 쓰지 않는다.
-- cron: 대형주 21시대 → 중소형주 22시대 → 과거 채우기 `/api/cron/investor-detail-backfill` 23시대(평일, KST). 마지막 것은 목록에서 빠져 멈춘 종목을 이어 받고, 새로 들어온 종목과 찾아본 종목(최대 150개)의 과거를 채운다. 상태는 Redis `investor-detail:backfill-status`.
+- cron: 대형주 21시대 → 중소형주 22시대 → 과거 채우기 `/api/cron/investor-detail-backfill` 23시대(월~토, KST). 마지막 것은 목록에서 빠져 멈춘 종목(4주까지는 중소형주 수집이 받는다)을 이어 받고, 새로 들어온 종목과 찾아본 종목(최대 150개)의 과거를 채운다. 상태는 Redis `investor-detail:backfill-status`.
+
+---
+
+외국인·투신·사모 동시 매수(/joint-buying): 셋이 같은 날 함께 순매수한 종목을 사실만 보여 주는 화면. 이후 수익 우위는 없었다(docs/investor-detail-backtest-20261203.md) — 수익을 암시하는 말을 쓰지 말 것.
+- 수집: Vercel cron 두 개(대형 21시대, 중소형 22시대 KST, 월~토) → Supabase `investor_detail_daily`(금액 = 백만원). KIS 가 00:00~15:40 에는 조회를 막으므로 저녁에만 돈다. 당일 값은 저녁까지 바뀌어 저장하지 않는다.
+- 계산: DB 함수 `investor_detail_screen_v2`. 바꾸면 `docs/investor-detail-screen-v2.sql` 도 같이 고친다. 거르지 않은 전체를 돌려주고, 함께 산 날·최소 금액 거르기는 화면(`lib/joint-buying.ts`)이 한다.
+- ⚠ 날짜가 다 들어왔는지는 "바로 앞 10거래일 최댓값의 80%"로 본다. 더 긴 기간의 최댓값과 견주지 말 것(새 종목이 옛 날짜까지 채워져 최신 날짜가 빠진다).
+- 갱신 멈춤은 Redis 수집 상태의 `lastOkAt` 으로 판단한다(자료 날짜로 보면 연휴마다 잘못 울린다).
 
 ---
 

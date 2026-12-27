@@ -11,19 +11,20 @@
  *  - 지난 거래일 값은 한국거래소와 주 단위까지 일치.
  *    (한국투자증권 외국인 = 한국거래소 외국인 + 기타외국인)
  *  - 당일 값은 장 마감 2시간 뒤에도 한국거래소와 달랐음 → **당일 행은 저장하지 않는다.**
- *    매일 아침 수집하면서 최근 30일을 다시 받아 덮어쓴다.
+ *    다음 날 저녁에 수집하면서 최근 30거래일을 다시 받아 덮어쓴다.
  *
- * 기존 투자자 동향(investor-flow:*)·매집 스캐너와는 완전히 별개의 키를 쓴다.
+ * 저장소는 Supabase investor_detail_daily 하나다. (2026-12-27 까지는 Redis investor-detail:{종목} 에도
+ * 사본을 뒀으나 둘이 어긋날 수 있어 그만 쓴다. 수집 상태·종목 목록만 Redis 에 둔다.)
+ * 기존 투자자 동향(investor-flow:*)·매집 스캐너와는 완전히 별개다.
  */
-import { redis } from "./redis.ts";
+import { requireDb } from "./ant-trend/supabase.ts";
 import { getKisToken } from "./kis-client.ts";
 
 const KIS_BASE = "https://openapi.koreainvestment.com:9443";
 
-/** 저장 일수 상한 (Redis 용량 관리). 판정은 최근 며칠만 쓰므로 120거래일이면 충분 */
+/** 조회 API 가 한 번에 돌려주는 거래일 수 상한 */
 export const INVESTOR_DETAIL_MAX_DAYS = 120;
 
-export const investorDetailKey = (code: string) => `investor-detail:${code}`;
 export const INVESTOR_DETAIL_STATUS_KEY = "investor-detail:collect-status";
 export const INVESTOR_DETAIL_STATUS_LARGE_KEY = "investor-detail:collect-status-large";
 
@@ -54,32 +55,33 @@ export interface InvestorDetailDay {
   individualAmt: number;
 }
 
-export interface InvestorDetailBlob {
-  code: string;
-  updatedAt: string;
-  /** 날짜 오름차순 (오래된 → 최신) */
-  days: InvestorDetailDay[];
-}
-
 type RawRow = Record<string, string | undefined>;
 
 /** 이 필드들이 없으면 API 응답 형식이 바뀐 것 → 조용히 0으로 저장하지 않고 에러로 처리 */
 const REQUIRED_FIELDS = [
   "stck_bsop_date",
+  "stck_clpr",
   "frgn_ntby_qty",
   "frgn_ntby_tr_pbmn",
   "ivtr_ntby_qty",
   "ivtr_ntby_tr_pbmn",
   "pe_fund_ntby_vol",
   "pe_fund_ntby_tr_pbmn",
+  "fund_ntby_qty",
+  "fund_ntby_tr_pbmn",
   "orgn_ntby_qty",
+  "orgn_ntby_tr_pbmn",
   "prsn_ntby_qty",
-];
+  "prsn_ntby_tr_pbmn",
+] as const;
 
-function toNum(v: string | undefined): number {
-  if (v == null || v === "") return 0;
-  const n = Number(v.replace(/,/g, ""));
-  return Number.isFinite(n) ? n : 0;
+/** 숫자가 아니면 0으로 바꾸지 않고 에러를 낸다 — 0은 "순매수 아님"이라는 뜻이라 조용히 틀린 판정이 된다 */
+function toNum(r: RawRow, field: (typeof REQUIRED_FIELDS)[number], blankIsZero = false): number {
+  const v = r[field]?.replace(/,/g, "").trim();
+  if (v === "" && blankIsZero) return 0;
+  const n = v ? Number(v) : NaN;
+  if (!Number.isFinite(n)) throw new Error(`숫자가 아닌 값: ${r.stck_bsop_date} ${field}=${JSON.stringify(r[field] ?? null)}`);
+  return n;
 }
 
 /** 오늘 날짜 (KST) YYYYMMDD */
@@ -99,25 +101,29 @@ export function prevYmd(ymd: string): string {
   return d.toISOString().slice(0, 10).replace(/-/g, "");
 }
 
+/** 종가가 없는 행 = 상장 전 날짜(KIS가 0으로 채워 줌) → null */
 export function parseInvestorDetailRow(r: RawRow): InvestorDetailDay | null {
   const ymd = r.stck_bsop_date;
-  if (!ymd || ymd.length !== 8) return null;
-  const close = toNum(r.stck_clpr);
+  if (!ymd || !/^\d{8}$/.test(ymd)) throw new Error(`날짜 형식이 다름: ${JSON.stringify(ymd ?? null)}`);
+  if (!r.stck_clpr?.trim()) return null;
+  const close = toNum(r, "stck_clpr");
+  if (close <= 0) return null;
   return {
     date: ymdToIso(ymd),
-    close: close > 0 ? close : null,
-    foreignQty: toNum(r.frgn_ntby_qty),
-    foreignAmt: toNum(r.frgn_ntby_tr_pbmn),
-    trustQty: toNum(r.ivtr_ntby_qty),
-    trustAmt: toNum(r.ivtr_ntby_tr_pbmn),
-    privateQty: toNum(r.pe_fund_ntby_vol),
-    privateAmt: toNum(r.pe_fund_ntby_tr_pbmn),
-    pensionQty: toNum(r.fund_ntby_qty),
-    pensionAmt: toNum(r.fund_ntby_tr_pbmn),
-    institutionQty: toNum(r.orgn_ntby_qty),
-    institutionAmt: toNum(r.orgn_ntby_tr_pbmn),
-    individualQty: toNum(r.prsn_ntby_qty),
-    individualAmt: toNum(r.prsn_ntby_tr_pbmn),
+    close,
+    foreignQty: toNum(r, "frgn_ntby_qty"),
+    foreignAmt: toNum(r, "frgn_ntby_tr_pbmn"),
+    trustQty: toNum(r, "ivtr_ntby_qty"),
+    trustAmt: toNum(r, "ivtr_ntby_tr_pbmn"),
+    privateQty: toNum(r, "pe_fund_ntby_vol"),
+    privateAmt: toNum(r, "pe_fund_ntby_tr_pbmn"),
+    // 아래는 판정에 쓰지 않으므로 빈칸 하나 때문에 그 종목 전체를 버리지 않는다
+    pensionQty: toNum(r, "fund_ntby_qty", true),
+    pensionAmt: toNum(r, "fund_ntby_tr_pbmn", true),
+    institutionQty: toNum(r, "orgn_ntby_qty", true),
+    institutionAmt: toNum(r, "orgn_ntby_tr_pbmn", true),
+    individualQty: toNum(r, "prsn_ntby_qty", true),
+    individualAmt: toNum(r, "prsn_ntby_tr_pbmn", true),
   };
 }
 
@@ -180,44 +186,38 @@ export async function fetchInvestorDetailPage(
   const out: InvestorDetailDay[] = [];
   for (const r of rows) {
     const d = parseInvestorDetailRow(r);
-    // 종가가 없는 행 = 상장 전 날짜(KIS가 0으로 채워 줌) → 저장하지 않는다
-    if (d && d.date < todayIso && d.close != null) out.push(d);
+    if (d && d.date < todayIso) out.push(d);
   }
   // KIS는 최신 → 과거 순으로 준다. 오름차순(과거 → 최신)으로 맞춘다
   out.sort((a, b) => a.date.localeCompare(b.date));
   return out;
 }
 
-export async function loadInvestorDetail(code: string): Promise<InvestorDetailBlob | null> {
-  return (await redis.get<InvestorDetailBlob>(investorDetailKey(code))) ?? null;
+const DB_COLUMNS =
+  "date, close, foreign_amt, trust_amt, private_amt, pension_amt, institution_amt, individual_amt";
+
+export interface InvestorDetailDbDay {
+  date: string;
+  close: number | null;
+  /** 금액은 모두 백만원, 순매도는 음수 */
+  foreign_amt: number;
+  trust_amt: number;
+  private_amt: number;
+  pension_amt: number;
+  institution_amt: number;
+  individual_amt: number;
 }
 
-/**
- * 새로 받은 날들을 기존 저장분과 합친다. 같은 날짜는 새 값으로 덮어쓴다
- * (전날 받은 값이 나중에 정정될 수 있으므로).
- */
-export function mergeInvestorDetail(
-  existing: InvestorDetailDay[],
-  incoming: InvestorDetailDay[]
-): { days: InvestorDetailDay[]; added: number; updated: number } {
-  const map = new Map(existing.map((d) => [d.date, d]));
-  let added = 0;
-  let updated = 0;
-  for (const d of incoming) {
-    const prev = map.get(d.date);
-    if (!prev) added++;
-    else if (JSON.stringify(prev) !== JSON.stringify(d)) updated++;
-    map.set(d.date, d);
-  }
-  const days = [...map.values()]
-    .sort((a, b) => a.date.localeCompare(b.date))
-    .slice(-INVESTOR_DETAIL_MAX_DAYS);
-  return { days, added, updated };
-}
-
-export async function saveInvestorDetail(code: string, days: InvestorDetailDay[]): Promise<void> {
-  const blob: InvestorDetailBlob = { code, updatedAt: new Date().toISOString(), days };
-  await redis.set(investorDetailKey(code), blob);
+/** 저장된 최근 days 거래일 (최신 → 과거) */
+export async function loadInvestorDetailDays(code: string, days: number): Promise<InvestorDetailDbDay[]> {
+  const { data, error } = await requireDb()
+    .from("investor_detail_daily")
+    .select(DB_COLUMNS)
+    .eq("code", code)
+    .order("date", { ascending: false })
+    .limit(days);
+  if (error) throw new Error(`Supabase 조회 실패: ${error.message}`);
+  return (data ?? []) as InvestorDetailDbDay[];
 }
 
 /** Supabase investor_detail_daily 한 행 (수량 = 주, 금액 = 백만원, 종가 = 원) */
@@ -238,5 +238,7 @@ export function toInvestorDetailDbRow(code: string, d: InvestorDetailDay) {
     institution_amt: d.institutionAmt,
     individual_qty: d.individualQty,
     individual_amt: d.individualAmt,
+    // 넣지 않으면 처음 저장한 때만 남아 다시 받았는지 알 수 없다
+    collected_at: new Date().toISOString(),
   };
 }
