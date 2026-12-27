@@ -16,7 +16,7 @@ from collections import Counter
 import requests
 from collect import DRY, NY, UA, datetime, get, naver, re, server, timedelta, timezone, us_universe
 KST = timezone(timedelta(hours=9))
-VERSION = dict(US=3, KR=2)   # 대조 방법이 바뀌면 올린다. 다른 판으로 저장된 종목은 다시 받는다
+VERSION = dict(US=3, KR=3)   # 대조 방법이 바뀌면 올린다. 다른 판으로 저장된 종목은 다시 받는다
 HEAD = "date,open,high,low,close,volume,check"
 
 def yahoo_all(s, tz):
@@ -55,7 +55,7 @@ def naver_kr(code):
         if v[3] > 0: out[f"{d[:4]}-{d[4:6]}-{d[6:]}"] = v + (int(float(m[6])),)
     return out
 
-DAUM = Counter()   # 다음 금융 응답 종류별 횟수 (막혔는지 보려고)
+LABEL = Counter(); DAUM = Counter()   # 다음 금융 응답 종류별 횟수 (막혔는지 보려고)
 
 def daum(code):
     """그날 거래된 가격 그대로 {날짜: (시,고,저,종,거래량,기준가)}"""
@@ -76,7 +76,8 @@ def daum(code):
         total = j.get("totalPages") or 0
         for x in j.get("data") or []:
             try:
-                c = float(x["tradePrice"]); ch = float(x["changePrice"] or 0) * (-1 if x["change"] in ("FALL", "LOWER_LIMIT") else 1)
+                c = float(x["tradePrice"]); k = str(x["change"]); LABEL[k] += 1   # RISE·EVEN·UPPER… 는 오름, FALL·LOWER… 는 내림
+                ch = abs(float(x["changePrice"] or 0)) * (1 if k[:1] in "RUE" else -1)
                 if c > 0: out[x["date"][:10]] = (float(x["openingPrice"] or 0), float(x["highPrice"] or 0), float(x["lowPrice"] or 0), c, int(x["accTradeVolume"] or 0), c - ch)
             except (KeyError, TypeError, ValueError): pass
         page += 1
@@ -210,7 +211,10 @@ def main(m):
             if not us:
                 test = [(d, rows[d][6], rows[d][3], t[nc]) for d, t in truth.items() if d < "2026-09-14" and nc in t and d in rows]
                 rows = {d: v for d, v in rows.items() if d < "2020-01-01"}
-            return s, dict(rows=rows, splits=sp, breaks=br, voted=vt, test=test)
+                hit = [got == t for _, _, got, t in test[:12]]
+                level = None if len(hit) < 3 else sum(hit) > len(hit) / 2   # 2020년 이후 거래소 종가와 눈금이 같은가
+                if level is False: rows = {d: v[:6] + (0,) for d, v in rows.items()}
+            return s, dict(kr={} if us else dict(level=level, raw=bool(D)), rows=rows, splits=sp, breaks=br, voted=vt, test=test)
         except Exception as e: return s, repr(e)[:200]
     batch, meta, size = {}, [], 0
     def flush():
@@ -229,7 +233,7 @@ def main(m):
             R = x["rows"]; b = pack(R, us); D = sorted(R); n = [sum(v[6] == k for v in R.values()) for k in range(3)]
             stat["rows"] += len(R); stat["c0"] += n[0]; stat["c1"] += n[1]; stat["c2"] += n[2]; stat["bytes"] += len(b); stat["sym"] += 1; stat["voted"] += len(x["voted"])
             for d, v in R.items(): y = years.setdefault(d[:4], [0, 0, 0]); y[v[6]] += 1
-            info = dict(v=VERSION[m], jumps=leaps(R) if us else [], splits=x["splits"], breaks=x["breaks"][:30], voted=len(x["voted"]), asof=datetime.now(KST).strftime("%Y-%m-%d"))
+            info = dict(**x["kr"], v=VERSION[m], jumps=leaps(R) if us else [], splits=x["splits"], breaks=x["breaks"][:30], voted=len(x["voted"]), asof=datetime.now(KST).strftime("%Y-%m-%d"))
             allb.append((n[0], s, len(R), [(d, R[d][3]) for d in D if R[d][6] == 0][:3]))
             batch[s] = base64.b64encode(b).decode(); size += len(b) * 4 // 3
             meta.append(dict(symbol=s, first=D[0], last=D[-1], rows=len(R), bytes=len(b), confirmed=n[2], single=n[1], differ=n[0], info=info))
@@ -238,7 +242,7 @@ def main(m):
     print("끝", m, {k: v for k, v in stat.items() if k != "fail"}, "실패", len(stat["fail"]), stat["fail"][:20], round(time.time() - t0), "초")
     print("연도별 확정% (확정, 한 곳, 다름)", {y: (round(100 * v[2] / sum(v), 1), round(100 * v[1] / sum(v), 1), round(100 * v[0] / sum(v), 2)) for y, v in sorted(years.items())})
     print("어긋난 날 많은 종목", sorted(allb, reverse=True)[:25])
-    if not us: print("거래소 공식 종가로 채점 [다름, 한 곳, 확정] = (표본, 틀림)", score, "확정인데 틀린 예", wrong)
+    if not us: print("거래소 공식 종가로 채점 [다름, 한 곳, 확정] = (표본, 틀림)", score, "확정인데 틀린 예", wrong, "등락 표시", dict(LABEL))
     if len(stat["fail"]) > .02 * max(50, len(todo)): sys.exit("받지 못한 종목이 많습니다. 다시 돌리면 남은 것부터 받습니다")
 
 if __name__ == "__main__": main(sys.argv[1])
