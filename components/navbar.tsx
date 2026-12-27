@@ -18,6 +18,7 @@ const navLinks = [
   { href: "/observatory", label: "관측소" },
   { href: "/sectors", label: "섹터별 현황" },
   { href: "/sector-flow", label: "업종별 주가 흐름" },
+  { href: "/trend-buy", label: "추세선 매수가" },
   { href: "/market/tradevalue", label: "거래대금" },
   { href: "/daytrading", label: "실전 단타 기록" },
   { href: "/news", label: "뉴스" },
@@ -93,6 +94,8 @@ const pcNavItems: NavItem[] = [
   },
   { type: "link", href: "/sectors", label: "섹터별 현황" },
   { type: "link", href: "/sector-flow", label: "업종별 주가 흐름" },
+  // 비밀번호로 잠긴 페이지 (proxy.ts)
+  { type: "link", href: "/trend-buy", label: "추세선 매수가" },
   { type: "link", href: "/market/tradevalue", label: "거래대금" },
   { type: "link", href: "/daytrading", label: "실전 단타 기록" },
   { type: "link", href: "/news", label: "뉴스" },

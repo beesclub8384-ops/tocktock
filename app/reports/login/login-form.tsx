@@ -2,13 +2,15 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { safeNextPath } from "@/lib/reports/next-path";
 
 /**
  * 비밀번호 칸 하나짜리 입력 화면.
  * 확인은 서버(/api/reports/login)가 하고, 맞으면 httpOnly 쿠키가 30일간 남는다.
  */
-export function LoginForm() {
+export function LoginForm({ next }: { next?: string }) {
   const router = useRouter();
+  const back = safeNextPath(next);
   const [pw, setPw] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -25,7 +27,7 @@ export function LoginForm() {
         body: JSON.stringify({ password: pw }),
       });
       if (res.ok) {
-        router.replace("/reports");
+        router.replace(back ?? "/reports");
         router.refresh();
         return;
       }
@@ -41,9 +43,9 @@ export function LoginForm() {
   return (
     <div className="flex min-h-[60vh] items-center justify-center bg-background px-6">
       <form onSubmit={handleSubmit} className="w-full max-w-xs space-y-4">
-        <h1 className="text-center text-xl font-bold">보고서 자동 수집</h1>
+        <h1 className="text-center text-xl font-bold">{back ? "추세선 매수가" : "보고서 자동 수집"}</h1>
         <p className="text-center text-[15px] leading-relaxed text-muted-foreground">
-          비밀번호를 입력하면 보고서 목록으로 이동합니다
+          {back ? "비밀번호를 입력하면 보던 화면으로 이동합니다" : "비밀번호를 입력하면 보고서 목록으로 이동합니다"}
         </p>
         <input
           type="password"

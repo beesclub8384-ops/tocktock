@@ -1,0 +1,32 @@
+name: 추세선 매수가 갱신
+on:
+  schedule:
+    - cron: '17 9 * * 1-6' # 한국시간 오후 6시 17분, 월~토 (토요일은 미국 금요일 종가 반영)
+  workflow_dispatch:
+  push:
+    # 계산 코드를 고치면 바로 다시 계산한다
+    branches: [master, feat/trend-buy]
+    paths:
+      - 'scripts/trend-buy/**'
+      - '.github/workflows/trend-buy.yml'
+permissions:
+  contents: read
+concurrency:
+  group: trend-buy
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: scripts/trend-buy/requirements.txt
+      - run: pip install -r scripts/trend-buy/requirements.txt
+      - run: python scripts/trend-buy/build.py
+        env:
+          UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}

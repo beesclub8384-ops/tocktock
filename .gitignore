@@ -63,3 +63,6 @@ data/slippage-results.json
 *.tsbuildinfo
 next-env.d.ts
 .env*.local
+
+# 추세선 매수가 계산 캐시
+scripts/**/__pycache__/

@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { isValidAuthCookie, REPORTS_COOKIE } from "@/lib/reports/auth";
+import { safeNextPath } from "@/lib/reports/next-path";
 
 /**
  * /reports 페이지와 /api/reports/* 를 비밀번호로 막는다.
@@ -18,6 +19,8 @@ import { isValidAuthCookie, REPORTS_COOKIE } from "@/lib/reports/auth";
  * ⚠ cron 경로(/api/cron/collect-reports)는 여기 걸리지 않는다 — CRON_SECRET 으로 따로 막는다.
  * 개미 동향 주간 검사(/ant-trend/review)·정답 달기(/ant-trend/label)·/api/ant-trend/* 도 같은 쿠키를 쓴다.
  *   로그인하지 않았으면 /reports/login 으로 가고, 로그인 후 다시 /ant-trend/review 로 들어오면 된다.
+ * 추세선 매수가(/trend-buy, /api/trend-buy/*)도 같은 쿠키로 막는다 — 종목별 매수 가격이라 공개 여부를 사람이 정하기 전까지 닫아 둔다.
+ *   로그인 뒤 보던 화면으로 돌아가게 ?next= 를 붙이고, 허용한 경로만 따라간다(lib/reports/next-path.ts).
  * ⚠ REPORTS_PASSWORD 가 없으면 열어 두지 않고 503 으로 닫는다 (설정 누락이 조용히 공개로 이어지지 않게).
  */
 const LOGIN_PAGE = "/reports/login";
@@ -38,14 +41,17 @@ export function proxy(request: NextRequest) {
   if (pathname === LOGIN_API) return NextResponse.next();
   if (pathname === LOGIN_PAGE) {
     // 이미 로그인했으면 입력 화면을 다시 보여 줄 이유가 없다
-    return authed ? NextResponse.redirect(new URL("/reports", request.url)) : NextResponse.next();
+    const back = safeNextPath(request.nextUrl.searchParams.get("next")) ?? "/reports";
+    return authed ? NextResponse.redirect(new URL(back, request.url)) : NextResponse.next();
   }
   if (authed) return NextResponse.next();
 
   if (pathname.startsWith("/api/")) {
     return NextResponse.json({ error: "인증이 필요합니다" }, { status: 401 });
   }
-  return NextResponse.redirect(new URL(LOGIN_PAGE, request.url));
+  const login = new URL(LOGIN_PAGE, request.url);
+  if (safeNextPath(pathname)) login.searchParams.set("next", pathname);
+  return NextResponse.redirect(login);
 }
 
 export const config = {
@@ -57,5 +63,8 @@ export const config = {
     "/ant-trend/review",
     "/ant-trend/label",
     "/api/ant-trend/:path*",
+    "/trend-buy",
+    "/trend-buy/:path*",
+    "/api/trend-buy/:path*",
   ],
 };
