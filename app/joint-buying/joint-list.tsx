@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
+import { flushSync } from "react-dom";
 import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import {
   capPctText,
@@ -10,8 +11,10 @@ import {
   defaultSort,
   EOK_OPTIONS,
   eokText,
+  isSearching,
   JOINT_PERIODS,
   jointOptions,
+  parsePeriod,
   parseView,
   pctText,
   selectRows,
@@ -70,6 +73,12 @@ const jointText = (r: JointRow) => `${r.joint}/${r.days}일`;
 /** 이틀 넘게 이어졌을 때만 적는다 */
 const streakText = (r: JointRow) => (r.streak >= 2 ? `${r.streak}일 연속` : "");
 
+/** 기간을 바꾸면 목록이 새로 만들어지므로, 눌렀던 버튼에 초점을 돌려준다 */
+let refocusPeriod = false;
+const markRefocus = () => {
+  refocusPeriod = true;
+};
+
 export function JointList({ data }: { data: JointResult }) {
   const { period, rows } = data;
   const router = useRouter();
@@ -81,11 +90,34 @@ export function JointList({ data }: { data: JointResult }) {
   const [details, setDetails] = useState<Record<string, DetailState>>({});
   const asked = useRef(new Set<string>());
 
+  const written = useRef<string | null>(null);
+  const resultRef = useRef<HTMLParagraphElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const periodRef = useRef<HTMLButtonElement>(null);
+
+  // 메뉴를 다시 누르거나 뒤로 가서 주소가 바깥에서 바뀌면 화면도 그 주소에 맞춘다
+  useEffect(() => {
+    if (written.current === null || location.pathname !== "/joint-buying") return;
+    if (location.pathname + location.search === written.current) return;
+    const p = new URLSearchParams(location.search);
+    if (parsePeriod(p.get("days")) !== period) return;
+    requestAnimationFrame(() => {
+      setView(parseView(period, (k) => p.get(k)));
+      setShown(PAGE);
+      setOpen(null);
+    });
+  }, [sp, period]);
   // 다시 열거나 주소를 보내도 같은 화면이 나오게 한다
   useEffect(() => {
     const url = urlOf(period, view);
-    if (location.pathname === "/joint-buying" && location.pathname + location.search !== url) window.history.replaceState(null, "", url);
+    if (location.pathname !== "/joint-buying") return;
+    if (location.pathname + location.search !== url) window.history.replaceState(null, "", url);
+    written.current = url;
   }, [period, view]);
+  useEffect(() => {
+    if (refocusPeriod) periodRef.current?.focus({ preventScroll: true });
+    refocusPeriod = false;
+  }, []);
 
   const change = (part: Partial<JointView>) => {
     setView((v) => ({ ...v, ...part }));
@@ -93,7 +125,8 @@ export function JointList({ data }: { data: JointResult }) {
     setOpen(null);
   };
   const goPeriod = (p: JointPeriod) => {
-    if (p === period) return;
+    if (p === period || pending) return;
+    markRefocus();
     const next: JointView = {
       ...view,
       minJoint: defaultMinJoint(p),
@@ -101,11 +134,19 @@ export function JointList({ data }: { data: JointResult }) {
     };
     startTransition(() => router.push(urlOf(p, next), { scroll: false }));
   };
+  const detailDays = period === 20 ? 20 : 10;
+  const showMore = () => {
+    const first = shown;
+    flushSync(() => setShown(shown + PAGE));
+    // 표와 줄 목록 가운데 보이는 쪽의, 새로 나온 첫 종목으로 초점을 옮긴다
+    const all = [...(listRef.current?.querySelectorAll<HTMLElement>(`[data-i="${first}"]`) ?? [])];
+    all.find((el) => el.offsetParent !== null)?.focus({ preventScroll: true });
+  };
   const load = (code: string) => {
     if (asked.current.has(code)) return;
     asked.current.add(code);
     setDetails((d) => ({ ...d, [code]: "loading" }));
-    fetch(`/api/investor-detail?code=${code}&days=10`)
+    fetch(`/api/investor-detail?code=${code}&days=${detailDays}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((j) => setDetails((d) => ({ ...d, [code]: j.days })))
       .catch(() => {
@@ -120,12 +161,12 @@ export function JointList({ data }: { data: JointResult }) {
   };
 
   const list = useMemo(() => selectRows(rows, view), [rows, view]);
-  const searching = view.query.trim() !== "";
+  const searching = isSearching(view);
   const base: JointView = { minJoint: defaultMinJoint(period), minEok: DEFAULT_MIN_EOK, market: "all", sort: defaultSort(period), query: "" };
   const changed = view.minJoint !== base.minJoint || view.minEok !== base.minEok || view.market !== base.market;
   const sorts = (Object.keys(SORT_LABEL) as JointSort[]).filter((s) => period !== 1 || s !== "joint");
 
-  const select = `h-11 w-full min-w-0 rounded-lg border border-border bg-background px-2 text-base md:w-auto md:text-sm ${FOCUS}`;
+  const select = `h-11 w-full min-w-0 rounded-lg border border-foreground/25 bg-background px-2 text-base md:w-auto md:text-sm ${FOCUS}`;
   const filters = (
     <>
       {period !== 1 && (
@@ -155,34 +196,47 @@ export function JointList({ data }: { data: JointResult }) {
     .filter(Boolean)
     .join(", ");
   const resetButton = (
-    <button type="button" onClick={() => change({ ...base, sort: view.sort })} className={`h-11 rounded-lg px-2 text-sm font-semibold underline underline-offset-4 ${FOCUS}`}>
+    <button type="button" onClick={() => {
+        change({ ...base, sort: view.sort });
+        resultRef.current?.focus({ preventScroll: true });
+      }} className={`h-11 rounded-lg px-2 text-sm font-semibold underline underline-offset-4 ${FOCUS}`}>
       처음 조건으로
     </button>
   );
 
-  const span = period === 1 ? "하루 동안" : `최근 ${period}거래일 중`;
+  // 걸린 조건을 모두 적는다 (개수가 무엇을 센 것인지 헷갈리지 않게)
+  const head =
+    period === 1
+      ? ["하루 동안 함께 산", "하루 동안 함께 샀고"]
+      : view.minJoint === 0
+        ? [`최근 ${period}거래일 합계가 셋 다 순매수인`, `최근 ${period}거래일 합계가 셋 다 순매수이고`]
+        : [`최근 ${period}거래일 중 ${view.minJoint}일 이상 함께 산`, `최근 ${period}거래일 중 ${view.minJoint}일 이상 함께 샀고`];
+  const what = `${view.minEok === 0 ? head[0] : `${head[1]}, 셋이 각각 ${view.minEok}억원 이상 산`} ${view.market === "all" ? "" : view.market === "KOSPI" ? "코스피 " : "코스닥 "}종목은`;
+  const mixed = " 같은 날 산 적이 없는 종목도 들어 있습니다.";
+  const count = <b className="whitespace-nowrap text-foreground">{list.length}개</b>;
   const sentence = searching ? (
     <>
-      셋 다 순매수한 {rows.length}종목 전체에서 찾은 종목 <b className="text-foreground">{list.length}개</b>
+      기간 합계가 셋 다 순매수인 {rows.length}종목에서 찾은 종목은 {count}입니다.
+      {list.some((r) => r.joint === 0) && mixed}
     </>
   ) : (
     <>
-      {view.minJoint === 0 ? `최근 ${period}거래일 합계가 셋 다 순매수인` : period === 1 ? "하루 동안 함께 산" : `${span} ${view.minJoint}일 이상 함께 산`} 종목은{" "}
-      <b className="text-foreground">{list.length}개</b>입니다.
-      {view.minJoint === 0 && " 같은 날 산 적이 없는 종목도 들어 있습니다."}
+      {what} {count}입니다.
+      {view.minJoint === 0 && mixed}
     </>
   );
 
   return (
     <section className="mt-6" aria-busy={pending}>
       <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center">
-        <div role="group" aria-label="기간" className="grid grid-cols-3 overflow-hidden rounded-lg border border-border text-sm md:inline-grid md:w-52">
+        <div role="group" aria-label="기간" className="grid grid-cols-3 overflow-hidden rounded-lg border border-foreground/25 text-sm md:inline-grid md:w-52">
           {JOINT_PERIODS.map((p) => (
             <button
               key={p}
+              ref={p === period ? periodRef : undefined}
               type="button"
               aria-pressed={p === period}
-              disabled={pending}
+              aria-disabled={pending}
               onClick={() => goPeriod(p)}
               className={`h-11 ${FOCUS} focus-visible:ring-inset ${p === period ? "bg-foreground font-bold text-background" : "text-muted-foreground"}`}
             >
@@ -196,7 +250,7 @@ export function JointList({ data }: { data: JointResult }) {
           onChange={(e) => change({ query: e.target.value.slice(0, 40) })}
           placeholder="종목 이름이나 코드"
           aria-label="종목 찾기"
-          className={`h-11 w-full min-w-0 rounded-lg border border-border bg-background px-3 text-base md:w-48 md:text-sm ${FOCUS}`}
+          className={`h-11 w-full min-w-0 rounded-lg border border-foreground/25 bg-background px-3 text-base md:w-48 md:text-sm ${FOCUS}`}
         />
         <select aria-label="정렬" value={view.sort} onChange={(e) => change({ sort: e.target.value as JointSort })} className={select}>
           {sorts.map((s) => (
@@ -206,9 +260,10 @@ export function JointList({ data }: { data: JointResult }) {
         {!searching && (
           <>
             <div className="hidden gap-2 md:flex">{filters}</div>
-            <details className="rounded-lg border border-border md:hidden">
+            <details className="group/f rounded-lg border border-foreground/25 md:hidden">
               <summary className={`flex h-11 cursor-pointer items-center px-3 text-sm ${FOCUS}`}>
-                거르기 <span className="ml-2 truncate text-muted-foreground">{filterText}</span>
+                거르기 <span className="ml-2 min-w-0 flex-1 truncate text-muted-foreground">{filterText}</span>
+                <span className="group-open/f:rotate-180"><Chevron on={false} /></span>
               </summary>
               <div className="flex flex-col gap-2 px-3 pb-3">{filters}</div>
             </details>
@@ -217,11 +272,11 @@ export function JointList({ data }: { data: JointResult }) {
       </div>
 
       <div className="mt-3 flex min-h-11 flex-wrap items-center gap-x-3 text-[15px] text-muted-foreground">
-        <p aria-live="polite">{pending ? "불러오고 있습니다." : sentence}</p>
+        <p ref={resultRef} tabIndex={-1} aria-live="polite" className="outline-none">{pending ? "불러오고 있습니다." : sentence}</p>
         {changed && !searching && resetButton}
       </div>
 
-      <div className={pending ? "opacity-50" : ""}>
+      <div ref={listRef} className={`@container ${pending ? "opacity-50" : ""}`}>
         {list.length === 0 ? (
           <div className="rounded-lg bg-muted/50 px-4 py-8 text-center text-sm leading-relaxed">
             {rows.length === 0 ? (
@@ -250,7 +305,7 @@ export function JointList({ data }: { data: JointResult }) {
             <DesktopTable period={period} rows={list.slice(0, shown)} open={open} details={details} onToggle={toggle} />
             <MobileList period={period} rows={list.slice(0, shown)} open={open} details={details} onToggle={toggle} />
             {list.length > shown && (
-              <button type="button" onClick={() => setShown(shown + PAGE)} className={`mt-4 h-11 w-full rounded-lg border border-border text-sm font-semibold ${FOCUS}`}>
+              <button type="button" onClick={showMore} className={`mt-4 h-11 w-full rounded-lg border border-border text-sm font-semibold ${FOCUS}`}>
                 더 보기 ({shown} / {list.length})
               </button>
             )}
@@ -285,7 +340,7 @@ function Chevron({ on }: { on: boolean }) {
 function DesktopTable({ period, rows, open, details, onToggle }: ListProps) {
   const th = "py-2 pl-3 font-normal";
   return (
-    <table className="hidden w-full text-sm tabular-nums md:table">
+    <table className="hidden w-full text-sm tabular-nums @min-[820px]:table">
       <caption className="sr-only">외국인, 투신, 사모가 함께 순매수한 종목과 기간 합계 금액</caption>
       <thead>
         <tr className="border-b border-border text-right text-xs text-muted-foreground">
@@ -299,7 +354,7 @@ function DesktopTable({ period, rows, open, details, onToggle }: ListProps) {
         </tr>
       </thead>
       <tbody>
-        {rows.map((r) => {
+        {rows.map((r, i) => {
           const on = open === r.code;
           return (
             <Fragment key={r.code}>
@@ -307,6 +362,7 @@ function DesktopTable({ period, rows, open, details, onToggle }: ListProps) {
                 <th scope="row" className="py-1.5 text-left font-normal">
                   <button
                     type="button"
+                    data-i={i}
                     aria-expanded={on}
                     aria-controls={on ? `d-${r.code}` : undefined}
                     onClick={() => onToggle(r.code)}
@@ -356,13 +412,14 @@ function DesktopTable({ period, rows, open, details, onToggle }: ListProps) {
 
 function MobileList({ period, rows, open, details, onToggle }: ListProps) {
   return (
-    <ul className="border-t border-border tabular-nums md:hidden">
-      {rows.map((r) => {
+    <ul className="border-t border-border tabular-nums @min-[820px]:hidden">
+      {rows.map((r, i) => {
         const on = open === r.code;
         return (
           <li key={r.code} className="border-b border-border/60">
             <button
               type="button"
+              data-i={i}
               aria-expanded={on}
               aria-controls={on ? `m-${r.code}` : undefined}
               onClick={() => onToggle(r.code)}
@@ -388,7 +445,7 @@ function MobileList({ period, rows, open, details, onToggle }: ListProps) {
                   <span className="whitespace-nowrap">사모 {eokText(r.priv)}</span>
                 </span>
                 <span className="flex shrink-0 items-center gap-1">
-                  <span className={toneOf(r.changePct)}>{pctText(r.changePct)}</span>
+                  <span className="whitespace-nowrap">{period === 1 ? "하루 등락" : "기간 등락"} <span className={toneOf(r.changePct)}>{pctText(r.changePct)}</span></span>
                   <Chevron on={on} />
                 </span>
               </span>

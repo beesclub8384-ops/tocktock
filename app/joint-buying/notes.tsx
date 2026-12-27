@@ -7,11 +7,11 @@ export function TestResult() {
     { t: "거기에 2일 이상, 1억원 이상", a: "+0.5", b: "−0.5" },
   ];
   return (
-    <details className="mt-4 max-w-2xl rounded-xl border border-border px-4 py-3">
-      <summary className="cursor-pointer text-[15px] leading-relaxed">
+    <details className="mt-4 max-w-2xl rounded-xl border border-border px-4 py-1">
+      <summary className="cursor-pointer rounded-md py-2.5 text-[15px] leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         과거 3년을 확인해 보니, 이런 종목이 <b>그 뒤에 더 오르지는 않았습니다.</b>
       </summary>
-      <p className="mt-2 text-[15px] leading-relaxed">
+      <p className="text-[15px] leading-relaxed">
         셋이 함께 산 종목은 <b>사는 그 5일 동안 이미</b> 다른 종목보다 5%p쯤 더 올라 있었습니다. 그 뒤 20거래일 동안은 다른 종목과 거의
         같았습니다. 앞 절반에서 조금 나았던 조건도 뒤 절반에서는 오히려 뒤졌습니다.
       </p>
@@ -34,7 +34,7 @@ export function TestResult() {
           ))}
         </tbody>
       </table>
-      <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+      <p className="mb-3 mt-2 text-xs leading-relaxed text-muted-foreground">
         앞 절반은 2023년 12월 ~ 2025년 5월, 뒤 절반은 2025년 6월 ~ 2026년 11월입니다. 숫자를 알 수 있는 때를 생각해 이틀 뒤 종가에 샀다고
         보았습니다. 상장폐지된 종목이 빠져 있고 수수료와 세금도 빼지 않아, 실제는 이보다 나쁠 수 있습니다. 하루·20일 보기와 다른 거르기
         조건은 따로 시험하지 않았습니다.
@@ -50,11 +50,11 @@ export function HowToRead({ data }: { data: JointResult }) {
       <ul className="mt-3 list-disc space-y-2 pl-5 text-[15px] leading-relaxed">
         <li>
           <b>함께 산 날</b>: 하루 단위로 외국인, 투신, 사모가 모두 순매수였던 날입니다. 예를 들어 &quot;3/5일&quot;은 5거래일 중 3일을 셋이 함께
-          샀다는 뜻입니다.
+          샀다는 뜻입니다. &quot;연속&quot;은 가장 최근 거래일부터 거꾸로 세어 며칠째 이어졌는지이고, 기간보다 길 수 있습니다.
         </li>
         <li>
           <b>금액</b>: 기간 동안의 순매수를 모두 더한 값입니다. 처음에는 셋이 각각 1억원 이상 산 종목만 보여 드립니다. 몇백만원어치만 사도
-          &quot;샀다&quot;로 세면 뜻이 없기 때문입니다.
+          &quot;샀다&quot;로 세면 뜻이 없기 때문입니다. 1억원은 <b>기간 합계</b> 기준이고, 함께 산 날은 하루 금액이 적어도 셉니다.
         </li>
         <li>
           <b>시총의 %</b>: 셋이 산 금액이 회사 크기에 비해 얼마나 큰지입니다. 같은 100억원이라도 시가총액 1조원 회사에는 1%이고, 100조원

@@ -62,7 +62,8 @@ async function collectOne(code: string, today: string, token: string) {
   if (incoming.length === 0) return { rows: 0, last: null };
   const { error } = await requireDb()
     .from("investor_detail_daily")
-    .upsert(incoming.map((d) => toInvestorDetailDbRow(code, d)), { onConflict: "code,date" });
+    .upsert(incoming.map((d) => toInvestorDetailDbRow(code, d)), { onConflict: "code,date" })
+    .abortSignal(AbortSignal.timeout(15_000));
   if (error) throw new Error(`Supabase 저장 실패: ${error.message}`);
   return { rows: incoming.length, last: incoming[incoming.length - 1].date };
 }

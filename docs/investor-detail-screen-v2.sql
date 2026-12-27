@@ -13,10 +13,11 @@ as $function$
     group by date
   ),
   judged as (
-    -- 그날 자료가 다 들어왔는지: 바로 앞 10거래일 중 가장 많이 들어온 날의 90% 이상.
+    -- 그날 자료가 다 들어왔는지: 바로 앞 10거래일 중 가장 많이 들어온 날의 80% 이상.
+    -- 두 수집 중 하나만 들어온 날은 37%·63%라 걸러지고, 매주 목록 교체(열흘에 많아야 10% 안팎)는 통과한다.
     -- 130일 전체의 최댓값과 견주면 목록이 바뀔수록 옛날 수만 불어나 최신 날짜가 빠진다.
     select date, n,
-           n >= 0.9 * coalesce(max(n) over (order by date rows between 10 preceding and 1 preceding), n) as full_day
+           n >= 0.8 * coalesce(max(n) over (order by date rows between 10 preceding and 1 preceding), n) as full_day
     from per_date
   ),
   cal as materialized (

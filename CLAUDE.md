@@ -379,7 +379,7 @@ Cron(8개): refresh-credit(평일 01:00 UTC), virtual-trading-scan(평일 07:00)
 외국인·투신·사모 동시 매수(/joint-buying): 셋이 같은 날 함께 순매수한 종목을 사실만 보여 주는 화면. 이후 수익 우위는 없었다(docs/investor-detail-backtest-20261203.md) — 수익을 암시하는 말을 쓰지 말 것.
 - 수집: Vercel cron 두 개(대형 21시대, 중소형 22시대 KST, 월~토) → Supabase `investor_detail_daily`(금액 = 백만원). KIS 가 00:00~15:40 에는 조회를 막으므로 저녁에만 돈다. 당일 값은 저녁까지 바뀌어 저장하지 않는다.
 - 계산: DB 함수 `investor_detail_screen_v2`. 바꾸면 `docs/investor-detail-screen-v2.sql` 도 같이 고친다. 거르지 않은 전체를 돌려주고, 함께 산 날·최소 금액 거르기는 화면(`lib/joint-buying.ts`)이 한다.
-- ⚠ 날짜가 다 들어왔는지는 "바로 앞 10거래일 최댓값의 90%"로 본다. 더 긴 기간의 최댓값과 견주지 말 것(새 종목이 옛 날짜까지 채워져 최신 날짜가 빠진다).
+- ⚠ 날짜가 다 들어왔는지는 "바로 앞 10거래일 최댓값의 80%"로 본다. 더 긴 기간의 최댓값과 견주지 말 것(새 종목이 옛 날짜까지 채워져 최신 날짜가 빠진다).
 - 갱신 멈춤은 Redis 수집 상태의 `lastOkAt` 으로 판단한다(자료 날짜로 보면 연휴마다 잘못 울린다).
 
 ---

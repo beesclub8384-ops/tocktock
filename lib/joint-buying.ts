@@ -71,7 +71,7 @@ export function parsePeriod(v: string | null | undefined): JointPeriod {
 export function parseView(p: JointPeriod, get: (k: string) => string | null): JointView {
   const num = (k: string, all: readonly number[], or: number) => {
     const v = get(k);
-    return v !== null && all.includes(Number(v)) && v !== "" ? Number(v) : or;
+    return v?.trim() && all.includes(Number(v)) ? Number(v) : or;
   };
   const sort = get("sort");
   const m = get("m");
@@ -103,6 +103,9 @@ export const EOK_OPTIONS = [
 
 const plain = (v: string) => v.toLowerCase().replace(/[\s.\-·&]/g, "");
 
+/** 기호만 적은 것은 검색으로 치지 않는다 */
+export const isSearching = (v: JointView) => plain(v.query) !== "";
+
 /** 검색 중에는 거르기를 무시하고 그 기간의 전체에서 찾는다 (조건에 걸려 안 보이는 일이 없게) */
 export function selectRows(rows: JointRow[], v: JointView): JointRow[] {
   const q = plain(v.query);
@@ -128,7 +131,7 @@ export function selectRows(rows: JointRow[], v: JointView): JointRow[] {
 /** 순매수 금액 (백만원 → 억원 글자). 이 화면의 합계는 늘 양수다 */
 export function eokText(million: number): string {
   const v = million / 100;
-  if (v < 0.1) return "0.1억 미만";
+  if (v < 0.1) return `${v.toFixed(2)}억`; // 가장 작은 값이 100만원 = 0.01억
   const s = v.toFixed(1);
   return Number(s) < 10 ? `${s}억` : `${Math.round(v).toLocaleString("ko-KR")}억`;
 }
@@ -138,7 +141,7 @@ export function signedEok(million: number): string {
   if (million === 0) return "0";
   const v = Math.abs(million) / 100;
   const one = v.toFixed(1);
-  const s = v < 0.05 ? "0.0" : Number(one) < 10 ? one : Math.round(v).toLocaleString("ko-KR");
+  const s = v < 0.1 ? v.toFixed(2) : Number(one) < 10 ? one : Math.round(v).toLocaleString("ko-KR");
   return `${million > 0 ? "+" : "−"}${s}`;
 }
 

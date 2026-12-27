@@ -48,7 +48,9 @@ export async function loadLargeCapUniverse(): Promise<LargeCapUniverse & { recom
     if (big.length < 100 || kospi === 0 || kosdaq === 0) {
       throw new Error(`대형주 목록 비정상: 전체 ${big.length}, 코스피 ${kospi}, 코스닥 ${kosdaq}`);
     }
-    if (saved && big.length < saved.symbols.length * 0.9) {
+    // 3주 넘게 갱신하지 못했으면 정말로 줄어든 것으로 보고 받아들인다
+    const fresh3w = saved && Date.now() - Date.parse(saved.computedAt) < 21 * 24 * 3600 * 1000;
+    if (saved && fresh3w && big.length < saved.symbols.length * 0.9) {
       throw new Error(`대형주가 ${saved.symbols.length}개에서 ${big.length}개로 크게 줄어 일부만 받은 것으로 봄`);
     }
     const fresh: LargeCapUniverse = {
@@ -67,17 +69,21 @@ export async function loadLargeCapUniverse(): Promise<LargeCapUniverse & { recom
   }
 }
 
-/** 처음 한 번: 4주 전 거래일에 자료가 있던 종목들을 "오늘까지 목록에 있던 것"으로 시작한다 */
+/**
+ * 기록이 없을 때 한 번: 최근 4주의 날마다 자료가 있던 종목을 읽어 "마지막으로 자료가 있던 날"로 시작한다.
+ * 모두 오늘 날짜로 넣으면 이미 빠진 종목들이 4주 뒤 한꺼번에 만료된다.
+ */
 async function seedListed(today: string): Promise<Record<string, string>> {
-  const from = new Date(Date.parse(today) - KEEP_DAYS * 86_400_000).toISOString().slice(0, 10);
-  const table = () => requireDb().from("investor_detail_daily");
-  const first = await table().select("date").gte("date", from).order("date").limit(1);
-  if (first.error) throw new Error(first.error.message);
-  const date = first.data?.[0]?.date as string | undefined;
-  if (!date) return {};
-  const { data, error } = await table().select("code").eq("date", date).limit(2000);
-  if (error) throw new Error(error.message);
-  return Object.fromEntries((data ?? []).map((r) => [r.code as string, today]));
+  const days = Array.from({ length: KEEP_DAYS }, (_, i) =>
+    new Date(Date.parse(today) - (KEEP_DAYS - i) * 86_400_000).toISOString().slice(0, 10)
+  );
+  const listed: Record<string, string> = {};
+  for (const date of days) {
+    const { data, error } = await requireDb().from("investor_detail_daily").select("code").eq("date", date).limit(1000);
+    if (error) throw new Error(error.message);
+    for (const r of data ?? []) listed[r.code as string] = date;
+  }
+  return listed;
 }
 
 /** 중소형주 cron 이 받을 종목 = 지금 목록 + 최근 4주 안에 (대형·중소형) 목록에서 빠진 종목 */

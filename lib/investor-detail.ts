@@ -76,8 +76,9 @@ const REQUIRED_FIELDS = [
 ] as const;
 
 /** 숫자가 아니면 0으로 바꾸지 않고 에러를 낸다 — 0은 "순매수 아님"이라는 뜻이라 조용히 틀린 판정이 된다 */
-function toNum(r: RawRow, field: (typeof REQUIRED_FIELDS)[number]): number {
+function toNum(r: RawRow, field: (typeof REQUIRED_FIELDS)[number], blankIsZero = false): number {
   const v = r[field]?.replace(/,/g, "").trim();
+  if (v === "" && blankIsZero) return 0;
   const n = v ? Number(v) : NaN;
   if (!Number.isFinite(n)) throw new Error(`숫자가 아닌 값: ${r.stck_bsop_date} ${field}=${JSON.stringify(r[field] ?? null)}`);
   return n;
@@ -116,12 +117,13 @@ export function parseInvestorDetailRow(r: RawRow): InvestorDetailDay | null {
     trustAmt: toNum(r, "ivtr_ntby_tr_pbmn"),
     privateQty: toNum(r, "pe_fund_ntby_vol"),
     privateAmt: toNum(r, "pe_fund_ntby_tr_pbmn"),
-    pensionQty: toNum(r, "fund_ntby_qty"),
-    pensionAmt: toNum(r, "fund_ntby_tr_pbmn"),
-    institutionQty: toNum(r, "orgn_ntby_qty"),
-    institutionAmt: toNum(r, "orgn_ntby_tr_pbmn"),
-    individualQty: toNum(r, "prsn_ntby_qty"),
-    individualAmt: toNum(r, "prsn_ntby_tr_pbmn"),
+    // 아래는 판정에 쓰지 않으므로 빈칸 하나 때문에 그 종목 전체를 버리지 않는다
+    pensionQty: toNum(r, "fund_ntby_qty", true),
+    pensionAmt: toNum(r, "fund_ntby_tr_pbmn", true),
+    institutionQty: toNum(r, "orgn_ntby_qty", true),
+    institutionAmt: toNum(r, "orgn_ntby_tr_pbmn", true),
+    individualQty: toNum(r, "prsn_ntby_qty", true),
+    individualAmt: toNum(r, "prsn_ntby_tr_pbmn", true),
   };
 }
 
