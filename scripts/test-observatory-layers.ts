@@ -130,7 +130,7 @@ async function main() {
   assert.deepEqual(t([null, c, w]), { from: d(3), firedFrom: d(2), fromOpen: false, firedOpen: true, latest: d(3) });
   assert.deepEqual(t([c, c]), { from: d(1), firedFrom: d(1), fromOpen: true, firedOpen: true, latest: d(2) });
   assert.deepEqual(t([c, w]), { from: d(2), firedFrom: d(1), fromOpen: false, firedOpen: true, latest: d(2) });
-  assert.equal(L.sinceText(t([null, c, w])!, "warning"), "2026년 1월 3일 자료부터 경보, 주의 이상은 적어도 2026년 1월 2일 자료부터");
+  assert.equal(L.sinceText(t([null, c, w])!, "warning"), "적어도 2026년 1월 2일 자료부터 주의 이상, 지금의 경보는 2026년 1월 3일 자료부터");
   console.log("0. 시작 시점 찾기: 손으로 만든 이력 통과");
 
   // 1. 모든 갈래에 층이 있고, 두 층 중 나쁜 쪽 = 기존 배지

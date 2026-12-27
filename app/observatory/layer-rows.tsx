@@ -22,7 +22,7 @@ const NEUTRAL_BADGE = "border-zinc-300 text-zinc-500 dark:border-zinc-700";
 function culpritText(c: LayerState["culprits"][number]): string {
   if (!c.since) return `${c.name}: ${c.level === "warning" ? "경보" : "주의"}`;
   // 월·분기 자료는 지금 일이 아니라 그 시점 일이라, 마지막 자료 시점을 밝힌다
-  const asOf = isSlowLabel(c.since.latest) ? ` (마지막 자료 ${whenText(c.since.latest)})` : "";
+  const asOf = isSlowLabel(c.since.latest) && c.since.latest !== c.since.from ? ` (마지막 자료 ${whenText(c.since.latest)})` : "";
   return `${c.name}: ${sinceText(c.since, c.level)}${asOf}`;
 }
 

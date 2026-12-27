@@ -127,11 +127,12 @@ export function findSince(t: HistoryTrack): SinceInfo | null {
 
 const WORD: Record<"caution" | "warning", string> = { caution: "주의", warning: "경보" };
 
-/** "2026년 3분기 자료부터 경보, 주의 이상은 적어도 2025년 1분기 자료부터" */
+/** "2022년 1분기 자료부터 주의 이상, 지금의 경보는 2024년 2분기 자료부터" */
 export function sinceText(s: SinceInfo, level: "caution" | "warning"): string {
   const at = (label: string, open: boolean) => `${open ? "적어도 " : ""}${whenText(label)} 자료부터`;
-  const head = `${at(s.from, s.fromOpen)} ${WORD[level]}`;
-  return s.firedFrom === s.from ? head : `${head}, 주의 이상은 ${at(s.firedFrom, s.firedOpen)}`;
+  return s.firedFrom === s.from
+    ? `${at(s.from, s.fromOpen)} ${WORD[level]}`
+    : `${at(s.firedFrom, s.firedOpen)} 주의 이상, 지금의 ${WORD[level]}는 ${at(s.from, s.fromOpen)}`;
 }
 
 /** 월·분기 자료인가 (시점 이름으로 구분한다) */
