@@ -8,6 +8,7 @@ import {
   isStale,
   linesAt,
   parseTrendBuySymbol,
+  shortPrice,
   signed,
   STATE_LABEL,
   TRIM_REASON,
@@ -117,7 +118,7 @@ function Ladder({ d }: { d: TrendBuyDetail }) {
           <span className="w-[4.25rem] shrink-0 whitespace-nowrap text-[13px] sm:w-[4.75rem] sm:text-sm">{r.t}</span>
           <span className="min-w-0 flex-1 text-right">
             <b className={`block whitespace-nowrap tabular-nums sm:text-2xl ${r.v >= 1e6 ? "text-base" : "text-lg"}`}>{formatPrice(r.v, d.market)}</b>
-            {!r.now && r.ago !== null && <span className="block whitespace-nowrap text-xs text-muted-foreground">석 달 전 {formatPrice(r.ago, d.market)}</span>}
+            {!r.now && r.ago !== null && <span className="block whitespace-nowrap text-xs text-muted-foreground">석 달 전 {shortPrice(r.ago, d.market)}</span>}
           </span>
           <span className="w-[6.1rem] shrink-0 whitespace-nowrap text-right text-[13px] sm:w-28 sm:text-sm">{r.now ? "" : gapText(d.price!, r.v)}</span>
         </li>
