@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """
-추세선 매수가 매일 갱신: 수집 → 계산 → 검사 → Redis 저장
-사용: python build.py [--out 결과.json] [--px 가격폴더] [--no-redis]
-필요한 환경변수: UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN (--no-redis 면 필요 없음)
+추세선 매수가 매일 갱신: 수집 → 계산 → 검사 → 톡톡 저장 창구(/api/cron/trend-buy-ingest)로 보내 Redis 에 저장
+사용: python build.py [--out 결과.json] [--px 가격폴더] [--no-save]
+비밀번호나 키가 필요 없다. GitHub Actions 의 신분 확인서로 인증한다 (lib/github-oidc.ts).
 
 조용한 실패 막기
  - 한국·미국 어느 한쪽이라도 가격을 받은 종목이 85% 미만이면 저장하지 않고 실패로 끝낸다(워크플로가 빨간색이 된다).
@@ -27,7 +27,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36", "Accept-Language": "ko-KR,ko;q=0.9"}
 KST = timezone(timedelta(hours=9))
 US_ETF = {"SPY", "QQQ", "VOO", "SOXX", "ARKK"}
-KEY_LIST, KEY_DETAIL = "trend-buy:list", "trend-buy:detail"
+INGEST_URL = "https://tocktock.vercel.app/api/cron/trend-buy-ingest"
 
 def is_common(n):
     """보통주만 (lib/stock-universe.ts 의 isRegularStock 과 같은 뜻. '메리츠금융지주'처럼 이름 중간의 '리츠'는 남긴다)"""
@@ -103,18 +103,27 @@ def calc(a):
 
 def sig(x, n=7): return None if x is None else float(f"{x:.{n}g}")
 
-def redis_cmd(cmd):
-    for k in range(4):   # 여기 쓰는 명령은 모두 여러 번 보내도 결과가 같다
+def oidc_token():
+    """GitHub 가 이 워크플로에 발급하는 신분 확인서. 비밀번호를 저장소에 넣지 않으려고 쓴다"""
+    u, t = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL"), os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
+    if not u or not t: sys.exit("GitHub 신분 확인서를 받을 수 없습니다 (워크플로 permissions 의 id-token: write 확인)")
+    r = requests.get(u + "&audience=tocktock-trend-buy", headers={"Authorization": "bearer " + t}, timeout=30); r.raise_for_status()
+    return r.json()["value"]
+
+def send(body):
+    """톡톡 저장 창구로 보낸다. 같은 내용을 여러 번 보내도 결과가 같다"""
+    data = json.dumps(body, ensure_ascii=False).encode(); why = ""
+    for k in range(5):
         try:
-            r = requests.post(os.environ["UPSTASH_REDIS_REST_URL"], headers={"Authorization": "Bearer " + os.environ["UPSTASH_REDIS_REST_TOKEN"]}, data=json.dumps(cmd, ensure_ascii=False).encode(), timeout=60)
-            if r.status_code == 200 and "result" in r.json(): return r.json()["result"]
-            why = f"{r.status_code} {r.text[:200]}"
+            r = requests.post(INGEST_URL, headers={"Authorization": "Bearer " + oidc_token(), "Content-Type": "application/json"}, data=data, timeout=90)
+            if r.status_code == 200: return r.json()
+            why = f"{r.status_code} {r.text[:300]}"
         except requests.RequestException as e: why = type(e).__name__
-        time.sleep(3 * (k + 1))
-    raise RuntimeError(f"Redis 실패 {cmd[0]}: {why}")
+        print("저장 재시도", k + 1, why); time.sleep(15 * (k + 1))
+    raise RuntimeError(f"저장 실패: {why}")
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("--out"); ap.add_argument("--px"); ap.add_argument("--no-redis", action="store_true"); A = ap.parse_args()
+    ap = argparse.ArgumentParser(); ap.add_argument("--out"); ap.add_argument("--px"); ap.add_argument("--no-save", action="store_true"); A = ap.parse_args()
     t0 = time.time(); today = datetime.now(KST).strftime("%Y-%m-%d"); U, src = universe(); print("대상", len(U), src)
     if A.px:
         def get(u):
@@ -154,20 +163,17 @@ def main():
         if h: [d.pop(k, None) for k in ("k", "center", "buy1", "buy2")]
         detail[u["symbol"]] = d
     if len(err) > .02 * len(got): sys.exit(f"계산 오류가 {len(err)}개라 저장하지 않습니다: {err[:3]}")
+    if exact > 500 and len(off) > .05 * exact: sys.exit(f"정규장 종가가 네이버와 다른 종목이 {len(off)}/{exact}개라 저장하지 않습니다: {off[:5]}")
     if checked > 500 and len(bad) > .05 * checked: sys.exit(f"네이버와 다른 종목이 {len(bad)}/{checked}개라 저장하지 않습니다: {bad[:5]}")
     kd = Counter(r[4] for r in rows if r[2] != "US").most_common(1); ud = Counter(r[4] for r in rows if r[2] == "US").most_common(1)
     meta = dict(updatedAt=datetime.now(timezone.utc).isoformat(timespec="seconds"), krDate=kd[0][0] if kd else None, usDate=ud[0][0] if ud else None, universe=len(U), priced=len(got), listSource=src,
                 checked=checked, krPriced=len(kr), mismatched=len(bad), exact=exact, exactOff=len(off), lagged=lagged, unpriced=len(miss), errors=len(err), holds=dict(Counter(r[6] for r in rows if r[6])), states=dict(Counter(r[9] for r in rows if r[9])))
     print(json.dumps(meta, ensure_ascii=False)); print("마지막 날 다름", len(bad), bad[:10]); print("정규장 날짜 대조", exact, "그중 다름", len(off), off[:40]); print("오류", err[:5])
     if A.out: json.dump(dict(list=dict(meta=meta, rows=rows), detail=detail), open(A.out, "w"), ensure_ascii=False)
-    if not A.no_redis:
-        it = [(k, json.dumps(v, ensure_ascii=False)) for k, v in detail.items()]
-        for i in range(0, len(it), 150): redis_cmd(["HSET", KEY_DETAIL] + [z for kv in it[i:i+150] for z in kv])
-        redis_cmd(["SET", KEY_LIST, json.dumps(dict(meta=meta, rows=rows), ensure_ascii=False)])   # 목록은 상세가 다 들어간 뒤 마지막에 바꾼다
-        back = json.loads(redis_cmd(["GET", KEY_LIST])); assert len(back["rows"]) == len(rows) and int(redis_cmd(["HLEN", KEY_DETAIL])) >= len(detail)
-        old = [k for k in redis_cmd(["HKEYS", KEY_DETAIL]) if k not in detail]   # 목록에서 빠진 종목의 상세가 주소로 열리지 않게
-        for i in range(0, len(old), 500): redis_cmd(["HDEL", KEY_DETAIL] + old[i:i+500])
-        print("Redis 저장 확인", len(rows), "지난 종목 정리", len(old))
+    if not A.no_save:
+        it = list(detail.items())
+        for i in range(0, len(it), 400): send(dict(detail=dict(it[i:i+400])))
+        print("저장", send(dict(list=dict(meta=meta, rows=rows))))   # 목록은 상세가 다 들어간 뒤 마지막에 바꾼다
     if not A.px and checked < .8 * len(kr): print(f"::warning::네이버 대조가 {checked}/{len(kr)}개뿐입니다")
     if lagged > .2 * max(1, len(kr)): print(f"::warning::야후가 네이버보다 늦은 종목이 {lagged}개입니다")
     print("끝", round(time.time() - t0), "초")

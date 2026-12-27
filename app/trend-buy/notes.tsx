@@ -38,7 +38,7 @@ export function TestResult() {
     <section className="mt-6 max-w-2xl rounded-xl border border-border p-4 sm:p-5">
       <h2 className="text-base font-bold">과거에 매수선에서 샀다면</h2>
       <p className="mt-2 text-[15px] leading-relaxed">
-        1년 뒤 오른 경우가 한국은 절반쯤, 미국은 열에 일곱쯤이었습니다. 같은 달 다른 종목보다 조금 높았습니다. 하지만{" "}
+        1년 뒤 오른 경우가 한국은 절반쯤, 미국은 열에 일곱쯤이었습니다. 같은 달에 산 다른 경우보다 조금 높았습니다. 하지만{" "}
         <b>2020년 이후만 보면 우연과 구분되지 않습니다.</b> 상장폐지된 종목도 빠져 있어서 실제는 이보다 나쁠 수 있습니다.
       </p>
       <table className="mt-3 w-full text-sm tabular-nums">
@@ -46,7 +46,7 @@ export function TestResult() {
           <tr className="border-b border-border text-right text-muted-foreground">
             <th className="py-1.5 text-left font-normal">1년 뒤 오른 비율</th>
             <th className="py-1.5 font-normal">매수선에서</th>
-            <th className="py-1.5 font-normal">다른 종목</th>
+            <th className="py-1.5 font-normal">같은 달 전체</th>
           </tr>
         </thead>
         <tbody>
@@ -60,7 +60,7 @@ export function TestResult() {
         </tbody>
       </table>
       <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-        다른 종목: 같은 달, 같은 나라에서 매수선이 있던 종목 전체입니다. 매수선 아래로 내려온 다음 거래일 종가에 샀다고 보고, 사고파는
+        같은 달 전체: 같은 달, 같은 나라에서 매수선이 있던 종목 전체입니다. 매수선 아래로 내려온 다음 거래일 종가에 샀다고 보고, 사고파는
         비용 0.3%를 뺐습니다. 1차에서 산 뒤 1년 동안 더 떨어진 폭의 가운데 값은 한국 {pct(Math.abs(kr.buy1.worst))}, 미국{" "}
         {pct(Math.abs(us.buy1.worst))}입니다.
       </p>

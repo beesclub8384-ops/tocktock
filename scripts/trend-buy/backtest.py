@@ -48,7 +48,7 @@ def job(a):
         for nm, L in (("buy1", L1), ("buy2", L2)):
             last = -999
             for i in range(1, n - 1):
-                if el[i] and v[i] <= L[i] and not (el[i-1] and v[i-1] <= L[i-1]) and i - last >= GAP:
+                if el[i] and v[i] <= L[i] and v[i-1] > L[i-1] and i - last >= GAP:   # 어제는 선 위, 오늘 아래 (선이 없던 날은 nan 이라 제외)
                     last = i; j = i + 1
                     if not np.isnan(f[j]): buys.append((nm, str(d[j][:7]), float(f[j]), float(min(0, F_min(V, s + j)))))
     c = "kr" if mk in ("KOSPI", "KOSDAQ") else "us"

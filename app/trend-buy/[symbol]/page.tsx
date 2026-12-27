@@ -76,7 +76,7 @@ export default async function TrendBuyDetailPage({ params }: Props) {
             ].map((x) => (
               <div key={x.t} className="rounded-xl border border-border p-4">
                 <dt className="text-sm text-muted-foreground">{x.t}</dt>
-                <dd className="mt-1 text-2xl font-bold tabular-nums">{price(x.v)}</dd>
+                <dd className="mt-1 whitespace-nowrap text-xl font-bold tabular-nums sm:text-2xl">{price(x.v)}</dd>
                 <dd className="mt-0.5 text-sm text-muted-foreground">{down(x.v)}</dd>
               </div>
             ))}

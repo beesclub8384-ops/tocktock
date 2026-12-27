@@ -5,7 +5,7 @@
 규칙은 모든 종목에 똑같이 적용하고 종목별로 손대지 않는다. 바꾸면 verify.py 를 다시 돌린다.
 
  0) 자료 다듬기(trim): 아래 일이 있었으면 그 뒤 자료만 쓴다.
-    - 하루에 나올 수 없는 변동: 한국은 가격제한폭 초과, 미국은 +100% 또는 -60% 초과.
+    - 옛 가격과 끊긴 것으로 보이는 하루 변동: 한국은 가격제한폭 초과, 미국은 +100% 또는 -60% 초과(US_REAL_CRASH 제외).
       감자·병합·분사·재상장으로 옛 가격과 이어지지 않는 자리다. 야후가 종가를 하루 멈췄다가
       이틀치를 한꺼번에 반영하는 일이 있어, 직전 종가가 거래량이 있는데도 그대로면 이틀치 제한폭으로 본다
     - 60거래일 이상 이어진 거래정지: 합병·감자·회사 변경이 많은 자리
@@ -30,6 +30,10 @@ K_VOL = 2.0
 HALT_RUN = 60
 OFF = 0.5
 NEAR = 0.10           # 1차 매수선 위 10% 이내 = 가까움
+
+# 미국은 가격제한폭이 없어 실제 폭락일 수 있다. 회사는 그대로인데 주가만 무너진 종목은 끊지 않는다
+# (AIG·HIG 2008년 금융위기, PWR 2002년 급락).
+US_REAL_CRASH = {"AIG", "HIG", "PWR"}
 
 # 자동으로 거를 수 없는 회사 변경. 근거 없이 추가하지 않는다.
 MANUAL_START = {
@@ -81,7 +85,7 @@ def events(symbol, market, days, close, vol):
             up, dn = lim, -lim
             if i >= 1 and close[i] == close[i - 1] and vol[i] > 0: up, dn = (1 + lim) ** 2 - 1, (1 - lim) ** 2 - 1
             if r[i] > up + 0.015 or r[i] < dn - 0.015: out.append((int(i) + 1, "jump", str(days[i + 1])))
-    else:
+    elif symbol not in US_REAL_CRASH:
         for i in np.flatnonzero((r > 1.0) | (r < -0.6)): out.append((int(i) + 1, "jump", str(days[i + 1])))
     run = 0
     for i in range(len(close)):

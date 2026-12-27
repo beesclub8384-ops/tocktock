@@ -5,12 +5,13 @@ on:
   workflow_dispatch:
   push:
     # 계산 코드를 고치면 바로 다시 계산한다
-    branches: [master, feat/trend-buy]
+    branches: [master]
     paths:
       - 'scripts/trend-buy/**'
       - '.github/workflows/trend-buy.yml'
 permissions:
   contents: read
+  id-token: write # 톡톡 저장 창구에 보낼 신분 확인서 (비밀 키 불필요)
 concurrency:
   group: trend-buy
   cancel-in-progress: false
@@ -27,6 +28,3 @@ jobs:
           cache-dependency-path: scripts/trend-buy/requirements.txt
       - run: pip install -r scripts/trend-buy/requirements.txt
       - run: python scripts/trend-buy/build.py
-        env:
-          UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
-          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}

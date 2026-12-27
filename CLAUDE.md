@@ -361,11 +361,11 @@ Cron(8개): refresh-credit(평일 01:00 UTC), virtual-trading-scan(평일 07:00)
 ---
 
 추세선 매수가(/trend-buy, /trend-buy/[symbol]): 한국 보통주 전체 + 미국 약 520종목에 추세선을 긋고 1차·2차 매수선을 보여 주는 화면(2026-12-27).
-- 계산·저장은 GitHub Actions `.github/workflows/trend-buy.yml`(월~토 18:17 KST) → `scripts/trend-buy/build.py`. Vercel cron 이 아니다. Redis 키 `trend-buy:list`(목록), `trend-buy:detail`(해시, 종목별).
+- 계산·저장은 GitHub Actions `.github/workflows/trend-buy.yml`(월~토 18:17 KST) → `scripts/trend-buy/build.py`. Vercel cron 이 아니다. 결과는 `/api/cron/trend-buy-ingest` 로 보내고, GitHub 신분 확인서(OIDC, `lib/github-oidc.ts`)로 인증한다 — GitHub 에 Redis 키를 넣지 않는다. Redis 키 `trend-buy:list`(목록), `trend-buy:detail`(해시, 종목별).
 - 규칙은 `scripts/trend-buy/core.py` 맨 위 설명이 기준이고 모든 종목에 똑같이 적용한다. 회사가 바뀐 종목만 MANUAL_START 에 근거와 함께 넣는다(JYP).
 - 규칙을 바꾸면 `scripts/trend-buy/backtest.py` 를 다시 돌려 `data/trend-buy/backtest-summary.json` 을 갱신한다(화면 숫자가 여기서 온다). 비교 기준은 "같은 달 같은 나라 종목"이다. "같은 종목 아무 날"과 비교하면 가짜 주가에서도 우위가 나온다.
 - 종목별 매수 가격이라 `/reports` 와 같은 비밀번호로 막아 둔다(proxy.ts). 일반 공개는 법률 확인 뒤 태양님이 결정한다. 임의로 풀지 말 것.
-- 화면 확인용: `TREND_BUY_LOCAL_FILE=결과.json npm run dev` (build.py --no-redis --out 결과.json). Vercel 에서는 무시된다.
+- 화면 확인용: `TREND_BUY_LOCAL_FILE=결과.json npm run dev` (build.py --no-save --out 결과.json). Vercel 에서는 무시된다.
 
 ---
 
