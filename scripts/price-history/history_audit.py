@@ -33,7 +33,7 @@ def main(m):
                 if r["check"] != "0" and r["high"] and r["low"] and float(r["low"]) > float(r["close"]) * 1.001 or r["high"] and float(r["high"]) < float(r["close"]) * .999: shape += r["check"] != "0"
             for a, r in zip(R, R[1:]):           # 두 곳이 일치했다는 날의 하루 움직임이 제도상 한도를 넘는지
                 if r["check"] != "2" or a["check"] != "2" or not int(r["volume"]) or not int(a["volume"]): continue
-                p = float(r["base"]) if m == "KR" and r.get("base") else float(a["close"]); q = float(r["close"]) / p - 1
+                p = float(r["base"]) if m == "KR" and float(r.get("base") or 0) > 0 else float(a["close"]); q = float(r["close"]) / p - 1
                 lim = (.301 if r["date"] >= "2015-06-15" else .151) if m == "KR" else 3
                 if abs(q) > lim + (2 / p if m == "KR" else 0): jumps[r["date"][:4]] += 1; jex.append((s, r["date"], p, float(r["close"])))
             if m == "KR":
