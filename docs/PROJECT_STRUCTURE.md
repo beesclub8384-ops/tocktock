@@ -272,7 +272,7 @@ docs/                    # 문서 (본 파일)
 **제외/확인 결과**
 - 한국은행 ECOS(`ecos.bok.or.kr`): 코드에서 실제 fetch 없음. `app/global-indicators/page.tsx`에 **출처 하이퍼링크로만** 존재 → 데이터 호출 아님.
 - TradingView·Bloomberg·investing.com·CNBC 등: 임베드 위젯 링크 또는 기사 출처 하이퍼링크(화면 표시용)이며 프로그래밍적 데이터 호출 아님 → 제외.
-- 위 소스 일부는 `scripts/`(예: `collect-foreign-ownership.ts`, `download/validate-tsla.ts`)에서도 호출되나 lib·app/api와 동일 소스라 별도 항목화하지 않음.
+- 위 소스 일부는 `scripts/`(예: `download/validate-tsla.ts`)에서도 호출되나 lib·app/api와 동일 소스라 별도 항목화하지 않음.
 
 ---
 

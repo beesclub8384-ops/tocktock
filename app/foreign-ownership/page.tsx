@@ -208,9 +208,12 @@ function GuideModal({ onClose }: { onClose: () => void }) {
           </h3>
           <ul className="space-y-1.5 text-sm leading-relaxed text-muted-foreground">
             <li>
-              매일 오후 4시 30분(장 마감 후) 자동으로 수집해서 저장해요.
+              평일 밤 9시쯤 자동으로 수집해서 저장해요.
             </li>
-            <li>주말과 공휴일은 장이 없으니 수집하지 않아요.</li>
+            <li>
+              그날 지분율은 조금 늦게 확정돼요. 확정되기 전이면 전날까지의 값을
+              보여줘요.
+            </li>
           </ul>
         </section>
 
@@ -220,7 +223,7 @@ function GuideModal({ onClose }: { onClose: () => void }) {
           <h3 className="mb-2 text-base font-semibold">데이터 시작일은?</h3>
           <ul className="space-y-1.5 text-sm leading-relaxed text-muted-foreground">
             <li>2015년 1월부터 수집된 데이터를 보여줘요.</li>
-            <li>이후 매일 자동으로 쌓여가요.</li>
+            <li>이후 거래일마다 자동으로 쌓여가요.</li>
           </ul>
         </section>
       </div>

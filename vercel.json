@@ -101,6 +101,10 @@
       "schedule": "0 15 * * *"
     },
     {
+      "path": "/api/cron/foreign-ownership",
+      "schedule": "0 12 * * 1-5"
+    },
+    {
       "path": "/api/cron/rotation",
       "schedule": "30 7 * * 1-5"
     },

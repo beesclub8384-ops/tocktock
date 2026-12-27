@@ -360,8 +360,15 @@ Cron(8개): refresh-credit(평일 01:00 UTC), virtual-trading-scan(평일 07:00)
 
 ---
 
+외국인 지분율(/foreign-ownership): 수집은 Vercel cron `/api/cron/foreign-ownership`(평일 12:00 UTC = 21:00 KST), 규칙은 `lib/foreign-ownership.ts`.
+- 예전 GitHub Actions 방식은 비밀키가 비어 있어 성공으로 표시되면서 저장이 안 됐다(2026-12-27 폐기).
+- Redis: `foreign:{종목}`(최근 2년), `foreign:full:{종목}`(2015년부터), `foreign:meta`. 전체 기간을 목록 응답에 싣지 말 것(응답 한도 초과).
+- 네이버는 그날 지분율이 확정되기 전에 전날 값을 복사해 둔다. 80% 이상 종목이 전날과 같으면 그날을 뺀다.
+
+---
+
 추세선 매수가(/trend-buy, /trend-buy/[symbol]): 한국 보통주 전체 + 미국 약 520종목에 추세선을 긋고 1차·2차 매수선을 보여 주는 화면(2026-12-27).
-- 계산·저장은 GitHub Actions `.github/workflows/trend-buy.yml`(월~토 18:17 KST) → `scripts/trend-buy/build.py`. Vercel cron 이 아니다. 결과는 `/api/cron/trend-buy-ingest` 로 보내고, GitHub 신분 확인서(OIDC, `lib/github-oidc.ts`)로 인증한다 — GitHub 에 Redis 키를 넣지 않는다. Redis 키 `trend-buy:list`(목록), `trend-buy:detail`(해시, 종목별).
+- 계산·저장은 GitHub Actions `.github/workflows/trend-buy.yml`(월~토 18:17 KST 예약. GitHub 예약 실행은 몇 시간씩 늦는 일이 흔하다) → `scripts/trend-buy/build.py`. Vercel cron 이 아니다. 결과는 `/api/cron/trend-buy-ingest` 로 보내고, GitHub 신분 확인서(OIDC, `lib/github-oidc.ts`)로 인증한다 — GitHub 에 Redis 키를 넣지 않는다. Redis 키 `trend-buy:list`(목록), `trend-buy:detail`(해시, 종목별).
 - 규칙은 `scripts/trend-buy/core.py` 맨 위 설명이 기준이고 모든 종목에 똑같이 적용한다. 회사가 바뀐 종목만 MANUAL_START 에 근거와 함께 넣는다(JYP).
 - 규칙을 바꾸면 `scripts/trend-buy/backtest.py` 를 다시 돌려 `data/trend-buy/backtest-summary.json` 을 갱신한다(화면 숫자가 여기서 온다). 비교 기준은 "같은 달 같은 나라 종목"이다. "같은 종목 아무 날"과 비교하면 가짜 주가에서도 우위가 나온다.
 - 종목별 매수 가격이라 `/reports` 와 같은 비밀번호로 막아 둔다(proxy.ts). 일반 공개는 법률 확인 뒤 태양님이 결정한다. 임의로 풀지 말 것.
