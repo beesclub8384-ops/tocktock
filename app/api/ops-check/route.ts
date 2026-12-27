@@ -8,8 +8,18 @@ import { isStatusLog, STATUS_LOG_KEY } from "@/lib/observatory-status-log";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: Request) {
   if (process.env.VERCEL_ENV === "production") return new NextResponse(null, { status: 404 });
+  const codes = (new URL(request.url).searchParams.get("codes") ?? "").split(",").filter((c) => /^[0-9A-Z]{6}$/.test(c)).slice(0, 10);
+  if (codes.length > 0) {
+    const out = await Promise.all(
+      codes.map(async (c) => {
+        const b = await redis.get<{ entries: { date: string }[]; updatedAt: string; backfilledAt?: string }>(`investor-flow:archive:${c}`);
+        return { code: c, days: b?.entries.length ?? 0, first: b?.entries[0]?.date, updatedAt: b?.updatedAt, backfilledAt: b?.backfilledAt, last: b?.entries.slice(-3) };
+      })
+    );
+    return NextResponse.json(out);
+  }
   const [log, runs, flow] = await Promise.all([
     redis.get<unknown>(STATUS_LOG_KEY),
     redis.get<unknown[]>("observatory:cron-runs"),
