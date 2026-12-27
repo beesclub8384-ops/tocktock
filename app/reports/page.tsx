@@ -38,7 +38,7 @@ function formatKst(iso: string): string {
 }
 
 /**
- * 보고서 자동 수집 — 비밀번호 쿠키 인증(proxy.ts) 뒤에 있다. 메뉴는 "경제공부" 옆.
+ * 보고서 자동 수집 — 비밀번호 쿠키 인증(proxy.ts) 뒤에 있다. 메뉴는 "빚투" 옆.
  * 요약·해석은 하지 않는다. 원문을 받아 두고 상태만 표시한다.
  */
 export default async function ReportsPage() {

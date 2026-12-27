@@ -331,7 +331,7 @@ Next.js 가 브라우저 번들에 값을 그대로 심는다 — 사이트를 �
 
 ## 📋 구현된 페이지 및 기능
 
-페이지: /(→ /sectors 로 이동), /news, /economics, /economics/[slug], /calendar, /credit, /daytrading, /foreign-ownership, /futures-trading, /global-indicators, /inflation, /investor-flow, /ken-fisher, /ken-fisher/dcf-calculator, /ken-fisher/earnings-yield-vs-bond, /ken-fisher/korea-market, /liquidity/us, /liquidity/us/backtest, /liquidity/global, /market/tradevalue, /reports, /reports/login, /sectors, /sectors/history, /sectors/history/[sector], /sectors-us, /stock/[symbol], /superinvestor, /trend-buy, /trend-buy/[symbol], /virtual-trading, /ai-trading, /observatory, /observatory/[section], /observatory/{지표 20개 — lib/observatory-catalog.ts}
+페이지: /(→ /sectors 로 이동), /news, /calendar, /credit, /daytrading, /foreign-ownership, /futures-trading, /global-indicators, /inflation, /investor-flow, /ken-fisher, /ken-fisher/dcf-calculator, /ken-fisher/earnings-yield-vs-bond, /ken-fisher/korea-market, /liquidity/us, /liquidity/us/backtest, /liquidity/global, /market/tradevalue, /reports, /reports/login, /sectors, /sectors/history, /sectors/history/[sector], /sectors-us, /stock/[symbol], /superinvestor, /trend-buy, /trend-buy/[symbol], /virtual-trading, /ai-trading, /observatory, /observatory/[section], /observatory/{지표 20개 — lib/observatory-catalog.ts}
 
 API(31개): /api/stock/[symbol]/quote|chart|trendlines|growth-score|search, /api/usd-krw, /api/oil-prices, /api/credit-balance|overheat|vs-index, /api/money-flow-data|analysis, /api/treasury-auction|bill-history, /api/global-indicators, /api/foreign-ownership, /api/liquidity/us|backtest, /api/market-events, /api/ai-trading, /api/virtual-trading
 
@@ -451,17 +451,7 @@ TockTock에 글(칼럼, 분석, 가이드 등)을 작성할 때 반드시 아래
 - 연준과 금리: 분석적, 결론 먼저, 투자 시사점 포함
 - 종목분석: 깊은 분석, 시나리오 제시, 표 적극 활용
 - 톡톡 칼럼: 비유 중심, 교양 톤, 핵심 요약 상단 배치
-- 경제공부: 교육 목적, 가장 쉬운 비유, 초보자 기준으로 작성
 
 ### 10. 투자 관련 글 면책 문구
 종목분석/연준과 금리 카테고리 글 마지막에 반드시 추가:
 > 이 글은 투자 권유가 아닙니다. 모든 투자 판단은 본인의 책임입니다.
-
-### 11. 경제공부 카테고리 연재 규칙
-- "시장을 읽는 눈" 시리즈로 EP 번호를 붙여 연재
-- 파일명 형식: market-reading-ep{번호}.md
-- frontmatter category: "경제공부"
-- 경제공부 카테고리에는 면책 문구 불필요
-- 글 작성 시 CLAUDE.md의 글쓰기 스타일 가이드 1~10번 규칙 전부 준수
-- 특히 경제공부는 9번 규칙(카테고리별 톤)에 따라 "교육 목적, 가장 쉬운 비유, 초보자 기준"으로 작성
-- 8번 규칙(구조 통일)에 따라 번호 섹션, 인용구 예시, 표 정리, 핵심 한 문장 마무리 필수
