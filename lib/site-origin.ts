@@ -206,7 +206,13 @@ async function loadFlat(file: string, useStore: boolean): Promise<Map<string, Or
   const p = (async () => {
     const key = `site-origin:file:${file}`;
     // @upstash/redis 는 직렬화/역직렬화를 자동 처리한다 (JSON.parse 금지)
-    const cached = useStore ? await redis.get<FlatCache>(key) : null;
+    // 보관소(Redis)가 잠깐 안 되어도 원출처에서 바로 받는다 — 보관은 거들 뿐이라 실패해도 자료를 버리지 않는다
+    const cached = useStore
+      ? await redis.get<FlatCache>(key).catch((err) => {
+          console.error(`[site-origin] ${file} 보관값 읽기 실패: ${err}`);
+          return null;
+        })
+      : null;
     const usable = cached && def.codes.every((c) => Array.isArray(cached.series?.[c]) && cached.series[c].length > 0);
     const headers: Record<string, string> = { "User-Agent": SITE_UA };
     if (usable && cached.etag) headers["If-None-Match"] = cached.etag;
@@ -214,7 +220,8 @@ async function loadFlat(file: string, useStore: boolean): Promise<Map<string, Or
     const fromCache = () => new Map(def.codes.map((c) => [c, cached!.series[c].map(([date, value]) => ({ date, value }))]));
     let res: Response;
     try {
-      res = await fetch(def.url, { cache: "no-store", signal: AbortSignal.timeout(40000), headers });
+      // 화면 쪽 제한(글로벌 지표 25초)보다 짧아야 멈춘 요청 대신 보관값을 쓸 수 있다
+      res = await fetch(def.url, { cache: "no-store", signal: AbortSignal.timeout(20000), headers });
     } catch (err) {
       // 받기 실패(시간 초과 등)면 보관해 둔 값을 쓴다 — BLS 는 클라우드 IP 를 막는 일이 있어, 막혀도 화면이 비지 않게
       // (미션 8 독립 검증 지적 6). 보관값도 없으면 에러를 던진다(조용히 빈 값을 주지 않는다)
@@ -243,7 +250,7 @@ async function loadFlat(file: string, useStore: boolean): Promise<Map<string, Or
         savedAt: new Date().toISOString(),
         series: Object.fromEntries([...parsed].map(([c, obs]) => [c, obs.map((o) => [o.date, o.value] as [string, string])])),
       };
-      await redis.set(key, save);
+      await redis.set(key, save).catch((err) => console.error(`[site-origin] ${file} 보관 실패: ${err}`));
     }
     return parsed;
   })();

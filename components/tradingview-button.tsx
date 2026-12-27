@@ -39,7 +39,8 @@ export function TradingViewButton() {
       </a>
 
       {/* 모바일: 왼쪽 하단, 사이드바 토글(bottom-5) 위 */}
-      {!hidden && (
+      {/* 글로벌 지표에서는 숫자 카드를 가려서 휴대폰에서만 띄우지 않는다 */}
+      {!hidden && pathname !== "/global-indicators" && (
         <a
           href="https://kr.tradingview.com/"
           target="_blank"

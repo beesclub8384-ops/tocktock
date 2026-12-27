@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useSyncExternalStore } from "react";
 
 const INVESTMENT_QUOTES: { quote: string; author: string }[] = [
   // 워런 버핏 (Warren Buffett) — 20개
@@ -116,11 +116,13 @@ const INVESTMENT_QUOTES: { quote: string; author: string }[] = [
   { quote: "시장은 절대 틀리지 않는다. 의견이 틀릴 뿐이다.", author: "제시 리버모어" },
 ];
 
+const PICK = Math.floor(Math.random() * INVESTMENT_QUOTES.length);
+const noSubscribe = () => () => {};
+
 export function InvestmentQuoteBanner() {
-  const [{ quote, author }] = useState(
-    () =>
-      INVESTMENT_QUOTES[Math.floor(Math.random() * INVESTMENT_QUOTES.length)],
-  );
+  // 서버와 브라우저가 서로 다른 명언을 뽑으면 화면 전체를 다시 그리는 오류가 난다 → 처음에는 같은 명언, 그 뒤 무작위
+  const index = useSyncExternalStore(noSubscribe, () => PICK, () => 0);
+  const { quote, author } = INVESTMENT_QUOTES[index];
 
   return (
     <div className="w-full border-b border-border/30 bg-muted/30">

@@ -11,8 +11,9 @@ import { UsdKrwWidget } from "@/components/usd-krw";
 
 export function Sidebar() {
   const [open, setOpen] = useState(false);
-  // 추세선 매수가 화면에서는 휴대폰의 여는 버튼이 차트를 가려서 띄우지 않는다
-  const hideToggle = usePathname()?.startsWith("/trend-buy") ?? false;
+  // 추세선 매수가·글로벌 지표 화면에서는 휴대폰의 여는 버튼이 차트와 숫자를 가려서 띄우지 않는다
+  const pathname = usePathname() ?? "";
+  const hideToggle = pathname.startsWith("/trend-buy") || pathname === "/global-indicators";
 
   // 사이드바 내부 링크 클릭 시 모바일 사이드바 닫기
   const handleAsideClick = (e: React.MouseEvent<HTMLElement>) => {
