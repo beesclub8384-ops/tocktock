@@ -12,6 +12,7 @@ check: 2 = 두 곳 이상 일치, 1 = 한 곳에만 있음, 0 = 서로 다름(�
 import base64, bisect, json, lzma, math, os, statistics, sys, time
 from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from collections import Counter
 import requests
 from collect import DRY, NY, UA, datetime, get, naver, re, server, timedelta, timezone, us_universe
 KST = timezone(timedelta(hours=9))
@@ -54,6 +55,8 @@ def naver_kr(code):
         if v[3] > 0: out[f"{d[:4]}-{d[4:6]}-{d[6:]}"] = v + (int(float(m[6])),)
     return out
 
+DAUM = Counter()   # 다음 금융 응답 종류별 횟수 (막혔는지 보려고)
+
 def daum(code):
     """그날 거래된 가격 그대로 {날짜: (시,고,저,종,거래량,기준가)}"""
     out, page, total = {}, 1, 1
@@ -61,10 +64,13 @@ def daum(code):
         r = None
         for i in range(5):
             try:
-                r = requests.get(f"https://finance.daum.net/api/quote/A{code}/days", params=dict(symbolCode=f"A{code}", page=page, perPage=1000, pagination="true"), headers={**UA, "Referer": f"https://finance.daum.net/quotes/A{code}"}, timeout=60)
+                r = requests.get(f"https://finance.daum.net/api/quote/A{code}/days", params=dict(symbolCode=f"A{code}", page=page, perPage=1000, pagination="true"), headers={**UA, "Referer": f"https://finance.daum.net/quotes/A{code}"}, timeout=(10, 30))
                 if r.status_code == 200: j = r.json(); break
-                if r.status_code in (404, 500) and i >= 2: return out
-            except (requests.RequestException, ValueError): pass
+                DAUM[r.status_code] += 1
+                if r.status_code in (400, 404): return out      # 다음에 없는 종목
+                if r.status_code == 500 and i >= 2: return out
+                if r.status_code in (403, 429): time.sleep(20)
+            except (requests.RequestException, ValueError) as e: DAUM[type(e).__name__] += 1
             time.sleep(3 * (i + 1))
         else: return None
         total = j.get("totalPages") or 0
@@ -206,8 +212,10 @@ def main(m):
         nonlocal batch, meta, size
         if batch: server(dict(op="hist", market=m, files=batch, rows=meta))
         batch, meta, size = {}, [], 0
-    with ThreadPoolExecutor(10) as z:
+    with ThreadPoolExecutor(10 if us else 8) as z:
         for i, (s, x) in enumerate(z.map(one, todo)):
+            if i % 100 == 99: print(i + 1, {k: v for k, v in stat.items() if k != "fail"}, "실패", len(stat["fail"]), "다음 응답", dict(DAUM), round(time.time() - t0), "초", flush=True)
+            if len(stat["fail"]) >= 60 and len(stat["fail"]) > .5 * (i + 1): sys.exit(f"대부분 받지 못해 멈춥니다. 다음 응답 {dict(DAUM)} {stat['fail'][:3]}")
             if not isinstance(x, dict): stat["fail"].append((s, x)); continue
             for d, k, got, t in (x or {}).get("test", []):
                 score[k][0] += 1; score[k][1] += got != t
@@ -221,7 +229,6 @@ def main(m):
             batch[s] = base64.b64encode(b).decode(); size += len(b) * 4 // 3
             meta.append(dict(symbol=s, first=D[0], last=D[-1], rows=len(R), bytes=len(b), confirmed=n[2], single=n[1], differ=n[0], info=info))
             if size > 2_500_000 or len(batch) >= 40: flush()
-            if i % 500 == 499: print(i + 1, {k: v for k, v in stat.items() if k != "fail"}, "실패", len(stat["fail"]), round(time.time() - t0), "초", flush=True)
     flush()
     print("끝", m, {k: v for k, v in stat.items() if k != "fail"}, "실패", len(stat["fail"]), stat["fail"][:20], round(time.time() - t0), "초")
     print("연도별 확정% (확정, 한 곳, 다름)", {y: (round(100 * v[2] / sum(v), 1), round(100 * v[1] / sum(v), 1), round(100 * v[0] / sum(v), 2)) for y, v in sorted(years.items())})
