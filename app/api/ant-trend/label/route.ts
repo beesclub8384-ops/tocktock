@@ -17,12 +17,13 @@ export async function GET(request: Request) {
 
   let date = new URL(request.url).searchParams.get("date");
   if (!date) {
-    const { data: last } = await db
+    const { data: last, error: lErr } = await db
       .from("ant_comments")
       .select("kst_date")
       .in("sentiment", ["positive", "negative"])
       .order("kst_date", { ascending: false })
       .limit(1);
+    if (lErr) return NextResponse.json({ error: lErr.message }, { status: 500 });
     date = last?.[0]?.kst_date ?? null;
   }
   if (!date) return NextResponse.json({ date: null, items: [] });
@@ -37,9 +38,10 @@ export async function GET(request: Request) {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   const ids = (rows ?? []).map((r) => r.id);
-  const { data: gold } = ids.length
+  const { data: gold, error: gErr } = ids.length
     ? await db.from("ant_gold").select("comment_id,human_label").in("comment_id", ids)
-    : { data: [] as { comment_id: string; human_label: string }[] };
+    : { data: [] as { comment_id: string; human_label: string }[], error: null };
+  if (gErr) return NextResponse.json({ error: gErr.message }, { status: 500 });
   const labels = new Map((gold ?? []).map((g) => [g.comment_id, g.human_label]));
 
   const items = (rows ?? []).map((r) => {
@@ -62,12 +64,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "commentId, label(positive/negative/exclude) 가 필요합니다" }, { status: 400 });
   }
   // 저장 당시 AI 판단도 같이 남긴다 (나중에 맞힌 비율 계산용)
-  const { data: c } = await db.from("ant_comments").select("sentiment").eq("id", body.commentId).maybeSingle();
+  const { data: c, error: cErr } = await db.from("ant_comments").select("sentiment").eq("id", body.commentId).maybeSingle();
+  if (cErr) return NextResponse.json({ error: cErr.message }, { status: 500 });
+  if (!c) return NextResponse.json({ error: "없는 댓글입니다" }, { status: 404 });
   const { error } = await db.from("ant_gold").upsert(
     {
       comment_id: body.commentId,
       human_label: body.label,
-      ai_category_at_label: c?.sentiment ?? null,
+      ai_category_at_label: c.sentiment ?? null,
       labeled_at: new Date().toISOString(),
     },
     { onConflict: "comment_id" },

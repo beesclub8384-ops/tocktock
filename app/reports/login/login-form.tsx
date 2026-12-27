@@ -43,7 +43,7 @@ export function LoginForm({ next }: { next?: string }) {
   return (
     <div className="flex min-h-[60vh] items-center justify-center bg-background px-6">
       <form onSubmit={handleSubmit} className="w-full max-w-xs space-y-4">
-        <h1 className="text-center text-xl font-bold">{back ? "추세선 매수가" : "보고서 자동 수집"}</h1>
+        <h1 className="text-center text-xl font-bold">{back ? (back.startsWith("/ant-trend") ? "개미 동향 관리" : "추세선 매수가") : "보고서 자동 수집"}</h1>
         <p className="text-center text-[15px] leading-relaxed text-muted-foreground">
           {back ? "비밀번호를 입력하면 보던 화면으로 이동합니다" : "비밀번호를 입력하면 보고서 목록으로 이동합니다"}
         </p>

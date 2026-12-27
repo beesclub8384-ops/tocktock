@@ -76,12 +76,12 @@ export default function ReviewPage() {
   return (
     <div className="max-w-3xl px-4 sm:px-8 py-20">
       <header className="mb-10">
-        <Link href="/ant-trend" className="text-sm underline">
-          ← 개미 동향
+        <Link href="/ant-trend/status" className="text-sm underline">
+          ← 수집 상태
         </Link>
         <h1 className="mt-2 text-3xl font-bold tracking-tight">주간 분류 검사</h1>
         <p className="mt-2 text-muted-foreground">
-          AI가 붙인 긍정·부정·빼기가 맞으면 &quot;맞음&quot;, 틀리면 &quot;틀림&quot;을 누르고 맞는 쪽을 고릅니다.
+          자동으로 붙인 긍정·부정·빼기가 맞으면 &quot;맞음&quot;, 틀리면 &quot;틀림&quot;을 누르고 맞는 쪽을 고릅니다.
         </p>
       </header>
 
@@ -101,10 +101,10 @@ export default function ReviewPage() {
                 <div className="text-sm">“{it.ant_comments?.text}”</div>
                 <div className="mt-1 text-xs text-muted-foreground">
                   {it.ant_comments?.ant_sources?.name} · {it.ant_comments?.kst_date}
-                  {it.ant_comments?.has_profanity ? " · 욕설 있음(AI)" : ""}
+                  {it.ant_comments?.has_profanity ? " · 욕설 있음(자동 표시)" : ""}
                 </div>
                 <div className="mt-2 text-sm">
-                  AI 판단: <b>{SENTIMENT_LABEL[it.ai_category] ?? it.ai_category}</b>
+                  자동 분류: <b>{SENTIMENT_LABEL[it.ai_category] ?? it.ai_category}</b>
                   {it.is_correct === true && <span className="ml-2 text-green-700">✓ 맞음</span>}
                   {it.is_correct === false && it.human_category && (
                     <span className="ml-2 text-red-600">✗ 실제: {SENTIMENT_LABEL[it.human_category] ?? it.human_category}</span>
