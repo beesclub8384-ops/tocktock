@@ -22,7 +22,7 @@ import {
   resolveChannel,
   videoComments,
 } from "./youtube";
-import { fetchBoardPosts } from "./naver-board";
+import { fetchBoardPosts, sampleRank } from "./naver-board";
 import { fetchNaver } from "../rotation";
 import { AI_PAUSED, classifyComments, judgeStockVideos, MODEL, type ClassifyInput } from "./classify";
 import { cleanText } from "./text";
@@ -140,11 +140,21 @@ async function collectMarket(db: SupabaseClient, detail: Detail): Promise<void> 
     if (r.kospi_indiv_net_eok == null || r.kosdaq_indiv_net_eok == null) bad.add(r.date);
   }
   const badDates = [...bad].filter((d) => byDate.has(d)).sort();
-  const lastDate = [...byDate.keys()].sort().at(-1);
-  for (const d of badDates) {
-    // 지난 날은 이미 저장된 온전한 값을 지키고, 마지막 날은 개인 값을 비워 "모름"(판정 보류)으로 남긴다
-    if (d === lastDate) Object.assign(byDate.get(d)!, { kospi_indiv_net_eok: null, kosdaq_indiv_net_eok: null });
-    else byDate.delete(d);
+  if (badDates.length) {
+    const { data: kept, error: kErr } = await db
+      .from("ant_market_daily")
+      .select("date")
+      .in("date", badDates)
+      .not("kospi_indiv_net_eok", "is", null)
+      .not("kosdaq_indiv_net_eok", "is", null);
+    if (kErr) throw new Error(kErr.message);
+    const keep = new Set((kept ?? []).map((r) => r.date as string));
+    for (const d of badDates) {
+      // 이미 온전한 값이 있으면 지키고, 없으면 개인 값을 비운 줄을 남긴다.
+      // (줄을 아예 안 남기면 휴장으로 보여 5일 합이 그날을 건너뛴다)
+      if (keep.has(d)) byDate.delete(d);
+      else Object.assign(byDate.get(d)!, { kospi_indiv_net_eok: null, kosdaq_indiv_net_eok: null });
+    }
   }
 
   const rows = [...byDate.values()].map((r) => ({ ...r, updated_at: new Date().toISOString() }));
@@ -188,7 +198,7 @@ async function collectFunds(db: SupabaseClient, detail: Detail): Promise<void> {
       const alt = await fetchDataGoKrMarketFunds(30);
       detail.dataGoKrFundsKeys = alt.rawKeys;
       detail.dataGoKrFundsRawSample = alt.rawSample; // 원본값 (단위 확인용)
-      funds = alt.items.map((x) => ({
+      funds = notEmpty(alt.items).map((x) => ({
         date: x.date,
         depositEok: x.depositEok,
         unpaidEok: x.unpaidEok as number,
@@ -223,7 +233,8 @@ async function collectFunds(db: SupabaseClient, detail: Detail): Promise<void> {
     // 원자료 빈칸이 0으로 바뀌어 온다. 미수금이 0원일 수는 없으므로 0이면 셋 다 "모름"으로 둔다
     if (f.unpaidEok) {
       row.unpaid_eok = f.unpaidEok;
-      if (f.forcedSaleEok != null) row.forced_sale_eok = f.forcedSaleEok;
+      // 비중은 있는데 금액만 0이면 금액이 빈칸이었던 것
+      if (f.forcedSaleEok != null && !(f.forcedSaleEok === 0 && f.forcedRatioPct >= 0.1)) row.forced_sale_eok = f.forcedSaleEok;
       if (f.forcedRatioPct != null) row.forced_ratio_pct = f.forcedRatioPct;
     }
     push(row);
@@ -290,7 +301,7 @@ interface CollectResult {
   extra?: Detail;
 }
 
-async function collectYoutube(db: SupabaseClient, src: SourceRow): Promise<CollectResult> {
+async function collectYoutube(db: SupabaseClient, src: SourceRow, deadlineMs: number): Promise<CollectResult> {
   let playlist = src.uploads_playlist_id;
   if (!src.channel_id || !playlist) {
     const ch = await resolveChannel(src.query ?? src.name);
@@ -364,6 +375,10 @@ async function collectYoutube(db: SupabaseClient, src: SourceRow): Promise<Colle
   const failed: string[] = [];
   for (const vid of targets) {
     if (budget <= 0) break;
+    if (Date.now() > deadlineMs) {
+      failed.push(`${vid}: 시간 부족으로 건너뜀`);
+      continue;
+    }
     try {
       // 영상 하나가 실패해도 나머지 영상은 계속 모은다
       const comments = await videoComments(vid, Math.min(perVideo, budget));
@@ -417,11 +432,12 @@ async function collectNaver(db: SupabaseClient, src: SourceRow, deadlineMs: numb
   return { inserted: count ?? 0, note, extra };
 }
 
-/** 실행 제한 300초 중 종토방은 240초까지만 새 쪽을 연다 (나머지는 저장·기록용) */
+/** 실행 제한 300초 중 240초까지만 새로 받는다 (나머지는 저장·기록용). 유튜브는 종토방 몫을 남기고 170초까지 */
 const COLLECT_BUDGET_MS = 240_000;
+const YOUTUBE_BUDGET_MS = 170_000;
 
 export async function collectAll(): Promise<{ ok: boolean; detail: Detail }> {
-  const deadlineMs = Date.now() + COLLECT_BUDGET_MS;
+  const startedMs = Date.now();
   const db = requireDb();
   const detail: Detail = {};
   const errors: string[] = [];
@@ -440,15 +456,21 @@ export async function collectAll(): Promise<{ ok: boolean; detail: Detail }> {
   const { data: sources, error } = await db
     .from("ant_sources")
     .select("id,kind,name,query,channel_id,uploads_playlist_id,stock_only")
-    .eq("active", true);
+    .eq("active", true)
+    // 유튜브 먼저, 종토방은 글이 적은 종목부터 (큰 종목이 시간을 다 써서 작은 종목이 빠지지 않게)
+    .order("kind", { ascending: false })
+    .order("last_count")
+    .order("id");
   if (error) errors.push(`sources: ${error.message}`);
 
   const counts: Record<string, number | string> = {};
   const notes: Record<string, string> = {};
   const boards: Record<string, Detail> = {};
+  let boardsLeft = (sources ?? []).filter((s) => s.kind === "naver_board").length;
   for (const src of (sources ?? []) as SourceRow[]) {
     try {
-      const r = src.kind === "youtube" ? await collectYoutube(db, src) : await collectNaver(db, src, deadlineMs);
+      const r = src.kind === "youtube" ? await collectYoutube(db, src, startedMs + YOUTUBE_BUDGET_MS)
+        : await collectNaver(db, src, Date.now() + (startedMs + COLLECT_BUDGET_MS - Date.now()) / boardsLeft--);
       counts[src.id] = r.inserted;
       if (r.note) notes[src.id] = r.note;
       if (r.extra) boards[src.id] = r.extra;
@@ -537,22 +559,19 @@ export async function classifyPending(
   // 오래된 것부터 하면 멈춰 있던 동안 쌓인 2만여 개 때문에 오늘 댓글까지 닿지 못하고,
   // 10일이 지난 댓글은 나눠도 판정에 들어가지 않는다 (2026-12-27 점검).
   const from = addDays(kstNow().date, -(SUMMARY_DAYS - 1));
-  const rows: unknown[] = [];
-  while (rows.length < CLASSIFY_MAX_PER_RUN) {
-    const to = Math.min(rows.length + 1000, CLASSIFY_MAX_PER_RUN); // Supabase 는 한 번에 1,000줄까지
-    const { data, error } = await db
+  const pending = await selectAll<{ id: string; kst_date: string }>((a, b) =>
+    db
       .from("ant_comments")
       .select("id,text,kst_date,source_id,video_id,ant_sources(name),ant_videos(title)")
       .is("sentiment", null)
       .gte("kst_date", from)
-      .order("kst_date", { ascending: false })
       .order("id")
-      .range(rows.length, to - 1);
-    if (error) throw new Error(error.message);
-    const want = to - rows.length;
-    rows.push(...(data ?? []));
-    if ((data?.length ?? 0) < want) break;
-  }
+      .range(a, b),
+  );
+  // 하루치를 다 못 나누고 끊겨도 한 출처에 쏠리지 않게 날짜 안에서는 고르게 섞는다
+  const rows = pending
+    .sort((x, y) => y.kst_date.localeCompare(x.kst_date) || sampleRank(x.id) - sampleRank(y.id))
+    .slice(0, CLASSIFY_MAX_PER_RUN);
 
   type Row = {
     id: string;
@@ -562,7 +581,7 @@ export async function classifyPending(
     ant_videos: { title: string } | { title: string }[] | null;
   };
   const one = <T,>(v: T | T[] | null): T | null => (Array.isArray(v) ? v[0] ?? null : v);
-  const inputs: ClassifyInput[] = (rows as Row[]).map((r) => {
+  const inputs: ClassifyInput[] = (rows as unknown as Row[]).map((r) => {
     const src = one(r.ant_sources)?.name ?? "";
     const vt = one(r.ant_videos)?.title;
     return { id: r.id, text: r.text, date: r.kst_date, context: vt ? `${src}: ${cleanText(vt, 60)}` : src };

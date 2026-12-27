@@ -155,13 +155,13 @@ export async function videoComments(videoId: string, max: number): Promise<YtCom
     const out: YtComment[] = [];
     for (const it of r.items ?? []) {
       const c = it.snippet?.topLevelComment;
-      const text = c?.snippet?.textOriginal?.trim();
+      const text = cleanText(c?.snippet?.textOriginal?.trim(), 1000);
       const pub = c?.snippet?.publishedAt;
       if (!c?.id || !text || !pub) continue;
       out.push({
         id: `yt:${c.id}`,
         videoId,
-        text: cleanText(text, 1000),
+        text,
         publishedAt: pub,
         kstDate: kstDate(pub),
         likeCount: c.snippet?.likeCount ?? 0,

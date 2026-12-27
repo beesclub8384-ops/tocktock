@@ -5,6 +5,7 @@
  * 예측은 하지 않는다. 계산은 lib/ant-trend/view.ts, 운영 정보는 비밀번호로 막은 /ant-trend/status 에 있다.
  */
 import type { ReactNode } from "react";
+import { AI_PAUSED } from "@/lib/ant-trend/classify";
 import { loadTrend, type TrendData } from "@/lib/ant-trend/page-data";
 import { behaviorFor, confirmedThrough, kstDate, moodFor, quadrantFor } from "@/lib/ant-trend/summary-core";
 import {
@@ -65,6 +66,7 @@ export default async function AntTrendPage() {
   const lastFunds = data.funds?.at(-1)?.date ?? null;
   const today = kstDate(new Date());
   const age = lastMarket ? daysApart(lastMarket, today) : 0;
+  const fundsAge = lastFunds ? daysApart(lastFunds, today) : 0; // 원래 하루 이상 늦게 나온다
 
   return (
     <div className="mx-auto max-w-[900px] px-4 pb-36 pt-12 sm:px-8 sm:pt-20">
@@ -81,6 +83,11 @@ export default async function AntTrendPage() {
         {age > 5 && (
           <p className="mt-3 rounded-lg border border-amber-400 bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
             마지막 매매 자료가 {age}일 전 것입니다. 긴 휴장이거나 갱신이 늦어진 것일 수 있습니다.
+          </p>
+        )}
+        {fundsAge > 7 && (
+          <p className="mt-3 rounded-lg border border-amber-400 bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+            마지막 자금 자료(예탁금·신용융자 등)가 {fundsAge}일 전 것입니다. 갱신이 늦어진 것일 수 있습니다.
           </p>
         )}
       </header>
@@ -154,7 +161,6 @@ function Trades({ market }: { market: TrendData["market"] }) {
               <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
                 얼마나 큰 편인가요? 최근 {f.comparedWith}거래일의 5일 합계 중 이보다 더 많이 {f.sum > 0 ? "산" : "판"} 때가{" "}
                 <b className="text-foreground">{f.biggerSameSide}번</b> 있었습니다.
-                {f.streak > 1 && ` 5일 합계는 ${f.streak}거래일째 ${f.sum > 0 ? "순매수" : "순매도"}입니다.`}
               </p>
             )}
             {provisional && (
@@ -162,7 +168,9 @@ function Trades({ market }: { market: TrendData["market"] }) {
             )}
           </>
         ) : (
-          <p className="text-sm">최근 5거래일 가운데 값이 빠진 날이 있어 합계를 내지 않았습니다.</p>
+          <p className="text-sm">
+            {market.length < 5 ? "아직 5거래일치 자료가 모이지 않아" : "최근 5거래일 가운데 값이 빠진 날이 있어"} 합계를 내지 않았습니다.
+          </p>
         )}
       </section>
 
@@ -174,7 +182,7 @@ function Trades({ market }: { market: TrendData["market"] }) {
           <UpDownCard title={`최근 ${recent.days}거래일`} r={recent} />
           <UpDownCard title={`전체 ${all.days}거래일 (${market[0].date.slice(0, 7).replace("-", "년 ").replace(/ 0?(\d+)$/, " $1월")}부터)`} r={all} />
         </div>
-        <p className="mt-3 text-sm text-muted-foreground">지나온 횟수일 뿐, 다음에도 그렇다는 뜻은 아닙니다.</p>
+        <p className="mt-3 text-sm text-muted-foreground">지나온 횟수일 뿐, 다음에도 그렇다는 뜻은 아닙니다. 지수가 그대로인 날과 값이 없는 날은 세지 않습니다.</p>
 
         <Fold label="최근 10거래일 숫자 보기">
           <div className="overflow-x-auto">
@@ -234,7 +242,7 @@ function UpDownCard({ title, r }: { title: string; r: ReturnType<typeof upDown> 
 /* ───────────────────────── 자금 ───────────────────────── */
 
 const FUND_CARDS: { key: FundKey; name: string; what: string }[] = [
-  { key: "deposit_eok", name: "예탁금", what: "주식을 사려고 증권 계좌에 넣어 둔 돈입니다." },
+  { key: "deposit_eok", name: "예탁금", what: "주식을 사려고 증권 계좌에 넣어 두었거나, 팔고 아직 찾지 않은 돈입니다." },
   {
     key: "credit_total_eok",
     name: "신용융자",
@@ -340,7 +348,8 @@ function Mood({ mood, market, today }: { mood: SummaryRow | null; market: TrendD
     return (
       <Section title="댓글 분위기">
         <Notice>
-          지금은 댓글 분위기를 보여 드리지 않습니다. 댓글은 매일 모으고 있지만, 긍정과 부정으로 나누는 일을 쉬고 있습니다.
+          지금은 댓글 분위기를 보여 드리지 않습니다. 댓글은 매일 모으고 있지만,{" "}
+          {AI_PAUSED ? "긍정과 부정으로 나누는 일을 쉬고 있습니다." : "최근 댓글을 아직 긍정과 부정으로 나누지 못했습니다."}
           {mood &&
             ` 마지막으로 나눈 날은 ${shortDate(mood.date)}이고 긍정 ${mood.bright_count}개, 부정 ${mood.dark_count}개였습니다. 지금 분위기가 아닙니다.`}
         </Notice>
@@ -381,7 +390,7 @@ function Mood({ mood, market, today }: { mood: SummaryRow | null; market: TrendD
             <div key={q} className={`rounded-lg border p-3 ${q === active ? "border-2 border-foreground bg-muted" : "text-muted-foreground"}`}>
               <div className="font-semibold">{QUADRANT_LABEL[q].title}</div>
               <div className="mt-1 text-xs">{QUADRANT_LABEL[q].desc}</div>
-              {q === active && <div className="mt-2 text-xs font-bold">이날은 여기입니다</div>}
+              {q === active && <div className="mt-2 text-xs font-bold">이날 댓글과 최근 5거래일 매매를 견주면 여기입니다</div>}
             </div>
           ))}
         </div>
@@ -392,7 +401,11 @@ function Mood({ mood, market, today }: { mood: SummaryRow | null; market: TrendD
               ? `댓글이 ${total}개뿐이라 어느 쪽이 많은지 판정하지 않았습니다(최소 ${MIN_COMMENTS_FOR_MOOD}개).`
               : m.side === "even"
                 ? "긍정과 부정이 같은 수라 판정하지 않았습니다."
-                : "매매 자료가 빠진 날이 있어 댓글과 견주지 않았습니다."}
+                : !market
+                  ? "매매 자료를 불러오지 못해 댓글과 견주지 않았습니다."
+                  : beh?.sumEok === 0
+                    ? "최근 5거래일에 산 금액과 판 금액이 같아 판정하지 않았습니다."
+                    : "휴장일이거나 매매 자료가 아직 없어 댓글과 견주지 않았습니다."}
           </Notice>
         </div>
       )}

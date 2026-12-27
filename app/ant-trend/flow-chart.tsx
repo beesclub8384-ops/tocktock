@@ -33,8 +33,9 @@ function niceStep(range: number): number {
 
 function joText(eok: number): string {
   if (eok === 0) return "0";
+  const side = eok > 0 ? "산 " : "판 ";
   const jo = Math.abs(eok) / 10000;
-  return jo >= 1 ? `${Number(jo.toFixed(1))}조` : `${Math.round(Math.abs(eok)).toLocaleString("ko-KR")}억`;
+  return side + (jo >= 1 ? `${Number(jo.toFixed(1))}조` : `${Math.round(Math.abs(eok)).toLocaleString("ko-KR")}억`);
 }
 
 function Chart({ pts, sel, setSel, W, font }: { pts: FlowPoint[]; sel: number; setSel: (i: number) => void; W: number; font: number }) {
@@ -99,7 +100,7 @@ function Chart({ pts, sel, setSel, W, font }: { pts: FlowPoint[]; sel: number; s
       className="block w-full cursor-crosshair select-none rounded outline-none focus-visible:ring-2 focus-visible:ring-ring"
       style={{ touchAction: "pan-y" }}
       role="img"
-      aria-label={`${shortDate(pts[0].date)}부터 ${shortDate(pts[n - 1].date)}까지 코스피와 개인 순매수. 좌우 화살표로 날짜를 옮길 수 있습니다. 같은 숫자가 아래 표에 있습니다.`}
+      aria-label={`${pts[0].date}부터 ${pts[n - 1].date}까지 코스피와 개인 순매수. 좌우 화살표로 날짜를 옮길 수 있습니다. 최근 10거래일 숫자는 아래 표에도 있습니다.`}
       tabIndex={0}
       onKeyDown={key}
       onPointerDown={move}

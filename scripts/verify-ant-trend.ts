@@ -60,10 +60,10 @@ const miss = market.filter((x) => x.date !== "2026-11-27").concat(m("2026-11-19"
 assert.equal(behaviorFor("2026-11-27", miss, "2026-11-26").side, null);
 // 수집이 그날까지 확인됐는데 줄이 없으면 휴장 → 직전 5거래일을 쓴다 (26일까지 = -600)
 assert.deepEqual(behaviorFor("2026-11-27", miss, "2026-11-27"), { side: "sell", sumEok: -600, daysUsed: 5 });
-// 15:40 전에 받은 수집은 전날까지만 확인된 것
-assert.equal(confirmedThrough(["2026-12-24T10:38:27Z"]), "2026-12-24"); // 19:38 KST
+// 받은 날의 전날까지만 확인된 것으로 본다 (당일 줄은 늦게 올라올 수 있다)
+assert.equal(confirmedThrough(["2026-12-24T10:38:27Z"]), "2026-12-23"); // 19:38 KST
 assert.equal(confirmedThrough(["2026-12-24T01:00:00Z"]), "2026-12-23"); // 10:00 KST
-assert.equal(confirmedThrough(["2026-12-23T10:38:27Z", "2026-12-24T06:41:00Z"]), "2026-12-24"); // 15:41 KST
+assert.equal(confirmedThrough(["2026-12-23T10:38:27Z", "2026-12-27T10:38:00Z"]), "2026-12-26"); // 일요일에 받음 → 25일(금)은 휴장 확정
 // 댓글이 적으면 판정하지 않는다 (11-27 의 2대3)
 assert.equal(moodFor({ positive: 2, negative: 3 }).side, null);
 assert.equal(moodFor({ positive: 49, negative: 50 }).side, null);

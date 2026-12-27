@@ -42,10 +42,17 @@ interface RawPost {
   writtenAt?: string;
 }
 
+interface Page {
+  posts: BoardPost[];
+  next: string | null;
+  rawCount: number; // 원자료 줄 수 (제목이 비어 버린 글 포함)
+  lastAt: number | null; // 그 쪽 마지막 글의 시각
+}
+
 async function fetchPage(
   code: string,
   offset: string | null,
-): Promise<{ posts: BoardPost[]; next: string | null }> {
+): Promise<Page> {
   const qs = new URLSearchParams({
     discussionType: "domesticStock",
     itemCode: code,
@@ -84,7 +91,9 @@ async function fetchPage(
     });
   }
   const next = j?.result?.lastOffset != null ? String(j.result.lastOffset) : null;
-  return { posts, next };
+  const lastRaw = String(raw.at(-1)?.writtenAt ?? "").slice(0, 19);
+  const lastAt = Date.parse(`${lastRaw}+09:00`);
+  return { posts, next, rawCount: raw.length, lastAt: Number.isFinite(lastAt) ? lastAt : null };
 }
 
 /** 글 번호로 만든 고정된 순서값. 같은 글은 언제 다시 돌려도 같은 값이라 표본이 흔들리지 않는다. */
@@ -116,7 +125,7 @@ export async function fetchBoardPosts(code: string, since: Date, deadlineMs: num
   let offset: string | null = null;
   let complete = false;
   for (let p = 1; p <= BOARD_MAX_PAGES && Date.now() < deadlineMs; p++) {
-    let page: { posts: BoardPost[]; next: string | null };
+    let page: Page;
     try {
       page = await fetchPage(code, offset);
     } catch (e) {
@@ -124,7 +133,8 @@ export async function fetchBoardPosts(code: string, since: Date, deadlineMs: num
       break; // 앞쪽에서 받은 글은 살린다. complete=false 로 남는다
     }
     for (const x of page.posts) all.set(x.id, x);
-    if (page.posts.length === 0 || !page.next || page.posts.some((x) => Date.parse(x.publishedAt) < sinceMs)) {
+    // 맨 위에 고정된 옛 글이 섞일 수 있어 "그 쪽의 마지막 글"이 24시간을 넘었는지로 끝을 정한다
+    if (page.rawCount === 0 || !page.next || (page.lastAt != null && page.lastAt < sinceMs)) {
       complete = true;
       break;
     }
@@ -132,6 +142,7 @@ export async function fetchBoardPosts(code: string, since: Date, deadlineMs: num
     offset = page.next;
     await new Promise((r) => setTimeout(r, 400)); // 서버 부담 줄이기
   }
+  if (!complete && all.size === 0) throw new Error(`종토방 ${code}: 시간 부족으로 받지 못함`);
   const inWindow = [...all.values()].filter((x) => Date.parse(x.publishedAt) >= sinceMs);
   const oldest = inWindow.reduce<string | null>((m, x) => (m == null || x.publishedAt < m ? x.publishedAt : m), null);
   return { posts: samplePosts(inWindow, BOARD_SAMPLE), total: inWindow.length, complete, oldest };
