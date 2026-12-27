@@ -2,13 +2,13 @@
  * 투자자 동향 자동 추적 대상 종목 선정.
  *
  * 기준 (모두 만족):
- *   - 시가총액: 1,000억 ~ 1조원 (세력이 갖고 놀기 좋은 중소형주만)
+ *   - 시가총액: 1,000억 ~ 1조원 (중소형주만)
  *   - 60일 평균 일거래대금: 10억원 이상
  *   - 30일 변동성 ((고가-저가)/저가): 5% 이상
  *   - 보통주만 (우선주·스팩·ETF·리츠·인프라 제외)
  *   - 거래정지 종목 제외
  *
- * 매주 일요일 새벽에 cron으로 갱신. 약 400~600개 예상.
+ * 매주 일요일 새벽에 cron으로 갱신. 약 500개 (2026-12 기준 497개).
  *
  * 주의:
  *   - 단위 일관: 모든 금액은 원(₩). Naver marketValueRaw는 원 단위 raw string.
@@ -27,14 +27,15 @@ const NAVER_HEADERS = {
 const ETF_BRAND_RE =
   /^(KODEX|TIGER|KBSTAR|ACE|ARIRANG|HANARO|SOL|KOSEF|KINDEX|TIMEFOLIO|PLUS|FOCUS|WOORI|BNK|RISE|KIWOOM|KoAct|WON|HK|1Q|TIME|DAISHIN\d+|UNICORN|TRUSTON|VITA|에셋플러스|마이다스|더제이|파워|마이티|히어로)\s/;
 
-export function isRegularStock(name: string): boolean {
+export function isRegularStock(name: string, code = ""): boolean {
   if (/ETF|ETN/i.test(name)) return false;
   if (ETF_BRAND_RE.test(name)) return false;
   if (name.includes("리츠") || /REIT/i.test(name)) return false;
   if (/스팩/.test(name)) return false;
   if (/채권|선물|인버스|레버리지/.test(name)) return false;
   if (/^(맥쿼리|KB발해)인프라/.test(name)) return false;
-  if (/우[A-C]?$/.test(name)) return false;
+  // 우선주. 보통주는 코드가 0으로 끝난다 — 이름이 "우"로 끝나는 보통주(성우 458650, 이오플로우 등)를 빼지 않는다
+  if (/우[A-C]?$/.test(name) && !code.endsWith("0")) return false;
   return true;
 }
 
@@ -59,26 +60,33 @@ interface NaverMarketStock {
   tradeStopType?: { name?: string };
 }
 
+/** 한 쪽을 받는다. 한 번 더 시도하고, 그래도 안 되면 에러 — 빈 쪽으로 넘기면 종목 100개가 말없이 빠진다 */
+async function fetchMarketPage(market: string, page: number, pageSize: number) {
+  const url = `https://m.stock.naver.com/api/stocks/marketValue/${market}?page=${page}&pageSize=${pageSize}`;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const res = await fetch(url, { headers: NAVER_HEADERS, signal: AbortSignal.timeout(10_000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const j = (await res.json()) as { totalCount?: number; stocks?: NaverMarketStock[] };
+      if (!j.stocks?.length) throw new Error("빈 응답");
+      return { totalCount: j.totalCount ?? 0, stocks: j.stocks };
+    } catch (e) {
+      if (attempt >= 2) throw new Error(`종목 목록 ${market} ${page}쪽 실패: ${e instanceof Error ? e.message : String(e)}`);
+      await new Promise((r) => setTimeout(r, 700));
+    }
+  }
+}
+
 async function fetchMarket(market: "KOSPI" | "KOSDAQ"): Promise<RawListedStock[]> {
   const PAGE_SIZE = 100;
   const result: RawListedStock[] = [];
-
-  const firstUrl = `https://m.stock.naver.com/api/stocks/marketValue/${market}?page=1&pageSize=${PAGE_SIZE}`;
-  const firstRes = await fetch(firstUrl, {
-    headers: NAVER_HEADERS,
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!firstRes.ok) return [];
-  const firstJson = (await firstRes.json()) as {
-    totalCount: number;
-    stocks: NaverMarketStock[];
-  };
-  const totalPages = Math.ceil((firstJson.totalCount ?? 0) / PAGE_SIZE);
+  const firstJson = await fetchMarketPage(market, 1, PAGE_SIZE);
+  const totalPages = Math.ceil(firstJson.totalCount / PAGE_SIZE);
 
   const collect = (stocks: NaverMarketStock[]) => {
     for (const s of stocks) {
       if (!s.itemCode || !s.stockName) continue;
-      if (!isRegularStock(s.stockName)) continue;
+      if (!isRegularStock(s.stockName, s.itemCode)) continue;
       const cap = Number(s.marketValueRaw ?? "0");
       const val = Number(s.accumulatedTradingValueRaw ?? "0");
       if (!Number.isFinite(cap) || cap <= 0) continue;
@@ -93,27 +101,18 @@ async function fetchMarket(market: "KOSPI" | "KOSDAQ"): Promise<RawListedStock[]
     }
   };
 
-  collect(firstJson.stocks ?? []);
+  collect(firstJson.stocks);
 
   // 5페이지씩 병렬로 (네이버 모바일 API는 충분히 견딤)
   for (let page = 2; page <= totalPages; page += 5) {
-    const batch: Promise<NaverMarketStock[]>[] = [];
-    for (let p = page; p < page + 5 && p <= totalPages; p++) {
-      const url = `https://m.stock.naver.com/api/stocks/marketValue/${market}?page=${p}&pageSize=${PAGE_SIZE}`;
-      batch.push(
-        fetch(url, { headers: NAVER_HEADERS, signal: AbortSignal.timeout(10_000) })
-          .then((r) => (r.ok ? r.json() : { stocks: [] }))
-          .then((j) => (j as { stocks?: NaverMarketStock[] }).stocks ?? [])
-          .catch(() => [] as NaverMarketStock[])
-      );
-    }
-    for (const stocks of await Promise.all(batch)) collect(stocks);
+    const pages = Array.from({ length: Math.min(5, totalPages - page + 1) }, (_, i) => page + i);
+    for (const j of await Promise.all(pages.map((p) => fetchMarketPage(market, p, PAGE_SIZE)))) collect(j.stocks);
   }
 
   return result;
 }
 
-/** 1단계: 코스피 + 코스닥 전 종목 시세 수집 */
+/** 1단계: 코스피 + 코스닥 전 종목 시세 수집. 한 쪽이라도 못 받으면 에러를 던진다 */
 export async function fetchAllListedStocks(): Promise<RawListedStock[]> {
   const [k, q] = await Promise.all([fetchMarket("KOSPI"), fetchMarket("KOSDAQ")]);
   return [...k, ...q];
@@ -201,7 +200,7 @@ function computeStats(rows: DailyOhlc[]): HistStats {
   return { avgTradingValue60d: avg, volatility30d: vol, candleCount: rows.length };
 }
 
-const MARKET_CAP_MIN = 1000 * 1e8; // 1,000억원 — 세력이 갖고 놀기 좋은 중소형주 하한
+const MARKET_CAP_MIN = 1000 * 1e8; // 1,000억원 — 중소형주 하한
 const MARKET_CAP_MAX = 1 * 1e12; //  1조원 — 대형주는 제외
 const AVG_VALUE_MIN = 10 * 1e8; //   10억원
 const VOL_MIN = 0.05; //              5%
@@ -225,7 +224,7 @@ export interface UniverseSelectionResult {
 /**
  * 추적 대상 종목 약 400~600개 선정.
  * 1) Naver marketValue API로 코스피+코스닥 전 종목 (시총 정렬)
- * 2) 시총 500억~5조 + 거래정지 X + 보통주만 1차 필터
+ * 2) 시총 1,000억~1조 + 거래정지 X + 보통주만 1차 필터
  * 3) 당일 거래대금 1억 미만은 사전 컷 (60일 평균 10억 충족 가능성 거의 없음)
  * 4) siseJson 60일 OHLCV로 평균 거래대금/변동성 계산 → 최종 필터
  *
@@ -289,7 +288,10 @@ export async function selectTrackedStocks(): Promise<UniverseSelectionResult> {
  * ────────────────────────────────────────────────────────── */
 
 const UNIVERSE_KEY = "investor-flow:universe";
-const UNIVERSE_TTL_SEC = 8 * 24 * 60 * 60; // 8일 — 주 1회 갱신 보장
+// 60일 — 주간 갱신이 몇 번 실패해도 목록이 사라져 매일 수집까지 멈추는 일이 없게 한다
+const UNIVERSE_TTL_SEC = 60 * 24 * 60 * 60;
+/** 새 목록이 직전의 이 비율보다 작으면 시세를 제대로 못 받은 것으로 보고 저장하지 않는다 */
+const UNIVERSE_MIN_KEEP = 0.7;
 
 interface UniverseBlob {
   symbols: string[];
@@ -300,6 +302,10 @@ interface UniverseBlob {
 export async function saveStockUniverse(
   result: UniverseSelectionResult
 ): Promise<void> {
+  const before = (await redis.get<UniverseBlob>(UNIVERSE_KEY))?.symbols.length ?? 0;
+  if (result.symbols.length < Math.max(100, before * UNIVERSE_MIN_KEEP)) {
+    throw new Error(`추적 목록이 비정상으로 적어 저장하지 않음: ${result.symbols.length}개 (직전 ${before}개)`);
+  }
   const blob: UniverseBlob = {
     symbols: result.symbols,
     computedAt: new Date().toISOString(),

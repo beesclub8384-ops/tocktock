@@ -54,6 +54,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  const requestedAt = Date.now();
   const locked = await redis.set(LOCK_KEY, "1", { ex: LOCK_TTL_SEC, nx: true });
   if (!locked) {
     return NextResponse.json({ message: "이미 실행 중 (lock)" });
@@ -67,6 +68,7 @@ export async function GET(request: Request) {
       readArchive: readArchiveStrict,
       saveArchive,
       loadBackfill,
+      startedAt: requestedAt,
     });
     const status = { ...result, universeRecomputed: universe.recomputed };
     await redis.set(STATUS_KEY, status, { ex: 14 * 24 * 3600 });
