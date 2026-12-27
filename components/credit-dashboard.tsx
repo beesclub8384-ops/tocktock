@@ -61,7 +61,9 @@ export function CreditDashboard() {
   }, []);
 
   useEffect(() => {
-    requestAnimationFrame(() => void load());
+    // requestAnimationFrame 은 가려진 탭에서 멈춰 자료를 늦게 받는다
+    const timer = setTimeout(() => void load(), 0);
+    return () => clearTimeout(timer);
   }, [load]);
 
   const loans = useMemo(
