@@ -1,64 +1,85 @@
-export interface StockInfo {
-  name: string;
-  code: string; // ISIN code for KRX API
-  ticker: string;
-}
+/** 외국인 지분율 화면·수집이 함께 쓰는 타입과 상수 (서버·브라우저 공용, 비밀값 없음) */
 
-export interface ForeignOwnershipEntry {
-  date: string; // YYYY-MM-DD
-  quantity: number; // 외국인 보유 수량
-  ratio: number; // 외국인 지분율 (%)
-}
+export type ForeignMarket = "KOSPI" | "KOSDAQ";
+export type PeriodKey = "w1" | "m1" | "m3" | "m6" | "y1";
 
-export interface StockForeignData {
-  name: string;
-  ticker: string;
-  data: ForeignOwnershipEntry[];
-}
-
-export const KOSPI_TOP20: StockInfo[] = [
-  { name: "삼성전자", code: "KR7005930003", ticker: "005930" },
-  { name: "SK하이닉스", code: "KR7000660001", ticker: "000660" },
-  { name: "LG에너지솔루션", code: "KR7373220003", ticker: "373220" },
-  { name: "삼성바이오로직스", code: "KR7207940008", ticker: "207940" },
-  { name: "현대차", code: "KR7005380001", ticker: "005380" },
-  { name: "기아", code: "KR7000270009", ticker: "000270" },
-  { name: "셀트리온", code: "KR7068270008", ticker: "068270" },
-  { name: "POSCO홀딩스", code: "KR7005490008", ticker: "005490" },
-  { name: "KB금융", code: "KR7105560007", ticker: "105560" },
-  { name: "신한지주", code: "KR7055550008", ticker: "055550" },
-  { name: "삼성SDI", code: "KR7006400006", ticker: "006400" },
-  { name: "LG화학", code: "KR7051910008", ticker: "051910" },
-  { name: "하나금융지주", code: "KR7086790003", ticker: "086790" },
-  { name: "현대모비스", code: "KR7012330007", ticker: "012330" },
-  { name: "카카오", code: "KR7035720002", ticker: "035720" },
-  { name: "NAVER", code: "KR7035420009", ticker: "035420" },
-  { name: "우리금융지주", code: "KR7316140003", ticker: "316140" },
-  { name: "LG전자", code: "KR7066570003", ticker: "066570" },
-  { name: "SK이노베이션", code: "KR7096770003", ticker: "096770" },
-  { name: "KT&G", code: "KR7033780008", ticker: "033780" },
+export const PERIODS: { key: PeriodKey; label: string }[] = [
+  { key: "w1", label: "1주" },
+  { key: "m1", label: "1개월" },
+  { key: "m3", label: "3개월" },
+  { key: "m6", label: "6개월" },
+  { key: "y1", label: "1년" },
 ];
 
-export const KOSDAQ_TOP20: StockInfo[] = [
-  { name: "HLB", code: "KR7028300003", ticker: "028300" },
-  { name: "에코프로비엠", code: "KR7247540009", ticker: "247540" },
-  { name: "에코프로", code: "KR7086520004", ticker: "086520" },
-  { name: "알테오젠", code: "KR7196170003", ticker: "196170" },
-  { name: "리가켐바이오", code: "KR7141080008", ticker: "141080" },
-  { name: "셀트리온제약", code: "KR7068760008", ticker: "068760" },
-  { name: "클래시스", code: "KR7214150002", ticker: "214150" },
-  { name: "레인보우로보틱스", code: "KR7277810004", ticker: "277810" },
-  { name: "삼천당제약", code: "KR7000250001", ticker: "000250" },
-  { name: "엔켐", code: "KR7348370009", ticker: "348370" },
-  { name: "파마리서치", code: "KR7214450006", ticker: "214450" },
-  { name: "휴젤", code: "KR7145020007", ticker: "145020" },
-  { name: "카카오게임즈", code: "KR7293490009", ticker: "293490" },
-  { name: "솔브레인", code: "KR7357780009", ticker: "357780" },
-  { name: "HPSP", code: "KR7403870001", ticker: "403870" },
-  { name: "펩트론", code: "KR7087010004", ticker: "087010" },
-  { name: "보로노이", code: "KR7310210007", ticker: "310210" },
-  { name: "덴티움", code: "KR7145720002", ticker: "145720" },
-  { name: "실리콘투", code: "KR7257720008", ticker: "257720" },
-];
+/** 한 기간의 변화 */
+export interface PeriodChange {
+  /** 비교한 날 YYYY-MM-DD */
+  from: string;
+  /** 지분율 변화 (%p) */
+  diff: number;
+  /** 같은 기간 외국인 순매수 금액 합 (억원). 하루라도 자료가 비면 null */
+  eok: number | null;
+  /** diff 중 순매수로 설명되지 않는 급변일의 합 (%p). 없으면 0 */
+  other: number;
+}
 
-export const ALL_STOCKS: StockInfo[] = [...KOSPI_TOP20, ...KOSDAQ_TOP20];
+export interface ForeignStockSummary {
+  ticker: string;
+  name: string;
+  market: ForeignMarket;
+  /** 그 시장 보통주 시가총액 순위 (못 구하면 null) */
+  rank: number | null;
+  /** 이 종목의 마지막 확정일 */
+  date: string;
+  /** 외국인 지분율 (%) */
+  ratio: number;
+  /** 외국인 취득 한도 (0.49 = 49%). 한도가 따로 없으면 null */
+  limit: number | null;
+  /** 이력이 모자라면 null */
+  changes: Record<PeriodKey, PeriodChange | null>;
+  /** 최근 1년 흐름 (주 단위로 솎은 지분율) */
+  spark: number[];
+}
+
+export interface ForeignList {
+  updatedAt: string;
+  /** 확정된 마지막 거래일 */
+  lastDate: string;
+  /** 아직 확정되지 않아 뺀 날들 */
+  pendingDates: string[];
+  /** 이번에 새로 받지 못해 앞서 저장한 값을 쓰는 종목 */
+  carried: string[];
+  /** 자료를 못 구해 목록에서 빠진 종목 */
+  missing: string[];
+  /** 시가총액 순위를 새로 받았는지 */
+  ranksFresh: boolean;
+  stocks: ForeignStockSummary[];
+}
+
+/** 순매수로 설명되지 않는 급변일 */
+export interface OddDay {
+  date: string;
+  diff: number;
+}
+
+export interface ForeignSeries {
+  ticker: string;
+  /** [날짜, 지분율 %] 오래된 → 최신, 2015년부터 */
+  rows: [string, number][];
+  /** [날짜, 외국인 순매수 억원] 2023년 12월부터 */
+  flow: [string, number][];
+  odd: OddDay[];
+  /** 자료 오류로 보고 뺀 날들 */
+  removed: { from: string; to: string }[];
+}
+
+/** 시장마다 시가총액 상위 몇 종목을 다루는지 */
+export const TOP_PER_MARKET = 50;
+
+/** 처음부터 보여 주던 종목. 순위가 밀려도 목록에서 빼지 않는다 */
+export const ALWAYS_SHOW: string[] = [
+  "005930", "000660", "373220", "207940", "005380", "000270", "068270", "005490", "105560", "055550",
+  "006400", "051910", "086790", "012330", "035720", "035420", "316140", "066570", "096770", "033780",
+  "028300", "247540", "086520", "196170", "141080", "068760", "214150", "277810", "000250", "348370",
+  "214450", "145020", "293490", "357780", "403870", "087010", "310210", "145720", "257720",
+];

@@ -22,8 +22,8 @@ export function TradingViewButton() {
     return () => observer.disconnect();
   }, []);
 
-  // 추세선 매수가 화면에서는 차트와 가격을 가려서 띄우지 않는다
-  if (pathname?.startsWith("/trend-buy")) return null;
+  // 추세선 매수가·외국인 지분율 화면에서는 숫자를 가려서 띄우지 않는다
+  if (pathname?.startsWith("/trend-buy") || pathname?.startsWith("/foreign-ownership")) return null;
 
   return (
     <>
