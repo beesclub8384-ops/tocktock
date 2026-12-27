@@ -402,6 +402,8 @@ export function missingLabels(components: ReasonComponent[]): string[] {
 }
 
 export interface FiredReason {
+  /** 갈래 id */
+  id: string;
   level: "caution" | "warning";
   text: string;
 }
@@ -412,5 +414,5 @@ export function firedReasons(components: ReasonComponent[]): FiredReason[] {
   return components
     .filter((c): c is ReasonComponent & { reason: string; status: "caution" | "warning" } => c.reason !== null && fired(c.status))
     .sort((a, b) => rank[a.status] - rank[b.status])
-    .map((c) => ({ level: c.status, text: c.reason }));
+    .map((c) => ({ id: c.id, level: c.status, text: c.reason }));
 }

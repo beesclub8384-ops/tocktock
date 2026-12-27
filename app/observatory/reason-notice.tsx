@@ -5,6 +5,7 @@
  * 여기서는 그리기만 한다. "use client" 를 넣지 않는다 (서버 컴포넌트에서 쓴다).
  */
 import type { IndicatorSnapshot } from "./snapshots";
+import { sinceText } from "@/lib/observatory-layers";
 import { FREQUENT_FIRING_PCT } from "./firing-rate";
 
 /** 색이 없을 때(판정 보류·확인 불가) 배지에 쓸 말 */
@@ -43,6 +44,7 @@ export function ReasonNotice({ snap, className = "" }: { snap: IndicatorSnapshot
         reasons.map((r) => (
           <p key={r.text} className={`${line} ${BOX[r.level]}`}>
             <strong>켜진 이유:</strong> {r.text}
+            {snap.since?.[r.id] && <> {sinceText(snap.since[r.id], r.level)}입니다.</>}
           </p>
         ))}
       {missing.length > 0 && (

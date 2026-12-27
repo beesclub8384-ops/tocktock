@@ -62,7 +62,7 @@ export function SectionStaleLine({
 export async function IndicatorTopNotice({ indicator }: { indicator: ObservatoryIndicatorKey }) {
   let snap: IndicatorSnapshot | undefined;
   try {
-    snap = (await loadSnapshots([indicator]))[indicator];
+    snap = (await loadSnapshots([indicator], { since: true }))[indicator];
   } catch (e) {
     console.error(`[observatory/stale-notice] ${indicator} 스냅샷 읽기 실패:`, e);
     return null;

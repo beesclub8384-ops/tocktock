@@ -8,12 +8,9 @@ import {
 } from "@/lib/observatory-catalog";
 import { sectionState, shortName, summarizeSection } from "./summaries";
 import { loadSnapshots } from "./snapshots";
+import { LayerGuide, LayerRows } from "./layer-rows";
 import { SectionStaleLine } from "./stale-notice";
-import {
-  NEUTRAL_SUMMARY_CLASS,
-  STATUS_META,
-  SUMMARY_CLASS,
-} from "./status-style";
+import { STATUS_META } from "./status-style";
 
 export const metadata: Metadata = {
   title: "관측소 | TockTock",
@@ -27,8 +24,8 @@ export const dynamic = "force-dynamic";
  * 1층 — 관측소 목록
  *
  * 관측소가 여섯 곳까지 늘어날 예정이라, 첫 화면에는 지표 카드를 깔지 않고
- * 관측소 카드만 둔다. 카드 한 장에 그 관측소의 종합 상태(요약 문장 + 최악
- * 신호등)를 얹어, 목록만 훑어도 어디가 아픈지는 잡히게 한다.
+ * 관측소 카드만 둔다. 카드 한 장에 그 관측소의 압박·약점 두 층과
+ * 요약 문장을 얹어, 목록만 훑어도 어디가 아픈지는 잡히게 한다.
  *
  * ⚠ 종합 상태를 실제 판정과 일치시키려면 지표를 다 읽어야 한다. 요약 문장은
  *   2층 섹션 페이지와 **같은 함수**로 만들어 두 화면이 어긋날 수 없게 했다.
@@ -36,7 +33,7 @@ export const dynamic = "force-dynamic";
 export default async function ObservatoryIndexPage() {
   // 카탈로그 전체 지표를 한 번에 읽는다 (전부 병렬)
   // 자주 켜지는 신호는 지금 켜져 있는 지표만 계산한다 (전부 계산하면 첫 화면이 느려진다)
-  const snapshots = await loadSnapshots(undefined, { firing: "fired" });
+  const snapshots = await loadSnapshots(undefined, { firing: "fired", since: true });
 
   return (
     <div className="container mx-auto max-w-5xl px-4 sm:px-6 py-6 sm:py-8">
@@ -51,6 +48,7 @@ export default async function ObservatoryIndexPage() {
         <p className="text-sm text-zinc-500 mt-1">
           지금은 미국 금융 시스템만 봅니다. 한국에서 시작되는 문제는 여기에 나타나지 않습니다.
         </p>
+        <LayerGuide className="mt-3" />
       </header>
 
       <div className="grid grid-cols-1 gap-4">
@@ -72,32 +70,23 @@ export default async function ObservatoryIndexPage() {
                 <h2 className="text-lg sm:text-xl font-bold text-zinc-900 dark:text-zinc-100 group-hover:underline">
                   {sectionTitle(section)}
                 </h2>
-                {meta ? (
-                  <div
-                    className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold ${meta.className}`}
-                  >
-                    <span className={`h-1.5 w-1.5 rounded-full ${meta.dot}`} />
+                {/* 종합 배지 — 두 층 중 나쁜 쪽과 언제나 같다. 두 층을 먼저 읽도록 작게 둔다 */}
+                <span className="shrink-0 pt-1 text-xs text-zinc-500">
+                  종합{" "}
+                  <span className={meta ? `rounded border px-1.5 py-0.5 font-semibold ${meta.className}` : "font-semibold"}>
                     {state.label}
-                  </div>
-                ) : (
-                  <div className="shrink-0 rounded-full border border-zinc-300 dark:border-zinc-700 px-2.5 py-1 text-xs font-bold text-zinc-500">
-                    {state.label}
-                  </div>
-                )}
+                  </span>
+                </span>
               </div>
 
               <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
                 {section.subtitle}
               </p>
 
+              <LayerRows keys={keys} snapshots={snapshots} className="mt-4" />
+
               {summary && (
-                <div
-                  className={`mt-3 rounded-lg border px-4 py-2.5 text-sm font-semibold ${
-                    summary.status ? SUMMARY_CLASS[summary.status] : NEUTRAL_SUMMARY_CLASS
-                  }`}
-                >
-                  {summary.text}
-                </div>
+                <p className="mt-3 text-xs leading-relaxed text-zinc-500">{summary.text}</p>
               )}
               {/* 오래된 자료 경고 (미션 13) — 요약 문장·배지는 그대로 */}
               <SectionStaleLine

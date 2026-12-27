@@ -3,6 +3,16 @@
 > 새 세션은 이 파일부터 읽고 이어서 진행합니다. 규칙은 `docs/observatory-mission-rules.md`,
 > 결정의 근거는 `docs/observatory-decision-log.md`에 있습니다.
 
+## 업그레이드 2A단계 (2026-12-27): 압박·약점 두 층, 언제부터
+
+| 단계 | 내용 | 상태 |
+|---|---|---|
+| 1 | `lib/observatory-layers.ts`, `app/observatory/layer-rows.tsx`, 시작 시점 계산(snapshots.ts), 시험 | 완료 |
+| 2 | 미리보기 배포에서 실제 자료 대조 | 결정 로그 27장 |
+| 3 | 운영 반영 | 태양님 승인 뒤 |
+
+다음: 2B단계(첫 화면 결론 3줄). 판정 기록 `observatory:status-log` 가 쌓이기 시작했는지 먼저 확인할 것.
+
 ## 미션 14 (2026-12-26): 업그레이드 1단계 — 틀린 말 고치기
 
 | 단계 | 내용 | 상태 |
@@ -10,7 +20,7 @@
 | 1 | 판정 이유 표시, 결측을 정상으로 말하지 않기, 요약 문장 수정, 자주 켜지는 신호, 미국만 본다는 안내 | 구현 완료 |
 | 2 | 판정 기록(`observatory:status-log`) 쓰기 | 구현 완료 — 운영 반영 뒤 첫 cron 이 기준선 |
 | 3 | 자동 시험(`npx tsx scripts/test-observatory-reasons.ts`), 독립 검증 지적 11건 처리(결정 로그 26-5) | 완료 |
-| 4 | 브랜치 `observatory-reasons-step1` push, 운영(master) 반영 | 반영 전 |
+| 4 | 브랜치 `observatory-reasons-step1` push, 운영(master) 반영 | 반영 완료(2026-12-27, 8c993d6) |
 
 다음: 2A(압박·약점 두 층, 언제부터) → 2B(1층 결론 3줄) → 3(과거에 대 보기) → 4(알림) → 5(한국). 국채 베이시스 보고일 문제(26-7)는 별도로 확인.
 

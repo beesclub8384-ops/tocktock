@@ -7,6 +7,7 @@ import {
   sectionTitle,
 } from "@/lib/observatory-catalog";
 import { summarizeSection } from "../summaries";
+import { LayerGuide, LayerRows, layerTag } from "../layer-rows";
 import { neutralBadgeLabel, ReasonNotice } from "../reason-notice";
 import { EMPTY_SNAPSHOT, loadSnapshots } from "../snapshots";
 import { SectionStaleLine, StaleCardLine } from "../stale-notice";
@@ -59,7 +60,7 @@ export default async function ObservatorySectionPage({
   if (!section) notFound();
 
   // 이 섹션의 지표만 읽는다 (다른 관측소 지표까지 읽을 이유가 없다)
-  const snapshots = await loadSnapshots(section.indicators.map((i) => i.key), { firing: "all" });
+  const snapshots = await loadSnapshots(section.indicators.map((i) => i.key), { firing: "all", since: true });
 
   // 1층 카드와 같은 함수를 부른다 — 두 화면의 문장이 어긋날 수 없게
   const summary = summarizeSection(section.id, snapshots);
@@ -90,6 +91,12 @@ export default async function ObservatorySectionPage({
         </p>
       </header>
 
+      {/* 압박·약점 두 층 (업그레이드 2A단계) */}
+      <div className="mb-6 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900 sm:p-5">
+        <LayerRows keys={section.indicators.map((i) => i.key)} snapshots={snapshots} />
+        <LayerGuide className="mt-3" />
+      </div>
+
       {/* 지표 카드 — 사슬 순서대로 */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {section.indicators.map((ind) => {
@@ -105,7 +112,7 @@ export default async function ObservatorySectionPage({
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-zinc-400 mb-0.5">
-                    {CIRCLED[ind.order - 1] ?? ind.order}
+                    {CIRCLED[ind.order - 1] ?? ind.order} {layerTag(ind.key)}
                   </div>
                   <div className="text-base font-bold text-zinc-900 dark:text-zinc-100 group-hover:underline">
                     {ind.name}

@@ -63,9 +63,20 @@ import {
   rateVolFiringStats,
   scoosFiringStats,
   ticFiringStats,
+  auctionWindowStatuses,
+  dealerStatuses,
+  evaluateBasisTradeAt,
+  evaluateCapexAt,
+  evaluateChargeOffAt,
+  evaluateGzAt,
+  evaluateNbfiLoansAt,
+  evaluateScoosAt,
+  evaluateTicAt,
+  rateVolStatuses,
   type FiringStats,
   type ObservatoryStatus,
 } from "@/lib/observatory-constants";
+import { findSince, type HistoryTrack, type SinceInfo } from "@/lib/observatory-layers";
 // 판정 이유(업그레이드 1단계) — 판정 결과 객체를 문장으로 옮기고, 자료 결측을 "정상" 으로 말하지 않게 막는다
 import {
   auctionReasons,
@@ -204,6 +215,8 @@ export interface IndicatorSnapshot {
   missing?: string[];
   /** 과거에 자주 켜진 신호(발동 비율 15% 초과). loadSnapshots 에 firing 을 줄 때만 채운다 */
   frequent?: { label: string | null; pct: number }[];
+  /** 켜진 갈래마다, 지금 상태가 언제부터 이어졌는지 (2A단계). 다시 계산하지 못하면 그 갈래는 없다 */
+  since?: Record<string, SinceInfo>;
 }
 
 /** 발동 비율을 구하는 함수들 — 계산이 무거워 필요할 때만 부른다 */
@@ -213,13 +226,46 @@ type FiringFn = () => {
   components?: string[];
   stats: FiringStats;
 }[];
-type LoadedSnapshot = IndicatorSnapshot & { firingFn?: FiringFn };
+/** 갈래별 과거 판정 — 거슬러 올라가는 만큼만 계산하도록 함수로 넘긴다 */
+type HistoryFn = () => HistoryTrack[];
+type LoadedSnapshot = IndicatorSnapshot & { firingFn?: FiringFn; historyFn?: HistoryFn };
+
+/** 고정 기준 판정이 쓰는 꼬리 길이 — tailFiringStats 와 같은 30 (시험이 두 결과가 같은지 본다) */
+const HISTORY_TAIL = 30;
+
+/**
+ * 고정 기준으로 판정하는 지표의 과거 판정.
+ * has: 판정에 쓰는 값이 있는 시점인지. 판정 함수는 값이 없으면 "정상" 을 돌려주므로 여기서 null 로 바꾼다.
+ */
+function fixedTrack<T>(
+  component: string,
+  labels: string[],
+  series: T[],
+  has: (row: T) => boolean,
+  statusOf: (tail: T[]) => ObservatoryStatus | null,
+  fromLabel?: string
+): HistoryTrack {
+  return {
+    component,
+    labels,
+    statusAt: (i) =>
+      (fromLabel !== undefined && labels[i] < fromLabel) || !has(series[i])
+        ? null
+        : statusOf(series.slice(Math.max(0, i + 1 - HISTORY_TAIL), i + 1)),
+  };
+}
+const isNum = (v: unknown): v is number => typeof v === "number";
 
 /**
  * 스냅샷 완성 — 이유와 결측 표시를 붙이고, 결측이 있으면 "정상" 을 막는다(guardStatus).
  * 모든 갈래가 있으면 status 는 판정 함수의 결과 그대로다.
  */
-function finish(base: IndicatorSnapshot, components: ReasonComponent[], firingFn?: FiringFn): LoadedSnapshot {
+function finish(
+  base: IndicatorSnapshot,
+  components: ReasonComponent[],
+  firingFn?: FiringFn,
+  historyFn?: HistoryFn
+): LoadedSnapshot {
   return {
     ...base,
     status: guardStatus(base.status, components),
@@ -227,6 +273,7 @@ function finish(base: IndicatorSnapshot, components: ReasonComponent[], firingFn
     reasons: firedReasons(components),
     missing: missingLabels(components),
     firingFn,
+    historyFn,
   };
 }
 
@@ -262,7 +309,7 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<LoadedSnapshot>> = 
           value: formatCardBillions(v.latest.balanceBillions),
           asOf: v.latest.date,
           stale: staleParts([checkStale(FRESH_RRP, v.latest.date)]),
-        }, components, () => only(tailFiringStats(rows.map((p) => p.date), rows, (t) => evaluateRrp(t).status, FIRING_REGIME_START.rrp)))
+        }, components, () => only(tailFiringStats(rows.map((p) => p.date), rows, (t) => evaluateRrp(t).status, FIRING_REGIME_START.rrp)), () => [fixedTrack("balance", rows.map((p) => p.date), rows, (p) => isNum(p.balanceBillions), (t) => evaluateRrp(t).status, FIRING_REGIME_START.rrp)])
       : nothing(components);
   },
   reserves: async () => {
@@ -275,7 +322,7 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<LoadedSnapshot>> = 
           value: formatCardBillions(v.latest.balanceBillions),
           asOf: v.latest.date,
           stale: staleParts([checkStale(FRESH_RESERVES, v.latest.date)]),
-        }, components, () => only(tailFiringStats(rows.map((p) => p.date), rows, (t) => evaluateReserves(t).status, FIRING_REGIME_START.reserves)))
+        }, components, () => only(tailFiringStats(rows.map((p) => p.date), rows, (t) => evaluateReserves(t).status, FIRING_REGIME_START.reserves)), () => [fixedTrack("balance", rows.map((p) => p.date), rows, (p) => isNum(p.balanceBillions), (t) => evaluateReserves(t).status, FIRING_REGIME_START.reserves)])
       : nothing(components);
   },
   "sofr-iorb": async () => {
@@ -288,7 +335,7 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<LoadedSnapshot>> = 
           value: formatCardBp(v.latest.spreadBp),
           asOf: v.latest.date,
           stale: staleParts([checkStale(FRESH_SOFR, v.latest.date)]),
-        }, components, () => only(tailFiringStats(rows.map((p) => p.date), rows, (t) => evaluateSofrIorb(t).status)))
+        }, components, () => only(tailFiringStats(rows.map((p) => p.date), rows, (t) => evaluateSofrIorb(t).status)), () => [fixedTrack("spread", rows.map((p) => p.date), rows, (p) => isNum(p.spreadBp), (t) => evaluateSofrIorb(t).status)])
       : nothing(components);
   },
   srf: async () => {
@@ -301,7 +348,7 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<LoadedSnapshot>> = 
           value: formatCardBillions(v.latest.usageBillions),
           asOf: v.latest.date,
           stale: staleParts([checkStale(FRESH_SRF, v.latest.date)]),
-        }, components, () => only(tailFiringStats(rows.map((p) => p.date), rows, (t) => evaluateSrf(t).status, FIRING_REGIME_START.srf)))
+        }, components, () => only(tailFiringStats(rows.map((p) => p.date), rows, (t) => evaluateSrf(t).status, FIRING_REGIME_START.srf)), () => [fixedTrack("usage", rows.map((p) => p.date), rows, (p) => isNum(p.usageBillions), (t) => evaluateSrf(t).status, FIRING_REGIME_START.srf)])
       : nothing(components);
   },
   "discount-window": async () => {
@@ -314,7 +361,7 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<LoadedSnapshot>> = 
           value: formatCardBillions(v.latest.balanceBillions),
           asOf: v.latest.date,
           stale: staleParts([checkStale(FRESH_DW, v.latest.date)]),
-        }, components, () => only(tailFiringStats(rows.map((p) => p.date), rows, (t) => evaluateDiscountWindow(t).status)))
+        }, components, () => only(tailFiringStats(rows.map((p) => p.date), rows, (t) => evaluateDiscountWindow(t).status)), () => [fixedTrack("balance", rows.map((p) => p.date), rows, (p) => isNum(p.balanceBillions), (t) => evaluateDiscountWindow(t).status)])
       : nothing(components);
   },
   // ⚠ 분기 지표라 asOf 가 날짜가 아니라 분기 말일이다. 카드에는 "2026.06.30
@@ -333,7 +380,7 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<LoadedSnapshot>> = 
           asOf: v.latest.quarterEnd,
           raw: v.latest.ratioPct,
           stale: staleParts([checkStale(FRESH_FDIC, v.latest.quarter)]),
-        }, components, () => only(tailFiringStats(store.series.map((p) => p.quarter), store.series, (t) => evaluateUnrealizedLosses(t).status)))
+        }, components, () => only(tailFiringStats(store.series.map((p) => p.quarter), store.series, (t) => evaluateUnrealizedLosses(t).status)), () => [fixedTrack("ratio", store.series.map((p) => p.quarter), store.series, (p) => isNum(p.ratioPct), (t) => evaluateUnrealizedLosses(t).status)])
       : nothing(components);
   },
   // 분기 지표. 레벨이 아니라 전분기 대비 증가율로 판정하므로 카드에도
@@ -349,7 +396,7 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<LoadedSnapshot>> = 
           asOf: null,
           raw: v.latest.qoqChangePct,
           stale: staleParts([checkStale(FRESH_Z1, v.latest.quarter)]),
-        }, components, () => only(tailFiringStats(rows.map((p) => p.quarter), rows, (t) => evaluateFhlb(t).status)))
+        }, components, () => only(tailFiringStats(rows.map((p) => p.quarter), rows, (t) => evaluateFhlb(t).status)), () => [fixedTrack("growth", rows.map((p) => p.quarter), rows, (p) => isNum(p.qoqChangePct), (t) => evaluateFhlb(t).status)])
       : nothing(components);
   },
   // 주간·분기 두 파트를 합쳐 더 나쁜 쪽으로 판정한다. 카드에는 둘 다 보인다.
@@ -376,6 +423,9 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<LoadedSnapshot>> = 
     }, components, () => [
       { label: "주간 이동", components: ["weekly"], stats: tailFiringStats(weekly.map((p) => p.date), weekly, evaluateDepositFlightWeekly) },
       { label: "무보험 비중", components: ["uninsured"], stats: tailFiringStats(quarterly.map((p) => p.quarter), quarterly, evaluateDepositFlightQuarterly) },
+    ], () => [
+      fixedTrack("weekly", weekly.map((p) => p.date), weekly, (p) => isNum(p.weeklyChangePp), evaluateDepositFlightWeekly),
+      fixedTrack("uninsured", quarterly.map((p) => p.quarter), quarterly, (p) => isNum(p.uninsuredSharePct), evaluateDepositFlightQuarterly),
     ]);
   },
   // 연체율(FRED 규모별 + 워크북 임대용)과 집중도(워크북)를 합쳐 판정한다.
@@ -424,7 +474,20 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<LoadedSnapshot>> = 
         components: ["concentration"],
         stats: tailFiringStats(store.concentration.map((p) => p.quarter), store.concentration, (t) => evaluateCre([], [], t).concentrationStatus),
       },
-    ]);
+    ], () => {
+      const dq = store.delinquency.map((p) => p.quarter);
+      return [
+        fixedTrack("delinquency", dq, store.delinquency, (p) => isNum(p.investorNoncurrentPct), (t) => evaluateCre(t, [], []).delinquencyStatus),
+        fixedTrack("momentum", dq, store.delinquency, (p) => isNum(p.yoyChangePp), (t) => evaluateCre(t, [], []).momentumStatus),
+        fixedTrack(
+          "concentration",
+          store.concentration.map((p) => p.quarter),
+          store.concentration,
+          (p) => isNum(evaluateCre([], [], [p]).regionalConcentrationPct),
+          (t) => evaluateCre([], [], t).concentrationStatus
+        ),
+      ];
+    });
   },
   // 주간 지표. 판정이 백분위라 값이 있어도 status 가 null(판정 보류)일 수 있다.
   // raw 는 최근 3년 백분위 — 요약 문장이 그 숫자를 쓴다.
@@ -446,7 +509,7 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<LoadedSnapshot>> = 
           raw: v.percentile3y,
           pendingReason: gapBroken ? "보고일 간격이 달라 4주·8주 변화 계산 불가" : undefined,
           stale: staleParts([checkStale(FRESH_CFTC, v.latest.date)]),
-        }, components, () => only(basisTradeFiringStats(rows)))
+        }, components, () => only(basisTradeFiringStats(rows)), () => [{ component: "liquidation", labels: rows.map((r) => r.date), statusAt: (i) => evaluateBasisTradeAt(rows, i).status }])
       : nothing(components);
   },
   // 주간 지표. 판정은 재분류 보정 전년 대비 증가율의 분포 백분위라 값이 있어도 보류일 수 있다.
@@ -462,7 +525,7 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<LoadedSnapshot>> = 
           asOf: v.latest.date,
           raw: v.latest.adjustedYoyPct,
           stale: staleParts([checkStale(FRESH_H8, v.latest.date)]),
-        }, components, () => only(nbfiFiringStats(rows)))
+        }, components, () => only(nbfiFiringStats(rows)), () => [{ component: "growth", labels: rows.map((r) => r.date), statusAt: (i) => evaluateNbfiLoansAt(rows, i).status }])
       : nothing(components);
   },
   // 관측소 4. 입찰 두 지표는 같은 원자료(Redis 키 하나)를 읽는다.
@@ -482,7 +545,10 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<LoadedSnapshot>> = 
           ),
           asOf: v.latest.date,
           stale: staleParts([checkStale(FRESH_AUCTIONS, v.latest.date)]),
-        }, components, () => only(auctionFiringStats(rows, "btc")))
+        }, components, () => only(auctionFiringStats(rows, "btc")), () => {
+          const s = auctionWindowStatuses(rows, "btc");
+          return [{ component: "window", labels: rows.map((r) => r.date), statusAt: (i) => s[i] }];
+        })
       : nothing(components);
   },
   "auction-dealer-share": async () => {
@@ -500,7 +566,10 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<LoadedSnapshot>> = 
           ),
           asOf: v.latest.date,
           stale: staleParts([checkStale(FRESH_AUCTIONS, v.latest.date)]),
-        }, components, () => only(auctionFiringStats(rows, "pd")))
+        }, components, () => only(auctionFiringStats(rows, "pd")), () => {
+          const s = auctionWindowStatuses(rows, "pd");
+          return [{ component: "window", labels: rows.map((r) => r.date), statusAt: (i) => s[i] }];
+        })
       : nothing(components);
   },
   // raw 는 최근 10년 창 안의 순위 — 요약 문장이 쓴다
@@ -518,7 +587,10 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<LoadedSnapshot>> = 
           asOf: v.latest.date,
           raw: v.percentile,
           stale: staleParts([checkStale(FRESH_H15, v.latest.date)]),
-        }, components, () => only(rateVolFiringStats(rows)))
+        }, components, () => only(rateVolFiringStats(rows)), () => {
+          const s = rateVolStatuses(rows);
+          return [{ component: "vol", labels: rows.map((r) => r.date), statusAt: (i) => s[i] }];
+        })
       : nothing(components);
   },
   // 분기 설문. raw 는 순강화 비율(요약 문장이 쓴다)
@@ -537,7 +609,7 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<LoadedSnapshot>> = 
       asOf: null,
       raw: v.latestValue,
       stale: staleParts([checkStale(FRESH_SCOOS, v.latestLabel)]),
-    }, components, () => only(scoosFiringStats(rows)));
+    }, components, () => only(scoosFiringStats(rows)), () => [{ component: "net", labels: rows.map((r) => r.quarter), statusAt: (i) => evaluateScoosAt(rows, i).status }]);
   },
   // 주간. raw 는 4주 변화(십억 달러)
   "dealer-treasury-positions": async () => {
@@ -557,7 +629,10 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<LoadedSnapshot>> = 
       raw: ch,
       pendingReason: ch === null ? "4주 전 값이 없거나 통계 기준이 바뀐 구간이라 4주 변화 계산 불가" : undefined,
       stale: staleParts([checkStale(FRESH_DEALERS, latest.date)]),
-    }, components, () => only(dealerFiringStats(rows)));
+    }, components, () => only(dealerFiringStats(rows)), () => {
+          const s = dealerStatuses(rows);
+          return [{ component: "change4w", labels: rows.map((r) => r.date), statusAt: (i) => s[i] }];
+        });
   },
   // 월간. asOf 는 날짜가 아니라 월이라 note 에 넣는다. raw 는 12개월 증가율
   "foreign-holdings": async () => {
@@ -577,7 +652,7 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<LoadedSnapshot>> = 
           asOf: null,
           raw: v.latest.yoyPct,
           stale: staleParts([checkStale(FRESH_TIC, v.latest.month)]),
-        }, components, () => only(ticFiringStats(rows)))
+        }, components, () => only(ticFiringStats(rows)), () => [{ component: "growth", labels: rows.map((r) => r.month), statusAt: (i) => evaluateTicAt(rows, i).status }])
       : nothing(components);
   },
   // 관측소 5. 월간·분기라 asOf 대신 note 에 시점을 넣는다. raw 는 값(요약 문장이 쓴다)
@@ -596,7 +671,7 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<LoadedSnapshot>> = 
       asOf: null,
       raw: v.latestValue,
       stale: staleParts([checkStale(FRESH_GZ, v.latestLabel)]),
-    }, components, () => only(gzFiringStats(rows)));
+    }, components, () => only(gzFiringStats(rows)), () => [{ component: "spread", labels: rows.map((r) => r.month), statusAt: (i) => evaluateGzAt(rows, i).status }]);
   },
   // 분기. asOf 는 날짜가 아니라 분기라 note 에 넣는다
   "business-chargeoffs": async () => {
@@ -619,7 +694,7 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<LoadedSnapshot>> = 
           asOf: null,
           raw: v.latestValue,
           stale: staleParts([checkStale(FRESH_CHARGEOFFS, v.latestLabel)]),
-        }, components, () => only(chargeOffFiringStats(rows)))
+        }, components, () => only(chargeOffFiringStats(rows)), () => [{ component: "rate", labels: rows.map((r) => r.quarter), statusAt: (i) => evaluateChargeOffAt(rows, i).status }])
       : nothing(components);
   },
   // 관측소 6. 분기라 note 에 시점을 넣는다. raw 는 전년 같은 분기 대비 증가율
@@ -643,7 +718,7 @@ const LOADERS: Record<ObservatoryIndicatorKey, () => Promise<LoadedSnapshot>> = 
       asOf: null,
       raw: latest.yoyPct,
       stale: staleParts([checkStale(FRESH_SEC, latest.quarter)]),
-    }, components, () => only(capexFiringStats(rows)));
+    }, components, () => only(capexFiringStats(rows)), () => [{ component: "growth", labels: rows.map((r) => r.quarter), statusAt: (i) => evaluateCapexAt(rows, i).status }]);
   },
 };
 
@@ -661,11 +736,11 @@ export async function loadSnapshots(
    * 자주 켜지는 신호(발동 비율 15% 초과)를 어디까지 계산할지.
    *  - "all": 모든 지표 (2층 카드) / "fired": 지금 주의·경보인 지표만 (1층 — 계산을 줄인다) / 없으면 안 한다
    */
-  opts: { firing?: "all" | "fired" } = {}
+  opts: { firing?: "all" | "fired"; /** 켜진 갈래가 언제부터 이어졌는지도 구한다 */ since?: boolean } = {}
 ): Promise<Partial<Record<ObservatoryIndicatorKey, IndicatorSnapshot>>> {
   const entries = await Promise.all(
     keys.map(async (key) => {
-      const { firingFn, ...snap } = await LOADERS[key]().catch((e): LoadedSnapshot => {
+      const { firingFn, historyFn, ...snap } = await LOADERS[key]().catch((e): LoadedSnapshot => {
         // 저장된 값의 모양이 깨져 판정 자체가 실패해도 화면 전체가 멈추지 않게, 이 지표만 확인 불가로 둔다
         console.error(`[observatory/snapshots] ${key} 판정 실패:`, e);
         const label = findIndicator(key)?.indicator.name ?? key;
@@ -680,8 +755,33 @@ export async function loadSnapshots(
           .filter((f) => f.stats.pct !== null && f.stats.pct > FREQUENT_FIRING_PCT)
           .map((f) => ({ label: f.label, pct: f.stats.pct as number }));
       }
+      if (historyFn && opts.since) {
+        try {
+          snap.since = {};
+          for (const c of snap.components ?? []) {
+            if (c.reason === null) continue;
+            const track = historyFn().find((t) => t.component === c.id);
+            // 다시 계산한 마지막 판정이 지금 판정과 다르면 날짜를 말하지 않는다
+            const since = track && track.statusAt(track.labels.length - 1) === c.status ? findSince(track) : null;
+            if (since) snap.since[c.id] = since;
+            else console.error(`[observatory/snapshots] ${key}/${c.id} 시작 시점을 구하지 못함`);
+          }
+        } catch (e) {
+          console.error(`[observatory/snapshots] ${key} 시작 시점 계산 실패:`, e);
+        }
+      }
       return [key, snap] as const;
     })
   );
   return Object.fromEntries(entries);
+}
+
+/** 갈래별 과거 판정 전체 (시험용 — 발동 비율과 같은 판정을 내는지 대조한다) */
+export async function loadHistory(key: ObservatoryIndicatorKey): Promise<HistoryTrack[]> {
+  return (await LOADERS[key]()).historyFn?.() ?? [];
+}
+
+/** 갈래별 발동 비율 (시험용) */
+export async function loadFiring(key: ObservatoryIndicatorKey) {
+  return (await LOADERS[key]()).firingFn?.() ?? [];
 }
