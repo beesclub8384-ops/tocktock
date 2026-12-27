@@ -80,7 +80,7 @@ export async function POST(request: Request) {
   if (body.list) {
     const { meta, rows } = body.list;
     if (now?.detailKey === key) return NextResponse.json({ ok: true, rows: rows?.length ?? 0, already: true });
-    if (!meta?.updatedAt || !Array.isArray(rows) || rows.length < MIN_ROWS) return bad("목록이 너무 짧거나 형식이 다릅니다");
+    if (!Number.isFinite(Date.parse(meta?.updatedAt)) || !Array.isArray(rows) || rows.length < MIN_ROWS) return bad("목록이 너무 짧거나 형식이 다릅니다");
     const wrong = rows.find((r) => !rowOk(r));
     if (wrong) return bad(`목록 값이 이상합니다: ${JSON.stringify(wrong).slice(0, 120)}`);
     const have = new Set(await redis.hkeys(key));
@@ -90,7 +90,9 @@ export async function POST(request: Request) {
     // 상장돼 있는데 이번에 가격을 못 받은 종목은 앞선 값을 (그 날짜 그대로) 옮겨 담는다
     const old = await redis.get<TrendBuyList>(TREND_BUY_LIST_KEY);
     const keep = new Set((Array.isArray(body.keep) ? body.keep : []).filter((s) => typeof s === "string" && !have.has(s)));
-    const kept = (old?.rows ?? []).filter((r) => keep.has(r[0]));
+    // 2주 넘게 못 받으면 상장폐지·인수로 보고 더는 남기지 않는다
+    const oldest = new Date(Date.parse(meta.updatedAt) - 14 * 86400000).toISOString().slice(0, 10);
+    const kept = (old?.rows ?? []).filter((r) => keep.has(r[0]) && r[4] >= oldest);
     const oldKey = now?.detailKey ?? TREND_BUY_DETAIL_KEY;
     const carried: typeof rows = [];
     for (let i = 0; i < kept.length; i += 50) {

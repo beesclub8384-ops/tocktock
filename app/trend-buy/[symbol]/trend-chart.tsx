@@ -209,18 +209,20 @@ export function TrendChart({ detail }: { detail: TrendBuyDetail }) {
     const lows = detail.lows.filter((l) => Date.parse(l[0]) >= from);
     const hits = [...(detail.t1 ?? []).map((q) => ({ q, n: 1 })), ...(detail.t2 ?? []).map((q) => ({ q, n: 2 }))].filter((h) => Date.parse(h.q[0]) >= from);
 
-    const at = hover ?? last;
+    // ▲나 ○ 가까이를 짚으면 그날로 맞춘다 (설명과 값의 날짜가 어긋나지 않게)
+    const reach = ((to - from) / (width - L - R)) * 7;
+    const away = (d: string) => Math.abs(Date.parse(d) - (hover ?? 0));
+    const hit = hover === null ? undefined : hits.filter((h) => away(h.q[0]) < reach).sort((a, b) => away(a.q[0]) - away(b.q[0]))[0];
+    const low = hover === null || hit ? undefined : lows.filter((q) => away(q[0]) < reach).sort((a, b) => away(a[0]) - away(b[0]))[0];
+    const at = hit ? Date.parse(hit.q[0]) : low ? Date.parse(low[0]) : (hover ?? last);
     const next = at > last + 2 * DAY;
     let near = shown[0];
     for (const p of shown) if (Math.abs(Date.parse(p[0]) - at) <= Math.abs(Date.parse(near[0]) - at)) near = p;
     const day = next ? iso(at) : near[0];
     const ms = Date.parse(day);
     const isNow = day === detail.date;
-    const thenRow = isNow || next ? null : past.findLast((q) => q.ms <= ms) ?? null;
+    const thenRow = isNow || next ? null : (past.findLast((q) => q.ms <= ms) ?? null);
     const l = isNow || next ? linesAt(detail, day) : null;
-    const reach = ((to - from) / (width - L - R)) * 7;
-    const hit = hover === null ? null : hits.filter((h) => Math.abs(Date.parse(h.q[0]) - at) < reach).sort((a, b) => Math.abs(Date.parse(a.q[0]) - at) - Math.abs(Date.parse(b.q[0]) - at))[0];
-    const low = hover === null ? null : lows.filter((q) => Math.abs(Date.parse(q[0]) - at) < reach)[0];
     info = {
       day,
       kind: next ? "next" : isNow ? "now" : "past",
