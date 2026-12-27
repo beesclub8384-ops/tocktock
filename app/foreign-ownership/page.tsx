@@ -673,7 +673,7 @@ export default function ForeignOwnershipPage() {
               &quot;{search}&quot; 검색 결과가 없습니다
             </p>
             <p className="text-xs text-muted-foreground">
-              고정 40개 종목 외의 종목은 추후 KRX 직접 조회를 지원할
+              고정 39개 종목 외의 종목은 추후 KRX 직접 조회를 지원할
               예정입니다
             </p>
           </div>

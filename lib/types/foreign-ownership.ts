@@ -57,7 +57,6 @@ export const KOSDAQ_TOP20: StockInfo[] = [
   { name: "HPSP", code: "KR7403870001", ticker: "403870" },
   { name: "펩트론", code: "KR7087010004", ticker: "087010" },
   { name: "보로노이", code: "KR7310210007", ticker: "310210" },
-  { name: "오스템임플란트", code: "KR7048260005", ticker: "048260" },
   { name: "덴티움", code: "KR7145720002", ticker: "145720" },
   { name: "실리콘투", code: "KR7257720008", ticker: "257720" },
 ];
