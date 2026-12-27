@@ -331,7 +331,7 @@ Next.js 가 브라우저 번들에 값을 그대로 심는다 — 사이트를 �
 
 ## 📋 구현된 페이지 및 기능
 
-페이지: /(→ /sectors 로 이동), /news, /calendar, /credit, /daytrading, /foreign-ownership, /futures-trading, /global-indicators, /inflation, /investor-flow, /liquidity/us, /liquidity/us/backtest, /liquidity/global, /market/tradevalue, /reports, /reports/login, /sectors, /sectors/history, /sectors/history/[sector], /sectors-us, /stock/[symbol], /superinvestor, /trend-buy, /trend-buy/[symbol], /virtual-trading, /ai-trading, /observatory, /observatory/[section], /observatory/{지표 20개 — lib/observatory-catalog.ts}
+페이지: /(→ /sectors 로 이동), /news, /calendar, /credit, /daytrading, /foreign-ownership, /futures-trading, /global-indicators, /inflation, /investor-flow, /joint-buying, /liquidity/us, /liquidity/us/backtest, /liquidity/global, /market/tradevalue, /reports, /reports/login, /sectors, /sectors/history, /sectors/history/[sector], /sectors-us, /stock/[symbol], /superinvestor, /trend-buy, /trend-buy/[symbol], /virtual-trading, /ai-trading, /observatory, /observatory/[section], /observatory/{지표 20개 — lib/observatory-catalog.ts}
 
 API(31개): /api/stock/[symbol]/quote|chart|trendlines|growth-score|search, /api/usd-krw, /api/oil-prices, /api/credit, /api/money-flow-data|analysis, /api/treasury-auction|bill-history, /api/global-indicators, /api/foreign-ownership, /api/liquidity/us|backtest, /api/market-events, /api/ai-trading, /api/virtual-trading
 
@@ -373,6 +373,14 @@ Cron(8개): refresh-credit(평일 01:00 UTC), virtual-trading-scan(평일 07:00)
 - 예전 GitHub Actions 방식은 비밀키가 비어 있어 성공으로 표시되면서 저장이 안 됐다(2026-12-27 폐기).
 - Redis: `foreign:{종목}`(최근 2년), `foreign:full:{종목}`(2015년부터), `foreign:meta`. 전체 기간을 목록 응답에 싣지 말 것(응답 한도 초과).
 - 네이버는 그날 지분율이 확정되기 전에 전날 값을 복사해 둔다. 80% 이상 종목이 전날과 같으면 그날을 뺀다.
+
+---
+
+외국인·투신·사모 동시 매수(/joint-buying): 셋이 같은 날 함께 순매수한 종목을 사실만 보여 주는 화면. 이후 수익 우위는 없었다(docs/investor-detail-backtest-20261203.md) — 수익을 암시하는 말을 쓰지 말 것.
+- 수집: Vercel cron 두 개(대형 21시대, 중소형 22시대 KST, 월~토) → Supabase `investor_detail_daily`(금액 = 백만원). KIS 가 00:00~15:40 에는 조회를 막으므로 저녁에만 돈다. 당일 값은 저녁까지 바뀌어 저장하지 않는다.
+- 계산: DB 함수 `investor_detail_screen_v2`. 바꾸면 `docs/investor-detail-screen-v2.sql` 도 같이 고친다. 거르지 않은 전체를 돌려주고, 함께 산 날·최소 금액 거르기는 화면(`lib/joint-buying.ts`)이 한다.
+- ⚠ 날짜가 다 들어왔는지는 "바로 앞 10거래일 최댓값의 90%"로 본다. 더 긴 기간의 최댓값과 견주지 말 것(새 종목이 옛 날짜까지 채워져 최신 날짜가 빠진다).
+- 갱신 멈춤은 Redis 수집 상태의 `lastOkAt` 으로 판단한다(자료 날짜로 보면 연휴마다 잘못 울린다).
 
 ---
 
