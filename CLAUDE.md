@@ -333,7 +333,7 @@ Next.js 가 브라우저 번들에 값을 그대로 심는다 — 사이트를 �
 
 페이지: /(→ /sectors 로 이동), /news, /calendar, /credit, /daytrading, /foreign-ownership, /futures-trading, /global-indicators, /inflation, /investor-flow, /ken-fisher, /ken-fisher/dcf-calculator, /ken-fisher/earnings-yield-vs-bond, /ken-fisher/korea-market, /liquidity/us, /liquidity/us/backtest, /liquidity/global, /market/tradevalue, /reports, /reports/login, /sectors, /sectors/history, /sectors/history/[sector], /sectors-us, /stock/[symbol], /superinvestor, /trend-buy, /trend-buy/[symbol], /virtual-trading, /ai-trading, /observatory, /observatory/[section], /observatory/{지표 20개 — lib/observatory-catalog.ts}
 
-API(31개): /api/stock/[symbol]/quote|chart|trendlines|growth-score|search, /api/usd-krw, /api/oil-prices, /api/credit-balance|overheat|vs-index, /api/money-flow-data|analysis, /api/treasury-auction|bill-history, /api/global-indicators, /api/foreign-ownership, /api/liquidity/us|backtest, /api/market-events, /api/ai-trading, /api/virtual-trading
+API(31개): /api/stock/[symbol]/quote|chart|trendlines|growth-score|search, /api/usd-krw, /api/oil-prices, /api/credit, /api/money-flow-data|analysis, /api/treasury-auction|bill-history, /api/global-indicators, /api/foreign-ownership, /api/liquidity/us|backtest, /api/market-events, /api/ai-trading, /api/virtual-trading
 
 Cron(8개): refresh-credit(평일 01:00 UTC), virtual-trading-scan(평일 07:00), virtual-trading-trade(평일 00:05), ai-trading-scan(평일 07:00), ai-trading-trade(평일 00:05), update-fomc-dot-plot(분기), market-events 한국장(평일 07:30), 미국장(평일 22:30)
 
@@ -357,6 +357,15 @@ Cron(8개): refresh-credit(평일 01:00 UTC), virtual-trading-scan(평일 07:00)
 - 판정 규칙(`lib/ant-trend/summary-core.ts`, 순수 함수): 행동 = 최근 5거래일 코스피+코스닥 개인 순매수 합의 부호, 말 = 긍정 개수 vs 부정 개수(빼기는 세지 않음). 빠진 날은 0으로 채우지 않고 판정 보류. 규칙을 바꾸면 `npx tsx scripts/verify-ant-trend.ts` 를 돌린다.
 - ⏸ AI 멈춤 스위치: `lib/ant-trend/classify.ts` 의 `AI_PAUSED`(2026-11-29 true, 태양님 요청). true 면 Claude 를 부르지 않는다(분류·박종훈 영상 판정 모두). 수집은 계속되고 분류 안 된 댓글은 쌓인다. 다시 켜기 전에 종토방 300개 한도 문제(하이닉스·삼성은 하루 중 몇 시간치만 들어옴)부터 해결할 것.
 - 주간 검사(/ant-trend/review): 매주 50개 무작위 표본을 사람이 확인. `/reports` 와 같은 비밀번호 쿠키로 막는다(proxy.ts).
+
+---
+
+빚투(/credit): 신용융자 금액과 시가총액 대비 비율을 보여 주는 화면(2026-12-27 전면 개편).
+- 자료는 `lib/credit-data.ts` 한 곳에서 모은다(API `/api/credit` 하나). 온전한 결과만 저장하고, 마지막 자료가 16일 넘게 낡았거나 0건이면 오류로 처리한다. 일부만 받은 응답은 저장하지 않는다.
+- cron `/api/cron/refresh-credit` 은 자료를 직접 새로 받아 점검한다. `revalidatePath/Tag` 는 함수가 끝난 뒤 실행되므로, 비운 직후 자기 API 를 불러 점검하면 옛 값을 보게 된다.
+- 요약 계산은 `lib/credit-summary.ts`(순수 함수). 바꾸면 `npx tsx scripts/verify-credit-summary.ts` 를 돌린다.
+- 구간 이름(낮음/보통/높음/매우 높음)은 빌린 돈의 크기만 뜻한다. "하락 확률", "매수 신호" 같은 문구를 다시 넣지 말 것: 0.85%를 넘었던 날은 거의 모두 2020~2022년 한 시기에 몰려 있고, 고점·저점은 지나고 나서야 알 수 있다.
+- 숫자를 손으로 적은 통계 표를 넣지 말 것(2026-02 에 멈춘 표가 열 달 동안 남아 있었다).
 
 ---
 

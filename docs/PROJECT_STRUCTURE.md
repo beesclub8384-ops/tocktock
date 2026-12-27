@@ -66,7 +66,7 @@ docs/                    # 문서 (본 파일)
 | `/` | 별도 화면 없이 `/sectors`로 리다이렉트 |
 | `/ai-trading` | 가상 1,000만원으로 세력진입 패턴 기반 AI 자동매매 시뮬레이션(목표 +5%/손절 -3%, 누적 수익률) |
 | `/calendar` | 한국·미국 실적/경제지표 일정을 시장·종류별 필터로 보는 주간 캘린더 |
-| `/credit` | 신용융자잔고·빚투 과열지수·신용 vs 지수 비교 차트(빚투 지표) |
+| `/credit` | 신용융자(빌린 돈) 금액·한 달 변화·시가총액 대비 비율 요약 + 기간별 차트 2개 |
 | `/daytrading` | 삼성전자·하이닉스 실전 단타 매매 기록 입력 + 종합 성적표 |
 | `/foreign-ownership` | 코스피·코스닥 상위 종목 외국인 보유 비율 변화 추적 |
 | `/futures-trading` | "영웅들의 선물" — 선물 매매 기록 입력 + 태양·용태 Q&A 스레드/분석 |
@@ -96,9 +96,7 @@ docs/                    # 문서 (본 파일)
 |---|---|---|
 | `/api/accumulation-scan` | GET | 저장된 매집(축적) 스캔 결과 조회 |
 | `/api/ai-trading` | GET·DELETE | AI 자동매매 상태·포지션 조회 / 상태 초기화 |
-| `/api/credit-balance` | GET | 신용융자잔고 + 지수 차트 조회 |
-| `/api/credit-overheat` | GET | 신용융자 기반 과열지수 계산·조회 |
-| `/api/credit-vs-index` | GET | 신용융자잔고 vs 지수 비교 |
+| `/api/credit` | GET | 빚투 화면 자료(신용융자·시가총액 대비 비율·코스피 지수) 한 번에 조회 |
 | `/api/daytrading` | GET·POST·DELETE | 단타 매매기록 조회·추가·삭제 |
 | `/api/dcf/[symbol]` | GET | 종목 DCF 밸류에이션 분석 |
 | `/api/foreign-ownership` | GET | 종목별 외국인 지분율 조회 |
@@ -142,7 +140,7 @@ docs/                    # 문서 (본 파일)
 
 | 경로 | UTC 스케줄 | KST 변환 | GET | 주요 Redis 키 | 역할 |
 |---|---|---|---|---|---|
-| `/api/cron/refresh-credit` | `0 1 * * 1-5` | 평일 10:00 | ✅ | 없음(`revalidatePath`로 credit API 캐시 무효화) | 신용융자 API 캐시 재검증 |
+| `/api/cron/refresh-credit` | `0 1 * * 1-5` | 평일 10:00 | ✅ | 없음(`lib/credit-data.ts` 저장분을 `revalidateTag` 로 비움) | 빚투 자료를 새로 받아 점검하고 정상일 때만 갱신, 하나라도 실패하면 500 |
 | `/api/cron/virtual-trading-scan` | `0 7 * * 1-5` | 평일 16:00 | ✅ | `lock:cron:virtual-trading-scan`, `virtual-trading:state`, `virtual-trading:cron-status` | 가상매매 종목 스캔(폭발주 탐색·단계 갱신) |
 | `/api/cron/virtual-trading-trade` | `5 0 * * 1-5` | 평일 09:05 | ✅ | `lock:cron:virtual-trading-trade`, `virtual-trading:state`, `virtual-trading:cron-status`, `futures-trading:kis-token` | 가상매매 매수/매도(트레일링·절대 손절, D3 시가 매수) |
 | `/api/cron/ai-trading-scan` | `10 7 * * 1-5` | 평일 16:10 | ✅ | `lock:cron:ai-trading-scan`, `ai-trading:state`, `ai-trading:cron-status` | AI매매 종목 스캔 |
