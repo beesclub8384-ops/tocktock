@@ -389,7 +389,7 @@ export interface SinceChart {
   base: string | null;
   /** 점의 날짜. 첫 점 = base, 그 뒤 주마다 마지막 거래일, 마지막 점 = 기준일 */
   labels: string[];
-  /** base 종가 = 100. 소수 둘째 자리까지 */
+  /** base 종가 = 100. 소수 넷째 자리까지 */
   series: ChartSeries[];
 }
 
@@ -441,7 +441,7 @@ export function buildSinceChart(
     const b = at(base);
     const values = labels.map((d, i) => {
       const v = i === 0 ? b : at(d);
-      return v === null || b === null || b === 0 ? null : Math.round((v / b) * 10000) / 100;
+      return v === null || b === null || b === 0 ? null : Math.round((v / b) * 1000000) / 10000;
     });
     return { key, values };
   });

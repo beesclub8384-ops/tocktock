@@ -195,6 +195,8 @@ export interface RotationSnapshot {
   extras: Extras;
   /** 어느 출처에서도 받지 못해 화면에서 빠진 업종 이름 */
   dropped: string[];
+  /** 코스피 지수만 늦게 들어와 기준일이 업종 자료보다 앞날인가 */
+  marketLate: boolean;
   /** 문제 개수 — 저장값을 바꿔도 되는지 판단할 때 쓴다 */
   problems: number;
   /** 수집 중 생긴 문제. 화면에 나오므로 쉬운 말로만 적고, 원문 오류는 로그로 보낸다 */
@@ -208,6 +210,8 @@ const BASE_MARGIN_DAYS = 14; // 출발선 앞으로 더 받는 날 수 (출발�
 const MIN_ROWS = 40;
 const NAVER_TIMEOUT_MS = 8_000;
 const YAHOO_TIMEOUT_MS = 8_000;
+/** 수집을 시작하고 이 시간이 지나면 새 요청을 보내지 않는다 (화면에서 수집할 때 한도가 60초다) */
+const BUDGET_MS = 40_000;
 /** 야후보다 이만큼 넘게 짧으면 네이버 자료가 잘린 것으로 본다 */
 const SHORT_ROWS = 10;
 
@@ -232,7 +236,10 @@ export async function fetchNaver(symbol: string, start: string, end: string): Pr
  *   그래서 대조는 야후 adjclose 와 해야 한다. close 와 비교하면 분배금이 있는 ETF 는 전부 "불일치"가 된다.
  */
 async function fetchYahoo(symbol: string, start: string, adjusted: boolean): Promise<DailyPoint[]> {
-  const r = (await yf.chart(symbol, { period1: new Date(`${start}T00:00:00Z`), interval: "1d" })) as {
+  const r = (await yf.chart(symbol, { period1: new Date(`${start}T00:00:00Z`), interval: "1d" }, {
+    // 기다림만 끊으면 멈춘 요청이 라이브러리의 동시 요청 자리(4개)를 계속 차지한다 → 요청 자체를 끊는다
+    fetchOptions: { signal: AbortSignal.timeout(YAHOO_TIMEOUT_MS) },
+  })) as {
     quotes?: { date: Date; close: number | null; adjclose?: number | null }[];
   };
   const out: DailyPoint[] = [];
@@ -253,15 +260,21 @@ function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
   return Promise.race([p, limit]).finally(() => clearTimeout(timer));
 }
 
-/** 실패하거나 행이 모자라면 한 번 더 받는다. 원문 오류는 로그에만 남긴다 */
-async function fetchTwice(what: string, fn: () => Promise<DailyPoint[]>): Promise<DailyPoint[]> {
+/** 실패하거나 행이 모자라면 한 번 더 받는다(시간 초과는 다시 하지 않는다). 원문 오류는 로그에만 남긴다 */
+async function fetchTwice(what: string, deadline: number, fn: () => Promise<DailyPoint[]>): Promise<DailyPoint[]> {
   for (let n = 1; n <= 2; n++) {
+    if (Date.now() > deadline) {
+      console.warn(`[rotation] ${what}: 수집 시간이 다 돼 받지 않음`);
+      return [];
+    }
+    const t0 = Date.now();
     try {
       const pts = await fn();
       if (pts.length >= MIN_ROWS) return pts;
       console.warn(`[rotation] ${what}: ${pts.length}행뿐 (${n}번째)`);
     } catch (e) {
       console.warn(`[rotation] ${what}: ${e instanceof Error ? e.message : String(e)} (${n}번째)`);
+      if (Date.now() - t0 >= NAVER_TIMEOUT_MS - 500) return [];
     }
     if (n === 1) await new Promise((r) => setTimeout(r, 400));
   }
@@ -279,24 +292,25 @@ interface Fetched {
 
 const lastOf = (pts: DailyPoint[]): string => (pts.length ? pts[pts.length - 1].date : "");
 
-async function fetchSeries(cfg: SeriesConfig, start: string, limit: string, notes: string[]): Promise<Fetched | null> {
+async function fetchSeries(cfg: SeriesConfig, start: string, limit: string, deadline: number, notes: string[]): Promise<Fetched | null> {
   // 두 출처를 같은 기간으로 맞춘다
   const clip = (pts: DailyPoint[]) => pts.filter((p) => p.date >= start && p.date <= limit);
   for (let i = 0; i < cfg.candidates.length; i++) {
     const c = cfg.candidates[i];
     const [n0, y] = await Promise.all([
-      fetchTwice(`네이버 ${c.name}`, () => fetchNaver(c.naver, start, limit)).then(clip),
+      fetchTwice(`네이버 ${c.name}`, deadline, () => fetchNaver(c.naver, start, limit)).then(clip),
       // 네이버와 같은 기준(분배금 반영)으로 맞추려고 수정종가를 쓴다
-      fetchTwice(`야후 ${c.name}`, () => withTimeout(fetchYahoo(c.yahoo, start, true), YAHOO_TIMEOUT_MS, `야후 ${c.yahoo}`)).then(clip),
+      fetchTwice(`야후 ${c.name}`, deadline, () => withTimeout(fetchYahoo(c.yahoo, start, true), YAHOO_TIMEOUT_MS + 1_000, `야후 ${c.yahoo}`)).then(clip),
     ]);
     let n = n0;
+    let evening = false;
     // 대표 종목의 마지막 날: 저녁 거래(16~20시) 가격이 섞이지 않았는지 야후 정규장 종가로 확인한다
     if (c.kind === "종목" && n.length > 0) {
       const last = n[n.length - 1];
       const same = y.find((p) => p.date === last.date);
       if (!same || Math.abs(last.close / same.close - 1) > 0.001) {
         n = n.slice(0, -1);
-        notes.push(`${cfg.label}: ${c.name}의 ${last.date} 값은 정규장 종가인지 확인되지 않아 쓰지 않았습니다`);
+        evening = true;
       }
     }
     const naverOk = n.length >= MIN_ROWS;
@@ -304,11 +318,12 @@ async function fetchSeries(cfg: SeriesConfig, start: string, limit: string, note
     const naverBehind = yahooOk && lastOf(n) < lastOf(y);
     const naverShort = yahooOk && n.length < y.length - SHORT_ROWS;
     if (naverOk && !naverBehind && !naverShort) {
+      if (evening) notes.push(`${cfg.label}: ${c.name}의 마지막 날 값은 정규장 종가인지 확인되지 않아 쓰지 않았습니다`);
       if (!yahooOk) notes.push(`${cfg.label}: 야후 자료를 받지 못해 대조하지 못했습니다`);
       return { cfg, cand: c, candIdx: i, source: "네이버", pts: n, other: y };
     }
     if (yahooOk) {
-      const why = !naverOk ? "네이버 자료를 받지 못해" : naverBehind ? "네이버 자료가 하루 이상 늦어" : "네이버 자료의 앞부분이 빠져 있어";
+      const why = !naverOk ? "네이버 자료를 받지 못해" : evening ? "네이버 값에 저녁 거래 가격이 섞였을 수 있어" : naverBehind ? "네이버 자료가 하루 이상 늦어" : "네이버 자료의 앞부분이 빠져 있어";
       notes.push(`${cfg.label}: ${why} 야후 자료를 썼습니다`);
       return { cfg, cand: c, candIdx: i, source: "야후", pts: y, other: n };
     }
@@ -345,19 +360,23 @@ export async function buildRotationSnapshot(now: Date = new Date()): Promise<Rot
   const start = byHistory < byBase ? byHistory : byBase;
   const notes: string[] = [];
 
-  const fetched = await mapLimit(ROTATION_SERIES, 6, (cfg) => fetchSeries(cfg, start, limit, notes));
+  const deadline = Date.now() + BUDGET_MS;
+  const fetched = await mapLimit(ROTATION_SERIES, 6, (cfg) => fetchSeries(cfg, start, limit, deadline, notes));
   const ok = fetched.filter((f): f is Fetched => f !== null);
   const byKey = new Map(ok.map((f) => [f.cfg.key, f]));
 
   const market = byKey.get(ROTATION_MARKET_KEY);
   const base = byKey.get(ROTATION_BASE_KEY);
   if (!market) throw new Error("코스피 지수를 받지 못했습니다 — 저장하지 않음");
+  if (market.pts[0].date > FLOW_BASE_DATE) throw new Error(`코스피 자료가 출발선(${FLOW_BASE_DATE})까지 닿지 않습니다 — 저장하지 않음`);
   if (!base || base.pts.length < 250) throw new Error("기준 업종(반도체) 자료가 부족합니다 — 저장하지 않음");
 
   const asOf = market.pts[market.pts.length - 1].date;
   if (daysBetween(asOf, kstDate(now)) > 10) throw new Error(`기준일(${asOf})이 너무 오래됐습니다 — 저장하지 않음`);
 
   const dropped = ROTATION_SERIES.filter((cfg) => !byKey.has(cfg.key)).map((cfg) => cfg.label);
+  // 업종이 이만큼 빠지면 순위와 "업종 N개" 가 뜻을 잃는다 — 이전 저장값을 두는 편이 낫다
+  if (dropped.length > 5) throw new Error(`업종 ${dropped.length}개를 받지 못했습니다 — 저장하지 않음`);
 
   const series: Record<string, DailyPoint[]> = {};
   for (const f of ok) series[f.cfg.key] = f.pts;
@@ -408,7 +427,11 @@ export async function buildRotationSnapshot(now: Date = new Date()): Promise<Rot
       check: crossCheck(f.pts, f.other, recentFrom),
     };
   });
+  // 업종에는 더 새로운 날이 있는데 코스피만 늦으면 화면 전체가 하루 전에 머문다
+  const marketLate = ok.some((f) => lastOf(f.pts) > asOf);
+  if (marketLate) console.warn(`[rotation] 코스피 자료가 ${asOf} 에 멈춰 그날을 기준으로 계산했습니다`);
   const problems =
+    (marketLate ? 5 : 0) +
     dropped.length * 3 +
     instruments.filter((i) => i.stale).length * 2 +
     instruments.filter((i) => i.fallback).length * 2 +
@@ -425,6 +448,7 @@ export async function buildRotationSnapshot(now: Date = new Date()): Promise<Rot
     since,
     extras: computeExtras(series, ROTATION_MARKET_KEY, asOf),
     dropped,
+    marketLate,
     problems,
     notes,
   };
@@ -439,6 +463,7 @@ export function isUsableSnapshot(d: unknown): d is RotationSnapshot {
     typeof s.asOf === "string" &&
     typeof s.builtAt === "string" &&
     Array.isArray(s.instruments) &&
+    s.instruments.every((i) => typeof i?.key === "string" && !!i.check && Array.isArray(i.missing) && Array.isArray(i.jumps)) &&
     Array.isArray(s.notes) &&
     Array.isArray(s.dropped) &&
     !!s.extras?.byKey &&
@@ -448,6 +473,8 @@ export function isUsableSnapshot(d: unknown): d is RotationSnapshot {
     !!r &&
     Array.isArray(r.months) &&
     Array.isArray(r.weeks) &&
+    r.weeks.length > 0 &&
+    Array.isArray(r.verdicts) &&
     Array.isArray(r.chart8w?.labels) &&
     Array.isArray(r.chart8w?.series) &&
     Array.isArray(r.rows) &&

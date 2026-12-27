@@ -344,7 +344,7 @@ Cron(8개): refresh-credit(평일 01:00 UTC), virtual-trading-scan(평일 07:00)
 - 계산 규칙을 바꾸면 `node scripts/verify-rotation.mjs` 를 반드시 돌린다(2026-11-26 기준 자료와 따로 계산한 기대값 대조). 기대값도 같이 다시 만든다.
 - 업종 목록은 `lib/rotation.ts` 의 ROTATION_SERIES. 고르는 기준(최근 3년 주도 업종 + 시총 큰 업종, 20개 안팎)도 거기 주석에 있다.
 - 늦게 들어온 자료는 앞 값으로 채우지 않는다(채우면 "0% 변동"으로 보인다). 빈칸과 위쪽 알림으로 보여 준다.
-- 저장은 `shouldReplace` 를 통과해야 한다(기준일이 뒤로 가거나, 같은 날인데 문제가 늘면 저장하지 않음). 저장 형식을 바꾸면 ROTATION_VERSION 을 올리고 `isUsableSnapshot` 도 고친다. 저장값이 없을 때만 화면이 자물쇠(`rotation:lock`)를 잡고 한 번 수집한다.
+- 저장은 `shouldReplace` 를 통과해야 한다(기준일이 뒤로 가거나, 같은 날인데 문제가 늘면 저장하지 않음). 저장 형식을 바꾸면 ROTATION_VERSION 을 올리고 `isUsableSnapshot` 도 고친다. 업종이 5개 넘게 빠지거나 코스피가 출발선까지 닿지 않으면 아예 저장하지 않는다. 저장값이 없을 때만 화면이 자물쇠(`rotation:lock`)를 잡고 한 번 수집한다.
 - 화면: `flow-board.tsx`(순위·업종 하나 보기·차트 고르기), `overlay-chart.tsx`, `flow-tables.tsx`(전체 숫자표), 표시 규칙은 `format.ts`. 숫자 계산은 `page.tsx` 와 lib 에서 끝낸다.
 - 화면 확인용: `ROTATION_LOCAL_FILE=결과.json npm run dev` (Vercel 에서는 무시된다).
 - 15:40 KST 전에는 당일 값을 쓰지 않는다(장중 값을 종가처럼 쓰지 않기 위해).

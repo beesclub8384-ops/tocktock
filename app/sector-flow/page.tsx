@@ -16,9 +16,9 @@ export const metadata: Metadata = {
 // 사이트 전체는 확대를 막아 두었지만, 숫자표가 많은 이 화면에서는 손가락으로 키워 볼 수 있게 한다
 export const viewport: Viewport = { width: "device-width", initialScale: 1, minimumScale: 1, maximumScale: 5, userScalable: true };
 
-/** 브라우저로 보낼 때 긴 소수를 줄인다 (표시는 소수 첫째 자리라 결과가 달라지지 않는다) */
-const r4 = (v: Num): Num => (v === null ? null : Math.round(v * 10000) / 10000);
-const r2 = (v: Num): Num => (v === null ? null : Math.round(v * 100) / 100);
+/** 브라우저로 보낼 때 긴 소수를 줄인다. 너무 줄이면 두 번 반올림돼 끝자리가 틀어지므로(-7.496 → -7.5 → -8) 넉넉히 남긴다 */
+const r8 = (v: Num): Num => (v === null ? null : Math.round(v * 1e8) / 1e8);
+const r4 = (v: Num): Num => (v === null ? null : Math.round(v * 1e4) / 1e4);
 
 function kstTime(iso: string): string {
   const d = new Date(Date.parse(iso) + 9 * 3600000).toISOString();
@@ -74,10 +74,12 @@ export default async function SectorFlowPage() {
     return i ? `${i.label}${i.fallback ? "*" : ""}` : k;
   };
 
+  // 주가 끝났는지는 "지금"이 아니라 수집한 때로 본다. 금요일 오후에 아직 목요일까지의 자료면 끝난 주가 아니다
+  const closedAt = closedThrough(new Date(snap.builtAt));
   const weeks: FlowWeek[] = res.weeks.map((w, j) => ({
     end: w.end,
     days: w.tradingDays,
-    open: j === res.weeks.length - 1 && !weekFinished(w.end, closedThrough(now)),
+    open: j === res.weeks.length - 1 && !weekFinished(w.end, closedAt),
   }));
   const lastWeek = weeks[weeks.length - 1];
   const prevWeekEnd = weeks.length >= 2 ? weeks[weeks.length - 2].end : res.windowBase;
@@ -98,11 +100,11 @@ export default async function SectorFlowPage() {
           isIndex: i.group === "지수",
           basis: i.kind === "ETF" ? `${i.name} ETF` : i.name,
           caution: i.caution,
-          vals: { w1: r4(r.weekly[r.weekly.length - 1] ?? null), mtd: r4(r.mtd), w8: r4(r.cum8w), m3: r4(x?.ret3m ?? null) },
+          vals: { w1: r8(r.weekly[r.weekly.length - 1] ?? null), mtd: r8(r.mtd), w8: r8(r.cum8w), m3: r8(x?.ret3m ?? null) },
           peakDate: x?.peakDate ?? null,
-          fromPeak: r4(x?.fromPeak ?? null),
-          weekly: r.weekly.map(r4),
-          monthly: r.monthlyRet.map(r2),
+          fromPeak: r8(x?.fromPeak ?? null),
+          weekly: r.weekly.map(r8),
+          monthly: r.monthlyRet.map(r8),
         };
       })
   );
@@ -121,7 +123,7 @@ export default async function SectorFlowPage() {
   const toChart = (id: string, tab: string, basis: string, dates: string[], src: Src, from = 0): ChartPeriod => {
     const cut = (v: Num[]): Num[] => {
       const b = v[from] ?? null;
-      return v.slice(from).map((p) => (p === null || b === null || b === 0 ? null : r2((p / b) * 100)));
+      return v.slice(from).map((p) => (p === null || b === null || b === 0 ? null : r4((p / b) * 100)));
     };
     return {
       id,
@@ -161,6 +163,9 @@ export default async function SectorFlowPage() {
   if (jumps.length > 0) alerts.push(`하루에 30% 넘게 움직인 것으로 나와 자료 오류가 의심되는 업종입니다: ${jumps.map((i) => `${i.label}(${i.jumps.map(ymdShort).join(", ")})`).join(", ")}.`);
   const unchecked = instruments.filter((i) => i.check.status === "대조 못 함" || !i.check.lastChecked);
 
+  if (unchecked.length * 2 > instruments.length) alerts.push(`${instruments.length}개 가운데 ${unchecked.length}개는 두 번째 출처와 맞춰 보지 못했습니다.`);
+  if (snap.marketLate) alerts.push(`코스피 자료가 늦게 들어와 모든 숫자를 ${ymdLong(asOf)}까지로 계산했습니다.`);
+
   const naver = instruments.filter((i) => i.source === "네이버").length;
   const sourceText = naver === instruments.length ? "네이버 금융" : naver === 0 ? "야후 파이낸스" : `네이버 금융 ${naver}개, 야후 파이낸스 ${instruments.length - naver}개`;
 
@@ -169,7 +174,12 @@ export default async function SectorFlowPage() {
   const market = rowOf(ROTATION_MARKET_KEY);
   const targets = res.verdicts.map((v) => rowOf(v.key)).filter((r): r is FlowRow => !!r);
   const done = weeks.map((w, j) => ({ w, j })).filter((x) => !x.w.open);
-  const baseDown = base ? done.filter((x) => (base.weekly[x.j] ?? 0) < 0) : [];
+  const isDown = (v: Num) => v !== null && v < 0;
+  const baseDown = base ? done.filter((x) => isDown(base.weekly[x.j])) : [];
+  const baseGap = !!base && done.some((x) => base.weekly[x.j] === null);
+  /** 기준 업종이 내린 주에 이 업종이 오른 횟수. 자료가 없는 주가 끼면 세지 않는다 */
+  const upsText = (t: FlowRow): string =>
+    baseDown.some((x) => t.weekly[x.j] === null) ? `${t.name}은 자료가 부족해 세지 않았고` : `${t.name}은 ${baseDown.filter((x) => (t.weekly[x.j] as number) > 0).length}번 올랐고`;
 
   return (
     <Shell>
@@ -262,11 +272,11 @@ export default async function SectorFlowPage() {
                 <li>
                   <b>{base.name}가 내린 주에는 어땠나요</b>
                   <p className="text-muted-foreground">
-                    {baseDown.length === 0
-                      ? `최근 8주 가운데 끝난 주만 보면 ${base.name}가 내린 주는 없습니다.`
-                      : `최근 8주 가운데 끝난 주만 보면 ${base.name}가 내린 주는 ${baseDown.length}번입니다. 그 가운데 ${targets
-                          .map((t) => `${t.name}은 ${baseDown.filter((x) => (t.weekly[x.j] ?? 0) > 0).length}번`)
-                          .join(", ")} 올랐습니다. (3번 표 “최근 8주”)`}
+                    {baseGap
+                      ? `${base.name}의 최근 자료가 아직 들어오지 않아 세지 않았습니다.`
+                      : baseDown.length === 0
+                        ? `최근 8주 가운데 끝난 주만 보면 ${base.name}가 내린 주는 없습니다.`
+                        : `최근 8주 가운데 끝난 주만 보면 ${base.name}가 내린 주는 ${baseDown.length}번입니다. 그 가운데 ${targets.map(upsText).join(", ").replace(/올랐고$/, "올랐습니다").replace(/않았고$/, "않았습니다")}. (3번 표 “최근 8주”)`}
                   </p>
                 </li>
               </ol>
