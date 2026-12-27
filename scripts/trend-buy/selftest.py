@@ -41,6 +41,8 @@ ref = dict(zip(D, K)); d2, c2, _, _, fx = core.repair("T", "KOSPI", D, half, U, 
 check("네이버로 이으면 옛 가격이 맞춰짐", len(fx) == 1 and np.allclose(c2, K, rtol=1e-6))
 stuck = K.copy(); stuck[1400:1480] = K[1399]; us = U.copy(); us[1400:1480] = 0
 check("야후만 멈춘 구간은 네이버로 채움", np.allclose(core.repair("T", "KOSPI", D, stuck, us, ref=ref)[1], K, rtol=1e-6) and core.trim("T", "KOSPI", D, stuck, us)[1] == "halt")
+surge = V.copy(); surge[i:] *= 3; big = U.copy(); big[i] = 40
+check("거래량이 터진 급등은 자르지 않고, 거래량 없는 세 배는 자름", core.trim("T", "US", D, surge, big)[1] is None and core.trim("T", "US", D, surge, U)[1] == "jump")
 spike = K.copy(); spike[i] /= 5
 check("하루 튀는 값은 그날만 뺌", core.repair("T", "KOSPI", D, spike, U)[3] == [D[i]] )
 check("오래 내려간 종목은 보류", core.analyze("T", "US", D, V[::-1], U, TODAY)["hold"] == "downtrend")

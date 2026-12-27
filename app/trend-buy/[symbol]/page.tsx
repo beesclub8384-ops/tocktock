@@ -132,7 +132,7 @@ function Summary({ n, list, since, years }: { n: 1 | 2; list: TrendBuyTouch[]; s
   if (list.length === 0)
     return (
       <li>
-        매수선을 계산할 수 있었던 {since.slice(0, 7).replace("-", "년 ")}월부터 지금까지, 위에 있다가 {n}차로 내려온 적이 없습니다.
+        매수선을 계산할 수 있었던 {since.slice(0, 4)}년 {Number(since.slice(5, 7))}월부터 지금까지, 위에 있다가 {n}차로 내려온 적이 없습니다.
         {years < 3 && " 기간이 짧아 판단하기 어렵습니다."}
       </li>
     );
@@ -217,8 +217,19 @@ export default async function TrendBuyDetailPage({ params }: Props) {
           {d.t1 && <section className="mt-10">
             <h2 className="text-xl font-bold tracking-tight">예전에 매수선에 닿았을 때</h2>
             <ul className="mt-2 list-disc space-y-1 pl-5 text-[15px] leading-relaxed">
-              <Summary n={1} list={d.t1} since={since} years={years} />
-              <Summary n={2} list={d.t2 ?? []} since={since} years={years} />
+              {!first ? (
+                <li>매수선을 이제 막 낼 수 있게 된 종목이라 아직 기록이 없습니다.</li>
+              ) : hits.length === 0 ? (
+                <li>
+                  매수선을 계산할 수 있었던 {since.slice(0, 4)}년 {Number(since.slice(5, 7))}월부터 지금까지, 1차로도 2차로도 내려온 적이 없습니다.
+                  {years < 3 && " 기간이 짧아 판단하기 어렵습니다."}
+                </li>
+              ) : (
+                <>
+                  <Summary n={1} list={d.t1} since={since} years={years} />
+                  <Summary n={2} list={d.t2 ?? []} since={since} years={years} />
+                </>
+              )}
             </ul>
             {hits.length > 0 && (
               <>
@@ -249,7 +260,7 @@ export default async function TrendBuyDetailPage({ params }: Props) {
               <b className="text-foreground">주가 예상이 아닙니다.</b> 오늘 그은 선을 그대로 늘린 값입니다. 매일 다시 긋기 때문에 실제 매수선은 달라집니다.
               {steep && " 기울기가 너무 가팔라 다음 분기까지만 적었습니다."}
             </p>
-            <table className="mt-3 w-full text-[15px] tabular-nums">
+            <table className="mt-3 w-full text-[13px] tabular-nums sm:text-[15px]">
               <thead>
                 <tr className="border-b border-border text-right text-xs text-muted-foreground">
                   <th className="py-2 text-left font-normal">날짜</th>

@@ -368,8 +368,12 @@ Cron(8개): refresh-credit(평일 01:00 UTC), virtual-trading-scan(평일 07:00)
 ---
 
 추세선 매수가(/trend-buy, /trend-buy/[symbol]): 한국 보통주 전체 + 미국 약 520종목에 추세선을 긋고 1차·2차 매수선을 보여 주는 화면(2026-12-27).
-- 계산·저장은 GitHub Actions `.github/workflows/trend-buy.yml`(월~토 18:17 KST 예약. GitHub 예약 실행은 몇 시간씩 늦는 일이 흔하다) → `scripts/trend-buy/build.py`. Vercel cron 이 아니다. 결과는 `/api/cron/trend-buy-ingest` 로 보내고, GitHub 신분 확인서(OIDC, `lib/github-oidc.ts`)로 인증한다 — GitHub 에 Redis 키를 넣지 않는다. Redis 키 `trend-buy:list`(목록), `trend-buy:detail`(해시, 종목별).
+- 계산·저장은 GitHub Actions `.github/workflows/trend-buy.yml`(월~토 18:17 KST 예약. GitHub 예약 실행은 몇 시간씩 늦는 일이 흔하다) → `scripts/trend-buy/build.py`. Vercel cron 이 아니다. 결과는 `/api/cron/trend-buy-ingest` 로 보내고, GitHub 신분 확인서(OIDC, `lib/github-oidc.ts`)로 인증한다 — GitHub 에 Redis 키를 넣지 않는다. 실패하면 저장소에 이슈가 열린다.
 - 규칙은 `scripts/trend-buy/core.py` 맨 위 설명이 기준이고 모든 종목에 똑같이 적용한다. 회사가 바뀐 종목만 MANUAL_START 에 근거와 함께 넣는다(JYP).
+- 저장 방식: 상세는 실행마다 새 해시 `trend-buy:detail:{실행번호}` 에 담고, 목록이 오면 `trend-buy:list` 와 `trend-buy:current`(지금 쓰는 해시 이름)를 한 번에 바꾼다. 옛 해시는 이틀 뒤 만료. 목록과 상세가 다른 날 값이 되지 않게 하려는 것이니 이 순서를 깨지 말 것.
+- ⚠ 야후 한국 자료는 시장 전체가 멈추거나(거래량 0) 빠진 날(2022-01-03, 2025-09-19)이 있다. 이것을 감자로 오해하면 과거가 잘린다(`core.calm_days`, `KR_MISSING`). 끊겨 보이는 종목은 네이버 수정주가로 잇는다(`core.repair`). 차트도 같은 보정(`cut`, `fix`)을 쓴다.
+- 차트의 과거 1차·2차는 "그때 계산했을 매수선"(`core.past_lines`)이다. 오늘 선을 과거에 기본으로 그리지 말 것(실제보다 잘 맞아 보인다).
+- 저장 없이 시험: `gh workflow run trend-buy.yml --ref <브랜치> -f save=false`. 계산 규칙 점검은 `scripts/trend-buy/selftest.py`(매일 갱신 전에도 돈다).
 - 규칙을 바꾸면 `scripts/trend-buy/backtest.py` 를 다시 돌려 `data/trend-buy/backtest-summary.json` 을 갱신한다(화면 숫자가 여기서 온다). 비교 기준은 "같은 달 같은 나라 종목"이다. "같은 종목 아무 날"과 비교하면 가짜 주가에서도 우위가 나온다.
 - 종목별 매수 가격이라 `/reports` 와 같은 비밀번호로 막아 둔다(proxy.ts). 일반 공개는 법률 확인 뒤 태양님이 결정한다. 임의로 풀지 말 것.
 - 화면 확인용: `TREND_BUY_LOCAL_FILE=결과.json npm run dev` (build.py --no-save --out 결과.json). Vercel 에서는 무시된다.
