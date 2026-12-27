@@ -11,15 +11,11 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
-
-export default async function TrendBuyPage({ searchParams }: Props) {
-  const query = await searchParams;
+export default async function TrendBuyPage() {
   const data = await getTrendBuyList().catch((e) => {
     console.error("trend-buy list", e);
     return null;
   });
-  const initial = Object.fromEntries(Object.entries(query).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
 
   return (
     <div className="mx-auto max-w-[1100px] px-4 py-8 sm:px-8 sm:py-12">
@@ -31,7 +27,7 @@ export default async function TrendBuyPage({ searchParams }: Props) {
         <>
           <StaleNotice meta={data.meta} />
           <TestResult />
-          <StockTable rows={data.rows} krDate={data.meta.krDate} usDate={data.meta.usDate} initial={initial} />
+          <StockTable rows={data.rows} krDate={data.meta.krDate} usDate={data.meta.usDate} />
           <HowItWorks meta={data.meta} />
         </>
       ) : (

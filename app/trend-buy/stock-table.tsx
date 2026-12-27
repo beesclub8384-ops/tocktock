@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { formatPrice, gapText, HOLD_LABEL, STATE_LABEL, type TrendBuyHold, type TrendBuyRow } from "@/lib/trend-buy-format";
+import { formatPrice, gapText, HOLD_LABEL, shortPrice, STATE_LABEL, type TrendBuyHold, type TrendBuyRow } from "@/lib/trend-buy-format";
 import { LIST_URL_KEY } from "./back-link";
 
 type Filter = "near" | "below1" | "below2" | "wait" | "hold" | "all";
@@ -10,7 +11,7 @@ type Market = "KR" | "US";
 type Sort = "gap" | "cap" | "name";
 
 const FILTERS: { id: Filter; label: string; note: string }[] = [
-  { id: "near", label: "1차 근처", note: "종가가 1차 매수선의 위아래 10% 안에 있는 종목입니다." },
+  { id: "near", label: "1차 근처", note: "종가가 1차 매수선의 위아래 10% 안에 있는 종목입니다. 이미 선 아래로 내려간 종목도 들어 있습니다." },
   { id: "below1", label: "1차와 2차 사이", note: "1차 매수선보다 낮고 2차 매수선보다 높은 종목입니다. 1차보다 얼마나 낮은지 꼭 함께 봐 주세요." },
   { id: "below2", label: "2차 아래 (주의)", note: "두 매수선보다 모두 낮습니다. 싸진 것일 수도, 오랜 흐름이 깨진 것일 수도 있습니다." },
   { id: "wait", label: "아직 멂", note: "1차 매수선까지 10% 넘게 남은 종목입니다." },
@@ -25,7 +26,7 @@ const CAPS = [
 const PAGE = 50;
 /** 흔히 쓰는 다른 이름 */
 const ALIAS: Record<string, string> = {
-  네이버: "035420", 삼전: "005930", 하이닉스: "000660", 현대자동차: "005380", 기아차: "000270", 엘지전자: "066570", 엘지화학: "051910",
+  네이버: "035420", 현대차: "005380", 구글: "GOOGL", 페이스북: "META", 버크셔: "BRK.B", 버크셔해서웨이: "BRK.B", 삼전: "005930", 하이닉스: "000660", 현대자동차: "005380", 기아차: "000270", 엘지전자: "066570", 엘지화학: "051910",
   엘지에너지솔루션: "373220", 엔솔: "373220", 포스코: "005490", 케이티앤지: "033780", 셀트: "068270", 삼바: "207940", 에스케이하이닉스: "000660", 제이와이피: "035900",
 };
 
@@ -42,12 +43,15 @@ function inFilter(r: TrendBuyRow, f: Filter): boolean {
   return r[9] === f;
 }
 
+/** 띄어쓰기·점·하이픈·대소문자를 무시하고 견준다 */
+const plain = (v: string) => v.toLowerCase().replace(/[\s.\-·&]/g, "");
+
 /** 검색 순위: 0 이름·코드가 똑같음, 1 앞부분이 같음, 2 들어 있음, 9 아님 */
 function rank(r: TrendBuyRow, q: string): number {
-  const names = [r[1], code(r), r[10] ?? ""].map((v) => v.toLowerCase());
+  const names = [plain(r[1]), plain(code(r)), plain(r[10] ?? "")];
   const alias = ALIAS[q];
   if (alias && code(r) === alias) return 0;
-  if (names.some((n) => n === q || n.split(/[ ,.]/)[0] === q)) return 0;
+  if (names.some((n) => n === q) || (r[10] ?? "").toLowerCase().split(/[ ,.]/)[0] === q) return 0;
   if (names.some((n) => n.startsWith(q))) return 1;
   return names.some((n) => n.includes(q)) ? 2 : 9;
 }
@@ -67,11 +71,23 @@ function MiniBar({ price, b1, b2 }: { price: number; b1: number; b2: number }) {
   );
 }
 
+function Price({ v, m }: { v: number | null; m: TrendBuyRow[2] }) {
+  return (
+    <>
+      <span className="sm:hidden">{shortPrice(v, m)}</span>
+      <span className="hidden sm:inline">{formatPrice(v, m)}</span>
+    </>
+  );
+}
+
 const oneOf = <T extends string>(v: string | undefined, all: readonly T[], or: T): T => (all.includes(v as T) ? (v as T) : or);
 
-type Props = { rows: TrendBuyRow[]; krDate: string | null; usDate: string | null; initial: Record<string, string | undefined> };
+type Props = { rows: TrendBuyRow[]; krDate: string | null; usDate: string | null };
 
-export function StockTable({ rows, krDate, usDate, initial }: Props) {
+export function StockTable({ rows, krDate, usDate }: Props) {
+  // 주소에서 읽는다. 서버가 넘긴 값을 쓰면 브라우저 뒤로 가기에서 처음 값으로 돌아간다
+  const sp = useSearchParams();
+  const initial = { m: sp.get("m") ?? undefined, f: sp.get("f") ?? undefined, s: sp.get("s") ?? undefined, c: sp.get("c"), r: sp.get("r") ?? undefined, q: sp.get("q"), n: sp.get("n") };
   const [market, setMarket] = useState<Market>(oneOf<Market>(initial.m, ["KR", "US"], "KR"));
   const [filter, setFilter] = useState<Filter>(oneOf(initial.f, FILTERS.map((f) => f.id), "near"));
   const [sort, setSort] = useState<Sort>(oneOf<Sort>(initial.s, ["gap", "cap", "name"], "gap"));
@@ -99,7 +115,7 @@ export function StockTable({ rows, krDate, usDate, initial }: Props) {
 
   const hasCap = useMemo(() => rows.some((r) => (r[5] ?? 0) > 0), [rows]);
   const useCap = hasCap && market === "KR";
-  const q = query.trim().toLowerCase();
+  const q = plain(query);
   const pool = useMemo(
     () => rows.filter((r) => (market === "US") === isUS(r) && (!useCap || (r[5] ?? 0) >= cap)),
     [rows, market, cap, useCap]
@@ -261,7 +277,7 @@ export function StockTable({ rows, krDate, usDate, initial }: Props) {
               1차<span className="sm:hidden"> / 2차</span>
             </th>
             <th className="hidden py-2 font-normal sm:table-cell">2차</th>
-            <th className="py-2 font-normal">1차까지</th>
+            <th className="py-2 font-normal">1차와 비교</th>
             <th className="hidden py-2 font-normal md:table-cell">지금 자리</th>
           </tr>
         </thead>
@@ -280,18 +296,18 @@ export function StockTable({ rows, krDate, usDate, initial }: Props) {
                   </Link>
                 </td>
                 <td className="whitespace-nowrap py-2.5">
-                  {formatPrice(r[3], r[2])}
+                  <Price v={r[3]} m={r[2]} />
                   {late && <span className="block text-xs text-muted-foreground">{r[4].slice(2).replaceAll("-", ".")}</span>}
                 </td>
                 {has ? (
                   <>
                     <td className="whitespace-nowrap py-2.5 font-semibold">
-                      {formatPrice(r[7], r[2])}
-                      <span className="block font-normal text-muted-foreground sm:hidden">{formatPrice(r[8], r[2])}</span>
+                      <Price v={r[7]} m={r[2]} />
+                      <span className="block font-normal text-muted-foreground sm:hidden">{shortPrice(r[8], r[2])}</span>
                     </td>
                     <td className="hidden py-2.5 sm:table-cell">{formatPrice(r[8], r[2])}</td>
                     <td className="py-2.5">
-                      {gapText(r[3]!, r[7]!)}
+                      {gapText(r[3]!, r[7]!).replace("종가가 ", "")}
                       {r[9] && r[9] !== "wait" && (
                         <span className={`block text-xs ${r[9] === "below2" ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground"}`}>{r[9] === "near" ? "" : STATE_LABEL[r[9]]}</span>
                       )}

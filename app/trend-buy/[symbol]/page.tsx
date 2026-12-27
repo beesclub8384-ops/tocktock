@@ -61,7 +61,8 @@ const median = (a: number[]) => {
 /** 석 달 전에 계산했을 매수선 */
 function threeMonthsAgo(d: TrendBuyDetail) {
   const day = (Date.parse(d.date) - Date.parse(d.start)) / 86400000 - 91;
-  return d.h?.findLast((q) => q[0] <= day && q[1] !== null) ?? null;
+  const q = d.h?.findLast((v) => v[0] <= day);
+  return q && q[1] !== null ? q : null;
 }
 
 /** 지금 자리를 풀어 쓴 말 (좋다·나쁘다를 단정하지 않는다) */
@@ -71,6 +72,7 @@ function Where({ d }: { d: TrendBuyDetail }) {
   const more: string[] = [];
   if (b1 / b2 < 1.03) more.push("두 매수선이 거의 같은 가격이라 사실상 한 선입니다.");
   if (b1 / b2 > 1.6) more.push("두 매수선의 차이가 큽니다. 저점마다 깊이가 많이 달랐다는 뜻이라, 1차만 보고 정하기 어렵습니다.");
+  if (d.state === "below1" && p < b1 * 0.75) more.push(`1차에서 샀다면 이미 ${Math.round((1 - p / b1) * 100)}% 내려온 자리입니다. 실적과 뉴스를 먼저 확인해 주세요.`);
   if (p > b1 * 3) more.push("종가가 1차의 3배를 넘습니다. 선과 너무 멀어 참고하기 어렵습니다.");
   if ((d.slope ?? 0) > 0.6) more.push(`추세선이 한 해에 ${Math.round(d.slope! * 100)}%씩 오르는 기울기입니다. 이렇게 가파른 흐름은 오래 이어지기 어렵습니다.`);
   const text = {
@@ -80,7 +82,7 @@ function Where({ d }: { d: TrendBuyDetail }) {
     below2: "두 매수선보다 모두 낮습니다. 싸진 것일 수도, 오랜 흐름이 깨진 것일 수도 있습니다. 실적과 뉴스를 먼저 확인해 주세요.",
   }[d.state!];
   return (
-    <div className={`mt-3 rounded-xl border px-4 py-3 text-[15px] leading-relaxed ${d.state === "below2" ? "border-amber-500/60" : "border-border"}`}>
+    <div className={`mt-3 rounded-xl border px-4 py-3 text-[15px] leading-relaxed ${d.state === "below2" || p < b1 * 0.75 ? "border-amber-500/60" : "border-border"}`}>
       <p>
         <b>{STATE_LABEL[d.state!]}.</b> {text}
       </p>
@@ -112,22 +114,28 @@ function Ladder({ d }: { d: TrendBuyDetail }) {
       {rows.map((r) => (
         <li key={r.t} className={`flex items-center gap-2 px-3 py-3 sm:gap-3 sm:px-4 ${r.now ? "bg-muted/60" : ""}`}>
           <span className="h-8 w-1.5 shrink-0 rounded-full" style={{ background: r.c }} />
-          <span className="w-[4.5rem] shrink-0 text-sm">{r.t}</span>
+          <span className="w-[4.25rem] shrink-0 whitespace-nowrap text-[13px] sm:w-[4.75rem] sm:text-sm">{r.t}</span>
           <span className="min-w-0 flex-1 text-right">
-            <b className="block whitespace-nowrap text-lg tabular-nums sm:text-2xl">{formatPrice(r.v, d.market)}</b>
+            <b className={`block whitespace-nowrap tabular-nums sm:text-2xl ${r.v >= 1e6 ? "text-base" : "text-lg"}`}>{formatPrice(r.v, d.market)}</b>
             {!r.now && r.ago !== null && <span className="block whitespace-nowrap text-xs text-muted-foreground">석 달 전 {formatPrice(r.ago, d.market)}</span>}
           </span>
-          <span className="w-[5.5rem] shrink-0 whitespace-nowrap text-right text-[13px] sm:w-24 sm:text-sm">{r.now ? "" : gapText(d.price!, r.v)}</span>
+          <span className="w-[6.1rem] shrink-0 whitespace-nowrap text-right text-[13px] sm:w-28 sm:text-sm">{r.now ? "" : gapText(d.price!, r.v)}</span>
         </li>
       ))}
     </ul>
   );
 }
 
-function Summary({ n, list }: { n: 1 | 2; list: TrendBuyTouch[] }) {
+function Summary({ n, list, since, years }: { n: 1 | 2; list: TrendBuyTouch[]; since: string; years: number }) {
   const done = list.filter((t) => t[2] !== null);
   const up = done.filter((t) => t[2]! > 0).length;
-  if (list.length === 0) return <li>{n}차에 닿은 적이 없습니다.</li>;
+  if (list.length === 0)
+    return (
+      <li>
+        매수선을 계산할 수 있었던 {since.slice(0, 7).replace("-", "년 ")}월부터 지금까지, 위에 있다가 {n}차로 내려온 적이 없습니다.
+        {years < 3 && " 기간이 짧아 판단하기 어렵습니다."}
+      </li>
+    );
   return (
     <li>
       <b>
@@ -148,6 +156,11 @@ export default async function TrendBuyDetailPage({ params }: Props) {
   const price = (v: number | null | undefined) => formatPrice(v, d.market);
   const has = !d.hold && d.price !== null && d.buy1 !== undefined && d.buy2 !== undefined;
   const base = current ? (d.market === "US" ? current.usDate : current.krDate) : null;
+  // 매수선을 낼 수 있었던 첫날 (그 전은 자료가 모자라 "닿은 적 없음"이라고 말할 수 없다)
+  const first = d.h?.find((q) => q[1] !== null);
+  const since = first ? new Date(Date.parse(d.start) + first[0] * 86400000).toISOString().slice(0, 10) : d.date;
+  const years = (Date.parse(d.date) - Date.parse(since)) / 86400000 / 365.25;
+  const steep = (d.slope ?? 0) > 0.6;
   const hits = [...(d.t1 ?? []).map((t) => ({ t, n: 1 })), ...(d.t2 ?? []).map((t) => ({ t, n: 2 }))].sort((a, b) => (a.t[0] < b.t[0] ? 1 : a.t[0] > b.t[0] ? -1 : a.n - b.n));
   const hitRow = (h: (typeof hits)[number]) => (
     <tr key={`${h.n}${h.t[0]}`} className="border-b border-border/60 text-right">
@@ -200,12 +213,12 @@ export default async function TrendBuyDetailPage({ params }: Props) {
       {d.price !== null && <TrendChart detail={d} />}
 
       {has && (
-        <div className="lg:grid lg:grid-cols-[3fr_2fr] lg:gap-10">
-          <section className="mt-10">
+        <div className={d.t1 ? "lg:grid lg:grid-cols-[3fr_2fr] lg:gap-10" : "max-w-xl"}>
+          {d.t1 && <section className="mt-10">
             <h2 className="text-xl font-bold tracking-tight">예전에 매수선에 닿았을 때</h2>
             <ul className="mt-2 list-disc space-y-1 pl-5 text-[15px] leading-relaxed">
-              <Summary n={1} list={d.t1 ?? []} />
-              <Summary n={2} list={d.t2 ?? []} />
+              <Summary n={1} list={d.t1} since={since} years={years} />
+              <Summary n={2} list={d.t2 ?? []} since={since} years={years} />
             </ul>
             {hits.length > 0 && (
               <>
@@ -228,12 +241,13 @@ export default async function TrendBuyDetailPage({ params }: Props) {
               그날 전까지의 자료만으로 계산한 매수선 기준입니다. 선 아래로 내려온 다음 거래일 종가에 샀다고 보고 비용 0.3%를 뺐습니다. ‘아직’은 1년이 안 된 것입니다. 한 번 닿은 뒤
               반년 안에 다시 닿은 것은 세지 않았습니다. 최대 하락은 산 뒤 1년 안에 가장 내렸을 때입니다. 앞으로도 같다는 뜻은 아닙니다.
             </p>
-          </section>
+          </section>}
 
           <section className="mt-10">
             <h2 className="text-xl font-bold tracking-tight">앞으로의 매수선</h2>
             <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
               <b className="text-foreground">주가 예상이 아닙니다.</b> 오늘 그은 선을 그대로 늘린 값입니다. 매일 다시 긋기 때문에 실제 매수선은 달라집니다.
+              {steep && " 기울기가 너무 가팔라 다음 분기까지만 적었습니다."}
             </p>
             <table className="mt-3 w-full text-[15px] tabular-nums">
               <thead>
@@ -244,7 +258,7 @@ export default async function TrendBuyDetailPage({ params }: Props) {
                 </tr>
               </thead>
               <tbody>
-                {[d.date, ...nextQuarterEnds(d.date)].map((day, i) => {
+                {[d.date, ...nextQuarterEnds(d.date).slice(0, steep ? 1 : 4)].map((day, i) => {
                   const l = linesAt(d, day);
                   return (
                     <tr key={day} className="border-b border-border/60 text-right">

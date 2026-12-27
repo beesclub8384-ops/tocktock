@@ -63,7 +63,7 @@ export function TestResult() {
       </table>
       <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
         같은 달 전체: 같은 달, 같은 나라에서 매수선이 있던 종목 전체입니다. 매수선 아래로 내려온 다음 거래일 종가에 샀다고 보고, 사고파는
-        비용 0.3%를 뺐습니다. 1차에서 산 뒤 1년 동안 더 떨어진 폭의 가운데 값은 한국 {pct(Math.abs(kr.buy1.worst))}, 미국{" "}
+        비용 0.3%를 뺐습니다. 이 시험은 야후 가격만으로 했습니다. 1차에서 산 뒤 1년 동안 더 떨어진 폭의 가운데 값은 한국 {pct(Math.abs(kr.buy1.worst))}, 미국{" "}
         {pct(Math.abs(us.buy1.worst))}입니다.
       </p>
     </details>

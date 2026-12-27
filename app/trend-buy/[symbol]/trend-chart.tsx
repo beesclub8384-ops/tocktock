@@ -93,6 +93,7 @@ export function TrendChart({ detail }: { detail: TrendBuyDetail }) {
     return (detail.h ?? []).map(([d, b1, b2]) => ({ ms: s + d * DAY, b1, b2 }));
   }, [detail]);
 
+  const hasHits = (detail.t1?.length ?? 0) + (detail.t2?.length ?? 0) > 0;
   const small = width < 560;
   const view = useMemo(() => {
     if (!prices || width < 200) return null;
@@ -320,6 +321,7 @@ export function TrendChart({ detail }: { detail: TrendBuyDetail }) {
         )}
         {view.hidden
           .filter(([, v]) => v < lo)
+          .sort((a, b) => a[1] - b[1])
           .map(([t, v], i) => (
             <text key={t} x={width - R - 6} y={H - B - 6 - i * (font + 4)} textAnchor="end" fontSize={font} fontWeight={700} fill={t === "1차" ? C1 : t === "2차" ? C2 : GRAY} stroke="var(--background)" strokeWidth={3} paintOrder="stroke">
               ↓ {t} {num(v)}
@@ -388,7 +390,7 @@ export function TrendChart({ detail }: { detail: TrendBuyDetail }) {
         )}
       </div>
 
-      <div className={`mt-3 rounded-xl bg-muted/40 px-3 py-2 tabular-nums ${has ? "h-[8.75rem] sm:h-[6.75rem]" : "h-[5.25rem]"}`}>
+      <div className={`mt-3 rounded-xl bg-muted/40 px-3 py-2 tabular-nums ${has ? "h-[8.75rem] sm:h-[7rem]" : "h-[8.25rem] sm:h-[7rem]"}`}>
         {info && hover === null && (
           <p className="flex h-full items-center text-sm leading-relaxed text-muted-foreground">
             {has
@@ -401,7 +403,7 @@ export function TrendChart({ detail }: { detail: TrendBuyDetail }) {
             <p className="flex min-h-6 items-center justify-between gap-2 text-xs text-muted-foreground">
               <span>
                 <b className="text-sm text-foreground">{dot(info.day)}</b>{" "}
-                {!has ? "" : info.kind === "now" ? "가장 최근" : info.kind === "next" ? "선을 늘린 값 (주가 예상이 아님)" : info.b1 === null ? "그때는 매수선을 낼 수 없었음" : "그때 계산한 매수선"}
+                {!has ? "" : info.kind === "now" ? "가장 최근" : info.kind === "next" ? "선을 늘린 값 (주가 예상이 아님)" : info.b1 === null ? (detail.h ? "그때는 매수선을 낼 수 없었음" : "") : "그때 계산한 매수선"}
               </span>
               <button type="button" onClick={() => setHover(null)} className="shrink-0 rounded border border-border px-2 py-0.5 text-foreground">
                 닫기
@@ -439,10 +441,10 @@ export function TrendChart({ detail }: { detail: TrendBuyDetail }) {
               <>
                 <Key c={C1} t="1차 매수선" w={3} />
                 <Key c={C2} t="2차 매수선" w={2} dash />
-                <li>
+                {hasHits && <li>
                   <span style={{ color: C1 }}>▲</span>
                   <span style={{ color: C2 }}>▲</span> 매수선에 닿은 다음 날
-                </li>
+                </li>}
               </>
             )}
             {detail.lows.length > 0 && <li>○ 과거 저점</li>}
@@ -454,7 +456,8 @@ export function TrendChart({ detail }: { detail: TrendBuyDetail }) {
             </label>
           )}
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-            {has && "과거의 1차·2차는 그날 전까지의 자료만으로 계산한 값입니다. 오른쪽 회색 칸은 오늘 선을 앞으로 늘린 구간입니다. "}
+            {detail.h && "과거의 1차·2차는 그날 전까지의 자료만으로 계산한 값입니다. 선이 없는 구간은 매수선을 낼 수 없던 때입니다. "}
+            {has && "오른쪽 회색 칸은 오늘 선을 앞으로 늘린 구간입니다. "}
             세로축은 비율 눈금(같은 높이 = 같은 비율)입니다.
             {scaled && " 그사이 주식 분할 등으로 가격 기준이 바뀌어, 계산한 날의 종가에 맞춰 그렸습니다."}
           </p>

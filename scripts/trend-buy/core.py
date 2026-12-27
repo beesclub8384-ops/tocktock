@@ -5,7 +5,7 @@
 규칙은 모든 종목에 똑같이 적용하고 종목별로 손대지 않는다. 바꾸면 backtest.py 를 다시 돌리고 selftest.py 를 통과시킨다.
 
  0) 자료 다듬기(trim): 아래 일이 있었으면 그 뒤 자료만 쓴다.
-    - 옛 가격과 끊긴 것으로 보이는 하루 변동: 한국은 가격제한폭 초과, 미국은 +100% 또는 -60% 초과(US_REAL_CRASH 제외).
+    - 옛 가격과 끊긴 것으로 보이는 하루 변동: 한국은 가격제한폭 초과, 미국은 +100% 또는 -60% 초과(US_REAL_CRASH 와 거래량이 터지며 오른 날 제외).
       감자·병합·분사·재상장으로 옛 가격과 이어지지 않는 자리다. 야후가 종가를 하루 멈췄다가
       이틀치를 한꺼번에 반영하는 일이 있어, 직전 종가가 거래량이 있는데도 그대로면 이틀치 제한폭으로 본다.
       야후 자료가 시장 전체로 멈추거나 빠진 날(calm, KR_MISSING) 뒤에는 그 날 수만큼 제한폭을 넓힌다
@@ -121,7 +121,9 @@ def jumps(symbol, market, days, close, vol, calm=frozenset()):
     if symbol in US_REAL_CRASH: return []
     # 1990년 전 미국 자료는 -40% 를 넘는 하루 하락이 거의 모두 반영되지 않은 분할이다 (1987년 10월 폭락은 빼고)
     old = (np.asarray(days[1:]) < "1990-01-01") & (np.asarray([d[:7] for d in days[1:]]) != "1987-10")
-    return [int(i) + 1 for i in np.flatnonzero((r > 1.0) | (r < -.6) | (old & (r < -.4)))]
+    out = [int(i) + 1 for i in np.flatnonzero((r > 1.0) | (r < -.6) | (old & (r < -.4)))]
+    # 거래량이 평소의 5배 넘게 터지며 오른 날은 병합이 아니라 실제 급등이다 (병합은 거래량을 늘리지 않는다)
+    return [i for i in out if not (r[i - 1] > 1 and i > 20 and vol[i] > 5 * np.median(vol[i - 20:i]) > 0)]
 
 
 def halts(close, vol):

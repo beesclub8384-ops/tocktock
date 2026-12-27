@@ -146,7 +146,8 @@ export function linesAt(d: Pick<TrendBuyDetail, "start" | "a" | "b" | "a5" | "b5
 export function gapText(price: number, line: number): string {
   const g = (line / price - 1) * 100;
   if (Math.abs(g) < 0.5) return "거의 같음";
-  return g < 0 ? `${Math.abs(g).toFixed(0)}% 더 내려야` : `이미 ${((1 - price / line) * 100).toFixed(0)}% 아래`;
+  if (g < -99) return "99% 넘게 내려야";
+  return g < 0 ? `${Math.abs(g).toFixed(0)}% 더 내려야` : `종가가 ${((1 - price / line) * 100).toFixed(0)}% 낮음`;
 }
 
 export function signed(v: number): string {
@@ -158,6 +159,11 @@ export function signed(v: number): string {
 export function isStale(updatedAt: string, priceDate: string | null, now = Date.now()): boolean {
   const days = (v: string) => (now - Date.parse(v)) / 86400000;
   return days(updatedAt) >= 3 || (priceDate !== null && days(priceDate) >= 11);
+}
+
+/** 좁은 화면용. 100만원부터는 만원 단위로 줄인다 */
+export function shortPrice(v: number | null | undefined, market: TrendBuyMarket): string {
+  return market !== "US" && typeof v === "number" && v >= 1e6 ? `${(v / 1e4).toLocaleString("ko-KR", { maximumFractionDigits: 1 })}만원` : formatPrice(v, market);
 }
 
 export function formatPrice(v: number | null | undefined, market: TrendBuyMarket): string {
