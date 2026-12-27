@@ -78,10 +78,10 @@ export function DailyTable({ days, baseClose, comparable }: { days: FlowDay[]; b
             </tr>
           </thead>
           <tbody>
-            {rows.slice(0, limit).map((r) => (
+            {rows.slice(0, limit).map((r, i) => (
               <tr key={r.date} className="border-t border-border">
                 <th scope="row" className="py-2 pl-3 pr-1 text-left font-normal sm:pl-4">
-                  {long && unit !== "month" && <span className="block text-[11px] leading-tight text-muted-foreground">{r.date.slice(0, 4)}</span>}
+                  {long && unit !== "month" && rows[i - 1]?.date.slice(0, 4) !== r.date.slice(0, 4) && <span className="block text-[11px] leading-tight text-muted-foreground">{r.date.slice(0, 4)}</span>}
                   {label(r)}
                 </th>
                 <td className="px-1.5 py-2 text-right sm:px-3">

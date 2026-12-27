@@ -293,7 +293,7 @@ function Totals({ totals, comparable }: { totals: Record<Subject, FlowTotal | nu
     if (!t) return null;
     const w = (Math.abs(t.value) / max) * 50;
     return (
-      <li key={s} className={`grid grid-cols-[4.5rem_1fr_auto] items-center gap-x-3 px-4 py-3 sm:grid-cols-[6rem_1fr_9rem_8rem] ${sub ? "bg-muted/40" : ""}`}>
+      <li key={s} className={`grid grid-cols-[4.5rem_1fr_7rem] items-center gap-x-3 px-4 py-3 sm:grid-cols-[6rem_1fr_9rem_10rem] ${sub ? "bg-muted/40" : ""}`}>
         <span className={sub ? "pl-2 text-sm text-muted-foreground" : "font-medium"}>{SUBJECT_LABEL[s]}</span>
         <span className="relative block h-3.5" aria-hidden>
           <span className="absolute inset-y-[-4px] left-1/2 w-px bg-border" />
@@ -309,7 +309,7 @@ function Totals({ totals, comparable }: { totals: Record<Subject, FlowTotal | nu
           </b>
           {comparable && <span className="block whitespace-nowrap text-xs text-muted-foreground">{shares(t.shares)}주</span>}
         </span>
-        <span className="col-span-3 mt-0.5 text-xs tabular-nums text-muted-foreground sm:col-span-1 sm:mt-0 sm:text-right">
+        <span className="col-span-3 mt-0.5 whitespace-nowrap text-xs tabular-nums text-muted-foreground sm:col-span-1 sm:mt-0 sm:text-right">
           산 날 {t.buyDays}일 · 판 날 {t.sellDays}일
         </span>
       </li>
