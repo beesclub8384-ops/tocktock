@@ -20,7 +20,7 @@ export interface TrendBuyMeta {
   universe: number;
   priced: number;
   listSource: "naver" | "file";
-  /** 네이버 종가와 같은 날짜로 대조한 한국 종목 수 */
+  /** 네이버 가격과 비교한 한국 종목 수 (마지막 날 15% 넘게 다르면 보류) */
   checked: number;
   /** 가격을 받은 한국 종목 수 */
   krPriced: number;

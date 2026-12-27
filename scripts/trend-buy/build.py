@@ -7,7 +7,11 @@
 조용한 실패 막기
  - 한국·미국 어느 한쪽이라도 가격을 받은 종목이 85% 미만이면 저장하지 않고 실패로 끝낸다(워크플로가 빨간색이 된다).
    화면에는 앞선 날짜 값이 남고, 종가 날짜가 오래되면 화면이 알린다.
- - 한국 종목은 네이버 일별 종가와 대조한다. 마지막 날이 1% 넘게 다르면 "가격 확인 중"으로 보류한다.
+ - 한국 종목은 네이버 일별 종가와 대조한다.
+   ⚠ 네이버 일별 종가는 2026-09-14(한국거래소 저녁 거래 시작)부터 정규장 15:30 종가가 아니라 저녁 거래까지 반영한 값으로 보인다
+     (2026-12-24 한화생명: 정규장 4,055원 = 야후, 네이버 4,100원. 전 종목의 약 76%가 다름). 그래서
+     · 2026-08-31~09-11 은 0.1% 안에서 같은지 정확히 대조하고 (meta.exact)
+     · 마지막 날은 15% 넘게 다를 때만 "가격 확인 중"으로 보류한다.
    대조한 개수(meta.checked)가 한국 종목의 80% 미만이면 워크플로 경고를 남기고 화면에도 대조하지 못했다고 적는다.
  - 네이버의 마지막 거래일보다 야후가 늦으면 meta.lagged 에 남긴다.
 """
@@ -83,10 +87,10 @@ def yahoo(sym):
     return None
 
 def naver_close(sym):
-    """최근 약 3주 일별 종가 {날짜: 원}. 실패하면 None"""
+    """2026-08-31 부터 일별 종가 {날짜: 원}. 실패하면 None"""
     now = datetime.now(KST)
     try:
-        r = requests.get("https://api.finance.naver.com/siseJson.naver", params=dict(symbol=sym[:6], requestType=1, startTime=(now - timedelta(days=25)).strftime("%Y%m%d"), endTime=now.strftime("%Y%m%d"), timeframe="day"), headers=UA, timeout=10)
+        r = requests.get("https://api.finance.naver.com/siseJson.naver", params=dict(symbol=sym[:6], requestType=1, startTime="20260831", endTime=now.strftime("%Y%m%d"), timeframe="day"), headers=UA, timeout=10)
         r.raise_for_status(); out = {}
         for m in re.finditer(r'\[\s*"(\d{8})"\s*,\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+\s*,\s*([\d.]+)', r.text): out[f"{m[1][:4]}-{m[1][4:6]}-{m[1][6:]}"] = float(m[2])
         return out or None
@@ -130,16 +134,18 @@ def main():
     if not A.px:
         with ThreadPoolExecutor(12) as z: nv = {u["symbol"]: c for u, c in zip(kr, z.map(lambda u: naver_close(u["symbol"]), kr)) if c}
     with ProcessPoolExecutor() as z: R = list(z.map(calc, [(u, p, today) for u, p in got], chunksize=16))
-    rows, detail, err, checked, bad, lagged, frozen = [], {}, [], 0, [], 0, Counter()
+    rows, detail, err, checked, bad, lagged, exact, off = [], {}, [], 0, [], 0, 0, []
     for (u, p), r in zip(got, R):
         if "error" in r: err.append((u["symbol"], r["error"])); continue
         N = nv.get(u["symbol"]) or {}; c = N.get(r["date"])
         if N and max(N) > r["date"]: lagged += 1
-        for dd, vv in zip(p[0][-15:-1], p[1][-15:-1]):
-            if dd in N and abs(vv / N[dd] - 1) > .01: frozen[dd] += 1
+        q = [abs(vv / N[dd] - 1) for dd, vv in zip(p[0], p[1]) if dd in N and dd <= "2026-09-11"] if N else []
+        if q:
+            exact += 1
+            if max(q) > .001: off.append((u["symbol"], round(max(q), 3)))
         if c:
             checked += 1
-            if abs(r["price"] / c - 1) > .01: bad.append((u["symbol"], r["price"], c)); r["hold"] = "mismatch"
+            if abs(r["price"] / c - 1) > .15: bad.append((u["symbol"], r["price"], c)); r["hold"] = "mismatch"
         h = r.get("hold"); base = [u["symbol"], u["name"], u["market"], sig(r["price"]), r["date"], u["cap"]]
         rows.append(base + ([h, None, None, None] if h else [None, sig(r["buy1"]), sig(r["buy2"]), r["state"]]))
         d = {k: (sig(v, 10) if isinstance(v, float) else v) for k, v in r.items() if k not in ("lows", "state") or not h}
@@ -148,17 +154,11 @@ def main():
         if h: [d.pop(k, None) for k in ("k", "center", "buy1", "buy2")]
         detail[u["symbol"]] = d
     if len(err) > .02 * len(got): sys.exit(f"계산 오류가 {len(err)}개라 저장하지 않습니다: {err[:3]}")
-    day = {}
-    for (u, p), r in zip(got, R):
-        N = nv.get(u["symbol"]) or {}
-        for dd, vv in zip(p[0][-18:], p[1][-18:]):
-            if dd in N: z = day.setdefault(dd, [0, 0, 0]); z[0] += 1; z[1] += abs(vv / N[dd] - 1) > .001; z[2] += abs(vv / N[dd] - 1) > .01
-    print("날짜별 대조 [비교, 0.1% 넘게 다름, 1% 넘게 다름]", json.dumps(dict(sorted(day.items()))))
     if checked > 500 and len(bad) > .05 * checked: sys.exit(f"네이버와 다른 종목이 {len(bad)}/{checked}개라 저장하지 않습니다: {bad[:5]}")
     kd = Counter(r[4] for r in rows if r[2] != "US").most_common(1); ud = Counter(r[4] for r in rows if r[2] == "US").most_common(1)
     meta = dict(updatedAt=datetime.now(timezone.utc).isoformat(timespec="seconds"), krDate=kd[0][0] if kd else None, usDate=ud[0][0] if ud else None, universe=len(U), priced=len(got), listSource=src,
-                checked=checked, krPriced=len(kr), mismatched=len(bad), lagged=lagged, unpriced=len(miss), errors=len(err), holds=dict(Counter(r[6] for r in rows if r[6])), states=dict(Counter(r[9] for r in rows if r[9])))
-    print(json.dumps(meta, ensure_ascii=False)); print("마지막 날 다름", len(bad), bad[:10]); print("지난 날짜 중 다른 값", dict(frozen)); print("오류", err[:5])
+                checked=checked, krPriced=len(kr), mismatched=len(bad), exact=exact, exactOff=len(off), lagged=lagged, unpriced=len(miss), errors=len(err), holds=dict(Counter(r[6] for r in rows if r[6])), states=dict(Counter(r[9] for r in rows if r[9])))
+    print(json.dumps(meta, ensure_ascii=False)); print("마지막 날 다름", len(bad), bad[:10]); print("정규장 날짜 대조", exact, "그중 다름", len(off), off[:40]); print("오류", err[:5])
     if A.out: json.dump(dict(list=dict(meta=meta, rows=rows), detail=detail), open(A.out, "w"), ensure_ascii=False)
     if not A.no_redis:
         it = [(k, json.dumps(v, ensure_ascii=False)) for k, v in detail.items()]

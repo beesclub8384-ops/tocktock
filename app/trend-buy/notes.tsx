@@ -103,7 +103,7 @@ export function HowItWorks({ meta }: { meta: TrendBuyMeta }) {
       <p className="mt-8 text-xs leading-relaxed text-muted-foreground">
         가격 출처: Yahoo Finance 분할 반영 종가(배당 미반영).
         {meta.checked >= meta.krPriced * 0.8
-          ? ` 한국 ${meta.checked.toLocaleString()}개 종목은 네이버 증권의 같은 날짜 종가와 대조했습니다.`
+          ? ` 한국 ${meta.checked.toLocaleString()}개 종목은 네이버 증권 가격과 견주어 크게 다르지 않은지 확인했습니다. 네이버 종가는 저녁 거래까지 반영돼 이 화면의 정규장 종가와 조금 다를 수 있습니다.`
           : " 이번에는 한국 종목 가격을 다른 곳과 대조하지 못했습니다."}{" "}
         이 화면은 투자
         권유가 아닙니다. 모든 투자 판단은 본인의 책임입니다.
