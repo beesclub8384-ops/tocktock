@@ -9,6 +9,7 @@
  *            업로드 목록 1, 댓글 100개 1페이지 1
  */
 import { kstDate } from "./summary-core";
+import { cleanText } from "./text";
 
 const API = "https://www.googleapis.com/youtube/v3";
 
@@ -23,7 +24,20 @@ function key(): string {
   return k;
 }
 
+/** 유튜브 쪽 일시 오류(processingFailure, 5xx, 시간 초과)는 2초 뒤 한 번 더 시도한다 */
 async function yt<T>(path: string, params: Record<string, string>): Promise<T> {
+  try {
+    return await ytOnce<T>(path, params);
+  } catch (e) {
+    const { reason, status } = e as { reason?: string; status?: number };
+    const temporary = status == null || status >= 500 || reason === "processingFailure";
+    if (!temporary) throw e;
+    await new Promise((r) => setTimeout(r, 2000));
+    return ytOnce<T>(path, params);
+  }
+}
+
+async function ytOnce<T>(path: string, params: Record<string, string>): Promise<T> {
   const qs = new URLSearchParams({ ...params, key: key() });
   const res = await fetch(`${API}/${path}?${qs.toString()}`, {
     cache: "no-store",
@@ -33,7 +47,7 @@ async function yt<T>(path: string, params: Record<string, string>): Promise<T> {
   if (!res.ok || j.error) {
     const reason = j.error?.errors?.[0]?.reason ?? "";
     const err = new Error(`YouTube ${path} ${res.status} ${reason} ${j.error?.message ?? ""}`.trim());
-    (err as Error & { reason?: string }).reason = reason;
+    Object.assign(err, { reason, status: res.status });
     throw err;
   }
   return j;
@@ -102,8 +116,8 @@ export async function recentVideos(uploadsPlaylistId: string): Promise<RecentVid
     if (Date.parse(pub) < cutoff) continue;
     out.push({
       videoId: id,
-      title: it.snippet?.title ?? "",
-      description: (it.snippet?.description ?? "").slice(0, 500),
+      title: cleanText(it.snippet?.title, 300),
+      description: cleanText(it.snippet?.description, 500),
       publishedAt: pub,
     });
   }
@@ -141,13 +155,13 @@ export async function videoComments(videoId: string, max: number): Promise<YtCom
     const out: YtComment[] = [];
     for (const it of r.items ?? []) {
       const c = it.snippet?.topLevelComment;
-      const text = c?.snippet?.textOriginal?.trim();
+      const text = cleanText(c?.snippet?.textOriginal?.trim(), 1000);
       const pub = c?.snippet?.publishedAt;
       if (!c?.id || !text || !pub) continue;
       out.push({
         id: `yt:${c.id}`,
         videoId,
-        text: text.slice(0, 1000),
+        text,
         publishedAt: pub,
         kstDate: kstDate(pub),
         likeCount: c.snippet?.likeCount ?? 0,

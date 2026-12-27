@@ -19,9 +19,14 @@ export async function GET(request: Request) {
   const t0 = Date.now();
   try {
     const snap = await buildRotationSnapshot();
-    await saveRotationSnapshot(snap);
+    const saved = await saveRotationSnapshot(snap);
+    if (!saved) console.error(`[rotation] 새 결과(기준일 ${snap.asOf}, 문제 ${snap.problems})가 저장값보다 나빠 저장하지 않았습니다`);
+    if (snap.notes.length > 0) console.warn(`[rotation] 수집 메모: ${snap.notes.join(" / ")}`);
     return NextResponse.json({
       success: true,
+      saved,
+      problems: snap.problems,
+      dropped: snap.dropped,
       asOf: snap.asOf,
       series: snap.instruments.length,
       // 원본값과 가공값을 함께 남긴다 (교차검증 규칙): 출처·대조 결과·수집 메모
@@ -39,6 +44,7 @@ export async function GET(request: Request) {
       elapsedMs: Date.now() - t0,
     });
   } catch (error) {
+    console.error("[rotation] 수집 실패 — 이전 저장값을 그대로 둡니다:", error);
     const prev = await getRotationSnapshot().catch(() => null);
     return NextResponse.json(
       {

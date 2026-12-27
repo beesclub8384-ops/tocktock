@@ -7,6 +7,7 @@
  * - 답이 형식에 안 맞는 댓글은 비워 두고 다음 실행 때 다시 시도한다.
  */
 import Anthropic from "@anthropic-ai/sdk";
+import { cleanText } from "./text";
 import { SENTIMENTS, SENTIMENT_GUIDE, SENTIMENT_LABEL, SENTIMENT_RULES, type Sentiment } from "./types";
 
 /** TockTock 의 다른 기능(futures-claude-analyzer)에서 이미 쓰는 모델. 바꾸려면 ANT_TREND_MODEL. */
@@ -58,7 +59,7 @@ export interface ClassifyOutput {
 export async function classifyComments(items: ClassifyInput[], priceNote = ""): Promise<ClassifyOutput[]> {
   if (items.length === 0) return [];
   const list = items
-    .map((it, i) => `${i}\t[${it.date ?? ""} ${it.context ?? ""}]\t${it.text.replace(/\s+/g, " ").slice(0, 400)}`)
+    .map((it, i) => `${i}\t[${it.date ?? ""} ${it.context ?? ""}]\t${cleanText(it.text.replace(/\s+/g, " "), 400)}`)
     .join("\n");
 
   const prompt = `한국 주식 개인투자자의 댓글을 세 가지로 나눕니다.
@@ -115,7 +116,7 @@ export async function judgeStockVideos(
   const result = new Map<string, boolean>();
   if (videos.length === 0) return result;
   const list = videos
-    .map((v, i) => `${i}\t${v.title}\t${v.description.replace(/\s+/g, " ").slice(0, 200)}`)
+    .map((v, i) => `${i}\t${v.title}\t${cleanText(v.description.replace(/\s+/g, " "), 200)}`)
     .join("\n");
   const prompt = `아래 유튜브 영상이 "주식·주식시장"을 주제로 다루는지 판단합니다.
 - 주가, 증시, 종목, 코스피·나스닥, 폭락·폭등, 투자 판단이 중심이면 true.

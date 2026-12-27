@@ -65,13 +65,13 @@ export default function LabelPage() {
   return (
     <div className="max-w-3xl px-4 sm:px-8 py-20">
       <header className="mb-8">
-        <Link href="/ant-trend" className="text-sm underline">
-          ← 개미 동향
+        <Link href="/ant-trend/status" className="text-sm underline">
+          ← 수집 상태
         </Link>
         <h1 className="mt-2 text-3xl font-bold tracking-tight">정답 달기</h1>
         <p className="mt-2 text-muted-foreground">
           댓글마다 긍정 / 부정 / 보류 중 하나를 누르세요. 누르는 즉시 저장됩니다. 잘못 눌렀으면 다른 버튼을 누르면 바뀝니다.
-          AI 판단은 일부러 가렸습니다.
+          자동 분류 결과는 일부러 가렸습니다.
         </p>
       </header>
 

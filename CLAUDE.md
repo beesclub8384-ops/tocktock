@@ -339,24 +339,30 @@ Cron(8개): refresh-credit(평일 01:00 UTC), virtual-trading-scan(평일 07:00)
 
 사이드바 위젯: 성장성점수, VIX, USD/KRW, 달러인덱스, 미국10년물, 국제유가
 
-업종별 주가 흐름(/sector-flow, 예전 /rotation 은 이쪽으로 이동): 업종 20개의 몇 달 흐름을 사실만 보여 주는 화면(판단은 보는 사람이). 순환매(반도체↔조선·방산) 확인은 아래쪽 "보는 법 예시"로만 둔다. 섹터별 현황(/sectors)은 오늘 하루 전광판, 이 화면은 몇 달 흐름. cron `/api/cron/rotation`(평일 07:30 UTC = 16:30 KST, Redis 키 `rotation:data`).
-- 계산 규칙은 `lib/rotation-core.ts`(순수 함수), 수집은 `lib/rotation.ts`(네이버 일별 시세가 주, 야후로 날짜별 대조, ETF 를 못 받으면 대표 종목으로 대신).
+업종별 주가 흐름(/sector-flow, 예전 /rotation 은 이쪽으로 이동): 업종 20개의 몇 달 흐름을 사실만 보여 주는 화면(판단은 보는 사람이). 순환매(반도체↔조선·방산) 이야기는 아래쪽 접힌 "보는 법 예시"로만 두고 충족·미충족 같은 판정은 붙이지 않는다(2026-12-27). 섹터별 현황(/sectors)은 오늘 하루 전광판, 이 화면은 몇 달 흐름. cron `/api/cron/rotation`(평일 07:30 UTC = 16:30 KST, Redis 키 `rotation:data`).
+- 계산 규칙은 `lib/rotation-core.ts`(순수 함수), 수집은 `lib/rotation.ts`(네이버 일별 시세가 주, 야후로 날짜별 대조. 순서: 같은 ETF 의 네이버 → 같은 ETF 의 야후 → 대표 종목).
 - 계산 규칙을 바꾸면 `node scripts/verify-rotation.mjs` 를 반드시 돌린다(2026-11-26 기준 자료와 따로 계산한 기대값 대조). 기대값도 같이 다시 만든다.
 - 업종 목록은 `lib/rotation.ts` 의 ROTATION_SERIES. 고르는 기준(최근 3년 주도 업종 + 시총 큰 업종, 20개 안팎)도 거기 주석에 있다.
+- 늦게 들어온 자료는 앞 값으로 채우지 않는다(채우면 "0% 변동"으로 보인다). 빈칸과 위쪽 알림으로 보여 준다.
+- 저장은 `shouldReplace` 를 통과해야 한다(기준일이 뒤로 가거나, 같은 날인데 문제가 늘면 저장하지 않음). 저장 형식을 바꾸면 ROTATION_VERSION 을 올리고 `isUsableSnapshot` 도 고친다. 업종이 5개 넘게 빠지거나 코스피가 출발선까지 닿지 않으면 아예 저장하지 않는다. 저장값이 없을 때만 화면이 자물쇠(`rotation:lock`)를 잡고 한 번 수집한다.
+- 화면: `flow-board.tsx`(순위·업종 하나 보기·차트 고르기), `overlay-chart.tsx`, `flow-tables.tsx`(전체 숫자표), 표시 규칙은 `format.ts`. 숫자 계산은 `page.tsx` 와 lib 에서 끝낸다.
+- 화면 확인용: `ROTATION_LOCAL_FILE=결과.json npm run dev` (Vercel 에서는 무시된다).
 - 15:40 KST 전에는 당일 값을 쓰지 않는다(장중 값을 종가처럼 쓰지 않기 위해).
-- 긴 흐름 차트의 0%(출발선)는 `lib/rotation.ts` 의 FLOW_BASE_DATE(2024-10-31)로 고정한다. 고른 근거(거래대금·예탁금·하루 등락 크기가 함께 가장 낮았던 달의 마지막 거래일)는 그 상수 주석에 있다. 날짜를 바꾸면 화면(`app/sector-flow/page.tsx`)의 "왜 이 날이 0%인가요" 설명도 같이 고친다.
+- 긴 흐름 차트의 0%(출발선)는 `lib/rotation.ts` 의 FLOW_BASE_DATE(2024-10-31)로 고정한다. 고른 근거(거래대금·예탁금·하루 등락 크기가 함께 가장 낮았던 달의 마지막 거래일)는 그 상수 주석에 있다. 날짜를 바꾸면 화면(`app/sector-flow/page.tsx`)의 "왜 ○○부터인가요" 설명도 같이 고친다.
 - 네이버 siseJson 의 ETF 종가는 분배금 반영 수정주가다. 야후와 대조할 때는 `close` 가 아니라 `adjclose` 와 비교한다(2026-11-27 미리보기에서 확인).
 
 ---
 
-개미 동향(/ant-trend): 개인투자자의 말(댓글)과 행동(실제 돈)을 나란히 놓고 "지금 어느 칸인가"를 보여 주는 화면(예측 없음).
+개미 동향(/ant-trend): 개인투자자가 실제로 샀는지 팔았는지(행동)를 먼저 보여 주고, 댓글 분위기(말)는 자료가 있을 때만 보여 주는 화면(예측 없음). 2026-12-27 전면 점검, 기록은 `docs/ant-trend-audit-20261227.md`.
 - 저장소는 Redis 가 아니라 **Supabase**(프로젝트 `tocktock`, 테이블 `ant_*`). 원문 댓글이 계속 쌓이고 나중에 다시 검산해야 해서 지워지지 않는 DB 를 쓴다. RLS 만 켜고 정책 없음 → 서버 키로만 읽고 쓴다.
-- cron: `/api/cron/ant-trend-collect`(매일 10:00 UTC = 19:00 KST, 수집) → `/api/cron/ant-trend-classify`(11:30 UTC = 20:30 KST, Claude 분류·판정·주간 검사 표본). Hobby cron 은 그 시간대 안 아무 때나 돌아서 두 작업을 다른 시간대에 둔다. 실행 결과는 `ant_runs`, 출처별 상태는 `ant_sources.last_status` 에 남고 화면 5번 섹션에 보인다.
-- 행동: KIS 시장별 투자자매매동향(일별, FHPTJ04040000, `lib/kis-client.ts`) 개인 순매수(백만원→억원). FreeSIS 증시자금추이(STATSCU0100000060BO: 예탁금·미수금·반대매매) + 신용융자(0070BO). 모두 억원 저장.
-- 말: 유튜브 6채널(`ant_sources`, 박종훈 채널은 주식 영상만) + 네이버 종목토론 5종목 글 제목. ⚠ 2026-09-10 네이버가 finance.naver.com 을 stock.naver.com 으로 옮겨 옛 board.naver HTML 은 302(표 없음) → m.stock.naver.com `/front-api/discussion/list` JSON 을 쓴다(`lib/ant-trend/naver-board.ts`). 댓글은 **긍정 / 부정 / 빼기 세 가지**(2026-11-29 태양님 결정, `ant_comments.sentiment`), 욕설은 따로 표시. 기준은 `lib/ant-trend/types.ts` 의 SENTIMENT_GUIDE — 태양님이 직접 단 정답(`ant_gold` 테이블)에서 뽑았다. 정답 원문을 AI 지시문에 넣지 말 것(맞히기 시험이 무의미해짐). 예전 11가지 유형(`category` 칸)은 기록용으로만 남아 있다.
-- 판정 규칙(`lib/ant-trend/summary-core.ts`, 순수 함수): 행동 = 최근 5거래일 코스피+코스닥 개인 순매수 합의 부호, 말 = 긍정 개수 vs 부정 개수(빼기는 세지 않음). 빠진 날은 0으로 채우지 않고 판정 보류. 규칙을 바꾸면 `npx tsx scripts/verify-ant-trend.ts` 를 돌린다.
-- ⏸ AI 멈춤 스위치: `lib/ant-trend/classify.ts` 의 `AI_PAUSED`(2026-11-29 true, 태양님 요청). true 면 Claude 를 부르지 않는다(분류·박종훈 영상 판정 모두). 수집은 계속되고 분류 안 된 댓글은 쌓인다. 다시 켜기 전에 종토방 300개 한도 문제(하이닉스·삼성은 하루 중 몇 시간치만 들어옴)부터 해결할 것.
-- 주간 검사(/ant-trend/review): 매주 50개 무작위 표본을 사람이 확인. `/reports` 와 같은 비밀번호 쿠키로 막는다(proxy.ts).
+- cron: `/api/cron/ant-trend-collect`(매일 10:00 UTC = 19:00 KST, 수집) → `/api/cron/ant-trend-classify`(11:30 UTC = 20:30 KST, 분류·판정·주간 검사 표본). Hobby cron 은 그 시간대 안 아무 때나 돌아서 두 작업을 다른 시간대에 둔다. 실행 결과는 `ant_runs`, 출처별 상태는 `ant_sources` 에 남고 비밀번호로 막은 `/ant-trend/status` 에서 본다. 공개 화면에는 운영 정보·오류 원문을 내보내지 않는다.
+- 행동: KIS 시장별 투자자매매동향(일별, FHPTJ04040000, `lib/kis-client.ts`) 개인 순매수(백만원→억원). 빈칸은 0이 아니라 null. 개인+외국인+기관+기타 합이 ±100억을 넘는 날은 쓰지 않는다. 당일 저녁 값은 잠정치라 다음 날 바뀐다. 자금은 FreeSIS → 실패하면 공공데이터포털(실제로는 거의 매번 이쪽). 모두 억원 저장.
+- 말: 유튜브 6채널(`ant_sources`, 박종훈 채널은 주식 영상만) + 네이버 종목토론 5종목 글 제목. ⚠ 2026-09-10 네이버가 finance.naver.com 을 stock.naver.com 으로 옮겨 옛 board.naver HTML 은 302(표 없음) → m.stock.naver.com `/front-api/discussion/list` JSON 을 쓴다(`lib/ant-trend/naver-board.ts`). 지난 24시간 글을 훑어 종목마다 300개를 고르게 뽑는다(2026-12-27 이전 자료는 저녁 몇 시간 글에 몰려 있어 그 뒤와 바로 비교하면 안 된다). 글자를 자를 때는 반드시 `lib/ant-trend/text.ts` 의 cleanText 를 쓴다(slice 는 이모지를 반으로 갈라 저장이 통째로 실패한다).
+- 댓글 분류는 **긍정 / 부정 / 빼기 세 가지**(2026-11-29 태양님 결정, `ant_comments.sentiment`), 욕설은 따로 표시. 기준은 `lib/ant-trend/types.ts` 의 SENTIMENT_GUIDE — 태양님이 직접 단 정답(`ant_gold` 테이블)에서 뽑았다. 정답 원문을 AI 지시문에 넣지 말 것(맞히기 시험이 무의미해짐). 예전 11가지 유형(`category` 칸)은 기록용으로만 남아 있다.
+- 판정 규칙(`lib/ant-trend/summary-core.ts`, 순수 함수): 행동 = 최근 5거래일 코스피+코스닥 개인 순매수 합의 부호, 말 = 긍정 개수 vs 부정 개수(빼기는 세지 않음, 합쳐 100개 미만이면 보류). 빠진 날은 0으로 채우지 않고 판정 보류. 평일인데 줄이 없으면 수집이 확인된 날만 휴장으로 본다. 화면 계산은 `lib/ant-trend/view.ts`. 규칙을 바꾸면 `npx tsx scripts/verify-ant-trend.ts` 를 돌린다.
+- ⏸ AI 멈춤 스위치: `lib/ant-trend/classify.ts` 의 `AI_PAUSED`(2026-11-29 true, 태양님 요청). true 면 Claude 를 부르지 않는다(분류·박종훈 영상 판정 모두). 수집은 계속된다. 다시 켜면 최근 10일 댓글만 최신 날짜부터 나눈다. 돈 안 드는 방식(낱말 규칙·통계 19가지)은 2026-12-27 시험에서 합격선을 못 넘어 쓰지 않는다.
+- 주간 검사(/ant-trend/review)·정답 달기(/ant-trend/label): `/reports` 와 같은 비밀번호 쿠키로 막는다(proxy.ts).
+- 화면 확인용: `ANT_TREND_LOCAL_FILE=자료.json npm run dev`. Vercel 에서는 무시된다.
 
 ---
 

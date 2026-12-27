@@ -82,8 +82,8 @@ export function DayTradeQuickAdd() {
       })
     : null;
 
-  // 추세선 매수가·빚투·외국인 지분율 화면에서는 차트와 숫자를 가려서 띄우지 않는다
-  if (pathname?.startsWith('/trend-buy') || pathname === '/credit' || pathname?.startsWith('/foreign-ownership')) return null;
+  // 추세선 매수가·업종별 주가 흐름·개미 동향·빚투·외국인 지분율 화면에서는 차트와 가격을 가려서 띄우지 않는다
+  if (/^\/(trend-buy|sector-flow|ant-trend|foreign-ownership|credit$)/.test(pathname ?? '')) return null;
 
   return (
     <>

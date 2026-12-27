@@ -108,14 +108,21 @@ export type MoodSide = "bright" | "dark" | "even";
 export type Quadrant = "bright_sell" | "bright_buy" | "dark_sell" | "dark_buy";
 
 export const QUADRANT_LABEL: Record<Quadrant, { title: string; desc: string }> = {
-  bright_sell: { title: "좋다면서 판다", desc: "댓글은 긍정이 많은데 개인은 순매도" },
-  bright_buy: { title: "확신하고 산다", desc: "댓글도 긍정이 많고 개인도 순매수" },
-  dark_sell: { title: "포기하고 떠난다", desc: "댓글도 부정이 많고 개인도 순매도" },
-  dark_buy: { title: "겁나지만 산다", desc: "댓글은 부정이 많은데 개인은 순매수" },
+  // 마음을 단정하는 이름("확신하고 산다" 등)은 자료로 알 수 없어 사실 이름으로 바꿨다 (2026-12-27 점검)
+  bright_sell: { title: "긍정 많음 · 순매도", desc: "댓글은 긍정이 많은데 개인은 팔았습니다" },
+  bright_buy: { title: "긍정 많음 · 순매수", desc: "댓글도 긍정이 많고 개인도 샀습니다" },
+  dark_sell: { title: "부정 많음 · 순매도", desc: "댓글도 부정이 많고 개인도 팔았습니다" },
+  dark_buy: { title: "부정 많음 · 순매수", desc: "댓글은 부정이 많은데 개인은 샀습니다" },
 };
 
 /** 행동 판정에 쓰는 거래일 수 (태양님 확정: 5일) */
 export const BEHAVIOR_WINDOW_DAYS = 5;
+
+/**
+ * 말 판정에 필요한 최소 댓글 수(긍정+부정). 100개면 비율의 오차가 대략 ±10%p 다.
+ * 그보다 적으면 우연히 한쪽이 많아 보일 수 있어 판정하지 않는다 (2026-12-27 점검에서 추가).
+ */
+export const MIN_COMMENTS_FOR_MOOD = 100;
 
 /** 주간 사람 검사 표본 수 (태양님 확정: 매주 50개) */
 export const REVIEW_SAMPLE_SIZE = 50;
