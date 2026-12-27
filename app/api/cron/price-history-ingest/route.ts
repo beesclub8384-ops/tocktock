@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { rejectReason } from "@/lib/github-oidc";
 import { IS_PRODUCTION_REDIS } from "@/lib/redis";
-import { closeHashOf, collectKr, listPriceDays, readPriceDay, savePriceDay } from "@/lib/price-history";
+import { closeHashOf, collectKr, listHistory, listPriceDays, readHistory, readPriceDay, saveHistory, savePriceDay, type HistoryRow } from "@/lib/price-history";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -12,6 +12,9 @@ export const maxDuration = 300;
  *  { op: "days", market }            장부
  *  { op: "get", market, date }       저장된 하루치
  *  { op: "put", date, csv, info }    미국 하루치 저장
+ *  { op: "histlist", market }        종목별 과거 장부
+ *  { op: "histget", market, symbol } 종목별 과거 파일(base64)
+ *  { op: "hist", market, files, rows } 종목별 과거 저장
  */
 const REPO = "beesclub8384-ops/tocktock";
 const CALLER = {
@@ -23,6 +26,7 @@ const CALLER = {
 };
 const US_HEAD = "symbol,open,high,low,close,volume,split,check";
 const US_MIN_ROWS = 4500;
+const isSymbol = (m: string, v: unknown): v is string => typeof v === "string" && (m === "KR" ? /^[0-9A-Z]{6}$/ : /^[A-Z]+(-[A-Z]+)?$/).test(v);
 const isDay = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
@@ -44,6 +48,17 @@ export async function POST(request: Request) {
     if (body?.op === "days" && (body.market === "KR" || body.market === "US")) return NextResponse.json({ days: await listPriceDays(body.market) });
     if (body?.op === "get" && (body.market === "KR" || body.market === "US") && isDay(body.date)) {
       return NextResponse.json({ csv: await readPriceDay(body.market, body.date) });
+    }
+    if (typeof body?.op === "string" && body.op.startsWith("hist") && (body.market === "KR" || body.market === "US")) {
+      if (body.op === "histlist") return NextResponse.json({ rows: await listHistory(body.market) });
+      if (body.op === "histget" && isSymbol(body.market, body.symbol)) return NextResponse.json({ file: await readHistory(body.market, body.symbol) });
+      if (body.op === "hist" && Array.isArray(body.rows) && body.files) {
+        const rows = body.rows as HistoryRow[];
+        const wrong = rows.find((r) => !isSymbol(body.market, r.symbol) || typeof body.files[r.symbol] !== "string" || !isDay(r.first) || !isDay(r.last) || r.confirmed + r.single + r.differ !== r.rows);
+        if (rows.length === 0 || rows.length > 100 || wrong) return bad(`과거 장부가 이상합니다: ${wrong?.symbol ?? rows.length}`);
+        await saveHistory(body.market, body.files, rows);
+        return NextResponse.json({ ok: true, saved: rows.length });
+      }
     }
     if (body?.op === "put" && isDay(body.date) && typeof body.csv === "string") {
       const lines = body.csv.trimEnd().split("\n");

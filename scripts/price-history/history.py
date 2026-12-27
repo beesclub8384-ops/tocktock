@@ -1,0 +1,198 @@
+# -*- coding: utf-8 -*-
+"""상장 이후 과거 일별 시세를 종목마다 두 곳에서 받아 날짜별로 대조해 저장한다 (한 번 돌리는 작업, 멈추면 이어받음)
+
+사용: python history.py KR|US   (price-history.yml 의 history 입력)
+미국: 야후(상장일부터)를 네이버(2010-07부터)와 대조. 가격은 분할을 과거까지 반영한 값(만든 날 기준, 분할 목록은 장부 info.splits).
+한국: 다음 금융(1995-05부터, 그날 거래된 가격 그대로)·네이버(1990년부터)·야후(2000년부터) 세 곳의 다수결. 2019년까지만 저장한다(2020년부터는 거래소 공식 자료).
+     base = 그날의 기준가(다음 금융의 종가 - 전일비). 전날 종가와 다르면 그날 분할·권리락 등이 있었다는 뜻. 1995-05 이전은 네이버의 수정된 가격이라 눈금이 다르고 base 가 비어 있다.
+배당은 반영하지 않는다. 거래량 0 = 거래 없는 날(시가·고가·저가 빈칸, 종가는 직전 종가).
+check: 2 = 두 곳 이상 일치, 1 = 한 곳에만 있음, 0 = 서로 다름(기준 출처의 값을 적음)
+대조 방법: 두 곳은 분할·분사 반영 방식이 달라 값의 배율이 다를 수 있다. 앞뒤 날들의 배율(가운데 값)과 그날 배율이 같으면 같은 가격으로 본다.
+"""
+import base64, bisect, json, lzma, math, os, statistics, sys, time
+from concurrent.futures import ThreadPoolExecutor
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import requests
+from collect import DRY, NY, UA, datetime, get, naver, re, server, timedelta, timezone, us_universe
+KST = timezone(timedelta(hours=9))
+HEAD = "date,open,high,low,close,volume,check"
+
+def yahoo_all(s, tz):
+    r = get(f"https://query1.finance.yahoo.com/v8/finance/chart/{s}", params=dict(period1=-2208988800, period2=int(time.time()), interval="1d", events="splits"), timeout=60)
+    if r is None: return None, {}
+    if r.status_code != 200: return {}, {}
+    try:
+        x = r.json()["chart"]["result"][0]; q = x["indicators"]["quote"][0]; out = {}
+        day = lambda t: (datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=t)).astimezone(tz).strftime("%Y-%m-%d")
+        for i, t in enumerate(x.get("timestamp") or []):
+            v = [q[k][i] for k in ("open", "high", "low", "close")]
+            if any(a is None or a <= 0 for a in v): continue
+            out[day(t)] = tuple(v) + (q["volume"][i] or 0,)
+        return out, {day(v["date"]): v["numerator"] / v["denominator"] for v in ((x.get("events") or {}).get("splits") or {}).values() if v.get("denominator")}
+    except (KeyError, IndexError, TypeError, ValueError): return {}, {}
+
+def naver_us(code):
+    r = get(f"https://api.stock.naver.com/chart/foreign/item/{code}/day", params=dict(startDateTime="196001010000", endDateTime=datetime.now(NY).strftime("%Y%m%d") + "0000"), timeout=60)
+    out = {}
+    if r is None: return None
+    try: J = r.json() if r.status_code == 200 else []
+    except ValueError: return None
+    for x in J:
+        try:
+            d = x["localDate"]; v = tuple(float(x[k]) for k in ("openPrice", "highPrice", "lowPrice", "closePrice"))
+            if min(v) > 0: out[f"{d[:4]}-{d[4:6]}-{d[6:]}"] = v + (int(x["accumulatedTradingVolume"] or 0),)
+        except (KeyError, TypeError, ValueError): pass
+    return out
+
+def naver_kr(code):
+    r = get("https://api.finance.naver.com/siseJson.naver", params=dict(symbol=code, requestType=1, startTime="19800101", endTime=datetime.now(KST).strftime("%Y%m%d"), timeframe="day"), timeout=60)
+    if r is None: return None
+    out = {}
+    for m in re.finditer(r'\["(\d{8})",\s*([\d.]+),\s*([\d.]+),\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)', r.text):
+        d = m[1]; v = tuple(float(m[i]) for i in range(2, 6))
+        if v[3] > 0: out[f"{d[:4]}-{d[4:6]}-{d[6:]}"] = v + (int(float(m[6])),)
+    return out
+
+def daum(code):
+    """그날 거래된 가격 그대로 {날짜: (시,고,저,종,거래량,기준가)}"""
+    out, page, total = {}, 1, 1
+    while page <= total:
+        r = None
+        for i in range(5):
+            try:
+                r = requests.get(f"https://finance.daum.net/api/quote/A{code}/days", params=dict(symbolCode=f"A{code}", page=page, perPage=1000, pagination="true"), headers={**UA, "Referer": f"https://finance.daum.net/quotes/A{code}"}, timeout=60)
+                if r.status_code == 200: j = r.json(); break
+                if r.status_code in (404, 500) and i >= 2: return out
+            except (requests.RequestException, ValueError): pass
+            time.sleep(3 * (i + 1))
+        else: return None
+        total = j.get("totalPages") or 0
+        for x in j.get("data") or []:
+            try:
+                c = float(x["tradePrice"]); ch = float(x["changePrice"] or 0) * (-1 if x["change"] in ("FALL", "LOWER_LIMIT") else 1)
+                if c > 0: out[x["date"][:10]] = (float(x["openingPrice"] or 0), float(x["highPrice"] or 0), float(x["lowPrice"] or 0), c, int(x["accTradeVolume"] or 0), c - ch)
+            except (KeyError, TypeError, ValueError): pass
+        page += 1
+    return out
+
+def agree(A, B, tol):
+    """두 곳의 종가가 같은 날들. 분할 반영 방식이 달라 배율이 다를 수 있으므로, 그날 배율이 앞뒤 15일의 가운데 값과 같은지 본다"""
+    both = sorted(d for d in A if d in B); R = [B[d][3] / A[d][3] for d in both]
+    seg = {d: statistics.median(R[max(0, i - 7):i + 8]) for i, d in enumerate(both)}
+    return {d: abs(R[i] / seg[d] - 1) <= tol(d, A[d][3], B[d][3]) for i, d in enumerate(both)}, seg, both
+
+def okrow(v): return v[2] > 0 and v[2] <= min(v[0], v[3]) * 1.0005 and v[1] >= max(v[0], v[3]) * .9995
+
+def compare_us(A, B, sp):
+    es = sorted(sp)
+    def raw(d):                                  # 분할로 고친 값 1달러가 그날에는 몇 달러였나
+        k = 1.0
+        for e in es:
+            if e > d: k *= sp[e]
+        return k
+    ok, seg, both = agree(A, B, lambda d, a, b: .0007 + 1.2 * .005 / (a * raw(d)) + 1.2 * .00005 / b); out, breaks = {}, []
+    for d, v in A.items():
+        c = 1 if d not in ok else 2 if ok[d] else 0
+        # 그날 값이 1달러 미만이면 야후는 둘째 자리로 잘려 있다. 같은 값이면 더 자세한 네이버 쪽을 적는다
+        if c == 2 and v[3] * raw(d) < 1 and okrow(B[d]): v = tuple(x / seg[d] for x in B[d][:4]) + (v[4],)
+        if v[4] > 0 and not okrow(v): c = 0
+        out[d] = v[:5] + (None, c)
+    for i, d in enumerate(both[1:], 1):
+        if ok[d] and ok[both[i - 1]] and abs(math.log(seg[d] / seg[both[i - 1]])) > .01: breaks.append((d, round(seg[d] / seg[both[i - 1]], 4)))
+    for d in B:                                  # 야후에 빠진 날
+        if both and both[0] < d < both[-1] and d not in A and okrow(B[d]): m = seg[both[bisect.bisect(both, d)]]; out[d] = tuple(x / m for x in B[d][:4]) + (B[d][4], None, 1)
+    return out, breaks, []
+
+def compare_kr(D, N, Y):
+    # 다음은 실제 가격이라 반올림이 없고, 네이버는 수정가를 1원 단위로 자른다
+    tol = lambda d, a, b: .0007 + .6 / min(a, b)
+    dn, sn, bn = agree(D, N, tol); dy, _, _ = agree(D, Y, tol); ny, sy, _ = agree(N, Y, tol); out, voted = {}, []
+    for d in set(D) | {d for d in N if not D or d < min(D) or d in ny}:
+        v = D.get(d)
+        if v:
+            if dn.get(d) or dy.get(d): c = 2
+            elif ny.get(d) and d in sn: v = N[d][:3] + (N[d][3],) + (v[4], None); v = tuple(float(round(x / sn[d])) for x in v[:4]) + (v[4], None); c = 2; voted.append(d)   # 나머지 두 곳이 같으면 그 값
+            else: c = 1 if d not in dn and d not in dy else 0
+        elif bn and bn[0] < d < bn[-1]: m = sn[bn[bisect.bisect(bn, d)]]; v = tuple(float(round(x / m)) for x in N[d][:4]) + (N[d][4], None); c = 2 if ny.get(d) else 1
+        elif not D or d < min(D): v = N[d] + (None,); c = 2 if ny.get(d) else 1
+        else: continue
+        if v[4] == 0 or v[2] <= 0: v = (0, 0, 0, v[3], 0, v[5])
+        elif not okrow(v): c = 0
+        out[d] = v[:6] + (c,)
+    return out, [], voted
+
+def pack(rows, us):
+    L = [HEAD if us else HEAD.replace("volume,", "volume,base,")]
+    for d in sorted(rows):
+        o, h, l, c, v, base, k = rows[d]
+        if not us:
+            L.append(f"{d}," + (f"{o:.0f},{h:.0f},{l:.0f}" if v else ",,") + f",{c:.0f},{int(v)}," + ("" if base is None else f"{base:.0f}") + f",{k}"); continue
+        o = "" if d < "1992-06-15" else f"{o:.6g}"   # 이때까지 미국 일별 시가는 원래 기록이 없어 전일 종가 등으로 채워진 값이다
+        L.append(f"{d},{o},{h:.6g},{l:.6g},{c:.6g},{int(v)},{k}")
+    return lzma.compress(("\n".join(L) + "\n").encode(), preset=9)
+
+def main(m):
+    us = m == "US"; done = {x["symbol"] for x in server(dict(op="histlist", market=m)).get("rows", [])}
+    if us:
+        N = naver(); U = [(s, s, N[s]["code"] if s in N else None) for s in sorted(us_universe())]
+    else:
+        # 2020년부터 지금까지 한 번이라도 상장돼 있던 종목 (폐지 종목 포함)
+        C = {}
+        days = [d["date"] for d in server(dict(op="days", market="KR")).get("days", []) if d.get("status") == "ok"]
+        truth = {}                               # 거래소 공식 종가 표본: 다수결 방식이 얼마나 맞는지 재는 정답지
+        for d in days[::25] + days[-1:]:
+            truth[d] = {}
+            for l in server(dict(op="get", market="KR", date=d))["csv"].split("\n")[1:-1]:
+                p = l.split(","); C[p[0]] = p[2]; truth[d][p[0]] = float(p[6])
+        if DRY:
+            for mk, sx in (("KOSPI", 25), ("KOSDAQ", 18)):
+                for pg in range(1, sx, 4):
+                    for x in get(f"https://m.stock.naver.com/api/stocks/marketValue/{mk}?page={pg}&pageSize=100").json().get("stocks", [])[::20]:
+                        if x.get("stockEndType") == "stock": C[x["itemCode"]] = mk
+        U = [(c, c + (".KQ" if k == "KOSDAQ" else ".KS"), c) for c, k in sorted(C.items()) if k != "KONEX"]
+    if DRY and us: U = U[::39]
+    todo = [u for u in U if u[0] not in done]; print(m, "전체", len(U), "남음", len(todo), flush=True)
+    score = [[0, 0] for _ in range(3)]; wrong = []; years = {}; stat = dict(voted=0, rows=0, c2=0, c1=0, c0=0, bytes=0, sym=0, none=0, fail=[]); t0 = time.time(); allb = []
+    def one(u):
+        s, ys, nc = u
+        try:
+            if us: A, sp = yahoo_all(ys, NY); B = naver_us(nc) if nc else {}
+            else: D, A, (B, sp) = daum(nc), naver_kr(nc), yahoo_all(ys, KST)
+            if A is None or B is None or (not us and D is None): return s, None
+            if not A and not B and (us or not D): return s, {}
+            rows, br, vt = compare_us(A, B, sp) if us else compare_kr(D, A, B)
+            test = []
+            if not us:
+                test = [(d, rows[d][6], rows[d][3], t[nc]) for d, t in truth.items() if d < "2026-09-14" and nc in t and d in rows]
+                rows = {d: v for d, v in rows.items() if d < "2020-01-01"}
+            return s, dict(rows=rows, splits=sp, breaks=br, voted=vt, test=test)
+        except Exception as e: return s, repr(e)[:200]
+    batch, meta, size = {}, [], 0
+    def flush():
+        nonlocal batch, meta, size
+        if batch: server(dict(op="hist", market=m, files=batch, rows=meta))
+        batch, meta, size = {}, [], 0
+    with ThreadPoolExecutor(8) as z:
+        for i, (s, x) in enumerate(z.map(one, todo)):
+            if not isinstance(x, dict): stat["fail"].append((s, x)); continue
+            for d, k, got, t in (x or {}).get("test", []):
+                score[k][0] += 1; score[k][1] += got != t
+                if k == 2 and got != t and len(wrong) < 40: wrong.append((s, d, got, t))
+            if not x or not x["rows"]: stat["none"] += 1; continue
+            R = x["rows"]; b = pack(R, us); D = sorted(R); n = [sum(v[6] == k for v in R.values()) for k in range(3)]
+            stat["rows"] += len(R); stat["c0"] += n[0]; stat["c1"] += n[1]; stat["c2"] += n[2]; stat["bytes"] += len(b); stat["sym"] += 1; stat["voted"] += len(x["voted"])
+            for d, v in R.items(): y = years.setdefault(d[:4], [0, 0, 0]); y[v[6]] += 1
+            info = dict(splits=x["splits"], breaks=x["breaks"][:30], voted=len(x["voted"]), asof=datetime.now(KST).strftime("%Y-%m-%d"))
+            allb.append((n[0], s, len(R), [(d, R[d][3]) for d in D if R[d][6] == 0][:3]))
+            batch[s] = base64.b64encode(b).decode(); size += len(b) * 4 // 3
+            meta.append(dict(symbol=s, first=D[0], last=D[-1], rows=len(R), bytes=len(b), confirmed=n[2], single=n[1], differ=n[0], info=info))
+            if size > 2_500_000 or len(batch) >= 40: flush()
+            if i % 500 == 499: print(i + 1, {k: v for k, v in stat.items() if k != "fail"}, "실패", len(stat["fail"]), round(time.time() - t0), "초", flush=True)
+    flush()
+    print("끝", m, {k: v for k, v in stat.items() if k != "fail"}, "실패", len(stat["fail"]), stat["fail"][:20], round(time.time() - t0), "초")
+    print("연도별 확정% (확정, 한 곳, 다름)", {y: (round(100 * v[2] / sum(v), 1), round(100 * v[1] / sum(v), 1), round(100 * v[0] / sum(v), 2)) for y, v in sorted(years.items())})
+    print("어긋난 날 많은 종목", sorted(allb, reverse=True)[:25])
+    if not us: print("거래소 공식 종가로 채점 [다름, 한 곳, 확정] = (표본, 틀림)", score, "확정인데 틀린 예", wrong)
+    if len(stat["fail"]) > .02 * max(50, len(todo)): sys.exit("받지 못한 종목이 많습니다. 다시 돌리면 남은 것부터 받습니다")
+
+if __name__ == "__main__": main(sys.argv[1])

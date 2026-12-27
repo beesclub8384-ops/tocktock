@@ -361,11 +361,14 @@ def audit():
         fresh = [g for g in gaps if g[2] >= D[max(0, len(D) - 10)]["date"]]
         if len(fresh) > 5: problems.append(f"검사 {m}: 최근 중간에 빠진 종목 {len(fresh)}개 {fresh[:5]}")
 
-if os.environ.get("AUDIT") == "1": JOBS = (("전체 검사", audit),)
-else: JOBS = None
-for name, job in JOBS or ((("미국", usa), ("미국 거래일 검사", us_gaps)) if DRY else (("한국", korea), ("미국", usa), ("미국 거래일 검사", us_gaps))):
-    try: job()
-    except Exception as e: problems.append(f"{name} 실패: {e!r}"[:400])
-print("문제", problems)
-with open("problems.txt", "w", encoding="utf-8") as f: f.write("\n".join(f"- {p}" for p in problems))
-sys.exit(1 if problems else 0)
+def main():
+    if os.environ.get("AUDIT") == "1": JOBS = (("전체 검사", audit),)
+    else: JOBS = None
+    for name, job in JOBS or ((("미국", usa), ("미국 거래일 검사", us_gaps)) if DRY else (("한국", korea), ("미국", usa), ("미국 거래일 검사", us_gaps))):
+        try: job()
+        except Exception as e: problems.append(f"{name} 실패: {e!r}"[:400])
+    print("문제", problems)
+    with open("problems.txt", "w", encoding="utf-8") as f: f.write("\n".join(f"- {p}" for p in problems))
+    sys.exit(1 if problems else 0)
+
+if __name__ == "__main__": main()
