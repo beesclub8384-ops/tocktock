@@ -16,7 +16,7 @@ const NAMES_TTL_SEC = 24 * 3600;
 export const SCREEN_PERIODS = [1, 5, 20] as const;
 export type ScreenPeriod = (typeof SCREEN_PERIODS)[number];
 
-interface NameInfo {
+export interface NameInfo {
   name: string;
   market: "KOSPI" | "KOSDAQ";
   /** 시가총액 (원) */
@@ -54,7 +54,8 @@ export interface ScreenResult {
   namesNote?: string;
 }
 
-async function loadNames(): Promise<{ map: Record<string, NameInfo>; note?: string }> {
+/** 전 종목 이름·시장·시총 (하루 한 번 갱신) */
+export async function loadNames(): Promise<{ map: Record<string, NameInfo>; note?: string }> {
   const cached = await redis.get<Record<string, NameInfo>>(NAMES_KEY).catch(() => null);
   if (cached && Object.keys(cached).length > 0) return { map: cached };
   try {

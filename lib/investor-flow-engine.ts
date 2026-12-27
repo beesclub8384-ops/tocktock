@@ -1,294 +1,123 @@
 /**
- * 투자자 동향 추적 — Provider 추상화 레이어.
+ * 투자자 동향 추적 — 한 종목의 자료 모으기 (서버 전용).
  *
- * 데이터 소스 우선순위:
- *   1. Archive (Redis): 매일 새벽 cron이 추적 종목 약 500개에 대해 KIS 데이터를 누적 저장.
- *      시간이 지날수록 30일+ 과거에서도 외국인·기관·개인·거래대금이 표시된다.
- *   2. KIS API (실시간): 최근 약 30거래일. 추적 종목이 아니어도 동작.
- *   3. Naver 스크래핑 (수년치): 30일+ 과거 fallback. 외국인·기관 수량만.
+ *  1. 과거: Supabase investor_detail_daily (약 830종목, 2023-12-01부터). 못 읽으면 Redis 누적분으로 대신한다.
+ *  2. 최근 30거래일: 한국투자증권. 과거와 겹치면 이쪽이 우선(정정 반영). 당일 값은 확정 전이라 쓰지 않는다.
  *
- * KRX OpenAPI는 종목별 투자자 매매 데이터를 제공하지 않음(2026-04 확인).
- * KrxProvider는 영구 미구현 — getProvider()는 무조건 HybridProvider를 반환한다.
+ * 자료가 짧거나 빠진 날이 있으면 숨기지 않고 응답에 적는다 (2026-12-27: 석 달을 골라도 30일치만 더하면서
+ * 석 달 누적처럼 보이던 문제를 고쳤다. 예전에 과거를 채우던 네이버 화면은 2026-09-10 에 없어졌다).
  */
+import { redis } from "@/lib/redis";
+import { fetchKisInvestorTrend } from "@/lib/kis-client";
+import { loadArchiveRange } from "@/lib/investor-flow-archive";
+import { loadStoredDays, loadTradingDates } from "@/lib/investor-flow-store";
+import { stockNames } from "@/lib/investor-flow-names";
+import { requestBackfill } from "@/lib/investor-detail-backfill";
+import {
+  blankEmptyDay,
+  kstDate,
+  mergeDays,
+  sharesComparable,
+  type Flow,
+  type FlowDay,
+  type InvestorFlowData,
+} from "@/lib/investor-flow-core";
 
-import {
-  fetchKisInvestorTrend,
-  type KisInvestorDailyEntry,
-} from "@/lib/kis-client";
-import {
-  fetchNaverInvestorTrend,
-  type NaverInvestorEntry,
-} from "@/lib/naver-investor-scraper";
-import {
-  loadArchiveRange,
-  getTrackingMetadata,
-  type ArchiveEntry,
-} from "@/lib/investor-flow-archive";
-import { peekStockUniverse } from "@/lib/stock-universe";
-import type {
-  CumulativeTotals,
-  CumulativeTrend,
-  DailyTrend,
-  NormalizedTrend,
-  ProviderCapabilities,
-  TrackingInfo,
-} from "@/lib/types/investor-flow";
+const RECENT_TTL_SEC = 3 * 3600;
+/** 기간 등락률의 출발점(직전 거래일 종가)을 찾으려고 앞으로 더 읽는 날 수. 명절 연휴보다 길게 */
+const LEAD_DAYS = 14;
 
-export interface InvestorFlowProvider {
-  readonly capabilities: ProviderCapabilities;
-  fetchTrend(
-    symbol: string,
-    startDate: string,
-    endDate: string
-  ): Promise<NormalizedTrend>;
+interface ThreeFlows {
+  date: string;
+  close: number | null;
+  foreignShares: number;
+  institutionShares: number;
+  individualShares: number;
+  foreignValue: number | null;
+  institutionValue: number | null;
+  individualValue: number | null;
 }
 
-/* ──────────────────────────────────────────────────────────────
- *  공용 유틸
- * ────────────────────────────────────────────────────────────── */
-
-const ZERO_TOTALS: CumulativeTotals = { shares: 0, value: 0 };
-
-function addTotals(
-  acc: CumulativeTotals,
-  shares: number | null,
-  value: number | null
-): CumulativeTotals {
-  return {
-    shares: shares == null ? acc.shares : (acc.shares ?? 0) + shares,
-    value: value == null ? acc.value : (acc.value ?? 0) + value,
-  };
-}
-
-/** 기간 내 일별 데이터로 누적 합계 계산. capabilities 따라 제공 여부 분기. */
-export function buildCumulative(
-  daily: DailyTrend[],
-  capabilities: ProviderCapabilities
-): CumulativeTrend {
-  let foreign: CumulativeTotals = { ...ZERO_TOTALS };
-  let institution: CumulativeTotals = { ...ZERO_TOTALS };
-  let individual: CumulativeTotals | null = capabilities.hasIndividual
-    ? { ...ZERO_TOTALS }
-    : null;
-  let otherCorp: CumulativeTotals | null = capabilities.hasOtherCorp
-    ? { ...ZERO_TOTALS }
-    : null;
-
-  for (const row of daily) {
-    foreign = addTotals(foreign, row.foreign.shares, row.foreign.value);
-    institution = addTotals(
-      institution,
-      row.institution.shares,
-      row.institution.value
-    );
-    if (individual && row.individual) {
-      individual = addTotals(
-        individual,
-        row.individual.shares,
-        row.individual.value
-      );
-    }
-    if (otherCorp && row.otherCorp) {
-      otherCorp = addTotals(otherCorp, row.otherCorp.shares, row.otherCorp.value);
-    }
-  }
-  if (!capabilities.hasTradingValue) {
-    foreign = { ...foreign, value: null };
-    institution = { ...institution, value: null };
-    if (individual) individual = { ...individual, value: null };
-    if (otherCorp) otherCorp = { ...otherCorp, value: null };
-  }
-  return { foreign, institution, individual, otherCorp };
-}
-
-/* ──────────────────────────────────────────────────────────────
- *  HybridProvider — Archive + KIS + Naver 합본
- * ────────────────────────────────────────────────────────────── */
-
-const HYBRID_CAPABILITIES: ProviderCapabilities = {
-  hasIndividual: true,
-  hasOtherCorp: false,
-  hasTradingValue: true,
-  maxHistoryDays: 365 * 5,
-  providerName: "하이브리드 (자동 누적 + KIS + 네이버)",
-  notes: [
-    "추적 대상 종목(약 500개)은 매일 새벽 KIS 데이터를 Redis에 누적 저장 — 시간이 지날수록 30일 한계가 사라진다.",
-    "최근 약 30거래일은 KIS API로 외국인·기관·개인 + 거래대금까지 실시간 제공.",
-    "추적 대상이 아닌 종목의 30일+ 과거는 네이버 금융에서 외국인·기관 수량만 보충 (개인·거래대금 미제공).",
-    "표의 '출처' 컬럼으로 어느 소스에서 왔는지 구분.",
-  ],
-};
-
-function archiveRowToDaily(r: ArchiveEntry): DailyTrend {
-  return {
+function toDay(r: ThreeFlows): FlowDay {
+  const f = (q: number, v: number | null): Flow => (v == null ? null : [q, v]);
+  return blankEmptyDay({
     date: r.date,
     close: r.close,
-    foreign: { shares: r.foreignShares, value: r.foreignValue },
-    institution: { shares: r.institutionShares, value: r.institutionValue },
-    individual: { shares: r.individualShares, value: r.individualValue },
-    otherCorp: null,
-    source: "archive",
-  };
+    foreign: f(r.foreignShares, r.foreignValue),
+    institution: f(r.institutionShares, r.institutionValue),
+    individual: f(r.individualShares, r.individualValue),
+    trust: null,
+    private: null,
+    pension: null,
+  });
 }
 
-function kisRowToDaily(r: KisInvestorDailyEntry): DailyTrend {
-  return {
-    date: r.date,
-    close: r.close,
-    foreign: { shares: r.foreignShares, value: r.foreignValue },
-    institution: { shares: r.institutionShares, value: r.institutionValue },
-    individual: { shares: r.individualShares, value: r.individualValue },
-    otherCorp: null,
-    source: "kis",
-  };
+/** 최근 30거래일. 기간과 상관없이 종목마다 한 번만 받아 나눠 쓴다 (날짜를 바꿀 때마다 부르지 않게) */
+async function loadRecent(code: string): Promise<FlowDay[]> {
+  const yesterday = kstDate(-1);
+  const key = `investor-flow:recent:${code}:${yesterday}`;
+  const cached = await redis.get<FlowDay[]>(key).catch(() => null);
+  if (cached) return cached;
+  const days = (await fetchKisInvestorTrend(code)).filter((r) => r.date <= yesterday && r.close).map(toDay);
+  await redis.set(key, days, { ex: RECENT_TTL_SEC }).catch(() => {});
+  return days;
 }
 
-function naverRowToDaily(r: NaverInvestorEntry): DailyTrend {
-  return {
-    date: r.date,
-    close: r.close,
-    foreign: { shares: r.foreignShares, value: null },
-    institution: { shares: r.institutionShares, value: null },
-    individual: null,
-    otherCorp: null,
-    source: "naver",
-  };
-}
-
-export class HybridProvider implements InvestorFlowProvider {
-  readonly capabilities = HYBRID_CAPABILITIES;
-
-  async fetchTrend(
-    symbol: string,
-    startDate: string,
-    endDate: string
-  ): Promise<NormalizedTrend> {
-    const code = symbol.replace(/\.[A-Z]{2,3}$/, "").trim();
-
-    // 세 소스 병렬 — 어느 하나가 실패해도 나머지는 살린다
-    const [archiveRes, kisRes, naverRes] = await Promise.allSettled([
-      loadArchiveRange(code, startDate, endDate),
-      fetchKisInvestorTrend(code),
-      fetchNaverInvestorTrend(code, startDate, endDate),
-    ]);
-
-    const archiveRows: ArchiveEntry[] =
-      archiveRes.status === "fulfilled" ? archiveRes.value : [];
-    const kisRows: KisInvestorDailyEntry[] =
-      kisRes.status === "fulfilled" ? kisRes.value : [];
-    const naverRows: NaverInvestorEntry[] =
-      naverRes.status === "fulfilled" ? naverRes.value : [];
-
-    if (
-      archiveRows.length === 0 &&
-      kisRows.length === 0 &&
-      naverRows.length === 0
-    ) {
-      const reasons: string[] = [];
-      if (archiveRes.status === "rejected") reasons.push(`Archive: ${archiveRes.reason}`);
-      if (kisRes.status === "rejected") reasons.push(`KIS: ${kisRes.reason}`);
-      if (naverRes.status === "rejected") reasons.push(`Naver: ${naverRes.reason}`);
-      throw new Error(
-        `투자자 매매 데이터를 가져오지 못했습니다. (${reasons.join(" / ") || "알 수 없는 오류"})`
-      );
-    }
-
-    /*
-     * 병합 우선순위 (각 날짜별로 가장 풍부한 소스 채택):
-     *   1. KIS (실시간, 가장 신선) > 2. Archive (KIS 출처지만 과거) > 3. Naver
-     */
-    const byDate = new Map<string, DailyTrend>();
-    for (const r of naverRows) {
-      if (r.date < startDate || r.date > endDate) continue;
-      byDate.set(r.date, naverRowToDaily(r));
-    }
-    for (const r of archiveRows) {
-      if (r.date < startDate || r.date > endDate) continue;
-      byDate.set(r.date, archiveRowToDaily(r));
-    }
-    for (const r of kisRows) {
-      if (r.date < startDate || r.date > endDate) continue;
-      byDate.set(r.date, kisRowToDaily(r));
-    }
-
-    const daily = Array.from(byDate.values()).sort((a, b) =>
-      a.date.localeCompare(b.date)
-    );
-
-    const cumulative = buildCumulative(daily, HYBRID_CAPABILITIES);
-
-    // 추적 메타데이터 수집 (universe + archive 양쪽 확인)
-    const tracking = await collectTracking(code);
-
-    return {
-      symbol: code,
-      name: null,
-      startDate,
-      endDate,
-      daily,
-      cumulative,
-      capabilities: HYBRID_CAPABILITIES,
-      fetchedAt: new Date().toISOString(),
-      tracking,
-    };
-  }
-}
-
-async function collectTracking(symbol: string): Promise<TrackingInfo> {
-  // 두 호출은 Redis 단순 GET 한 번씩 — 병렬
-  const [universe, meta] = await Promise.all([
-    peekStockUniverse(),
-    getTrackingMetadata(symbol),
+export async function loadInvestorFlow(code: string, start: string, end: string): Promise<InvestorFlowData | "unknown" | "failed"> {
+  const lead = new Date(Date.parse(`${start}T00:00:00Z`) - LEAD_DAYS * 86_400_000).toISOString().slice(0, 10);
+  const [storedRes, recentRes, datesRes, names] = await Promise.all([
+    loadStoredDays(code, lead, end).catch((e: unknown) => e as Error),
+    loadRecent(code).catch((e: unknown) => e as Error),
+    loadTradingDates(lead, end).catch((e: unknown) => e as Error),
+    stockNames(),
   ]);
-  const isTracked = universe.symbols.includes(symbol);
-  return {
-    isTracked,
-    daysTracked: meta.daysTracked,
-    firstDate: meta.firstDate,
-    lastDate: meta.lastDate,
-  };
-}
+  const failed: InvestorFlowData["failed"] = [];
+  let stored: FlowDay[] = [];
+  if (storedRes instanceof Error) {
+    console.error("[investor-flow] 과거 자료 실패:", code, storedRes.message);
+    failed.push("history");
+    stored = (await loadArchiveRange(code, lead, end)).map(toDay);
+  } else stored = storedRes;
+  let recent: FlowDay[] = [];
+  if (recentRes instanceof Error) {
+    console.error("[investor-flow] 최근 자료 실패:", code, recentRes.message);
+    failed.push("recent");
+  } else recent = recentRes.filter((d) => d.date >= lead && d.date <= end);
+  if (datesRes instanceof Error && !failed.includes("history")) failed.push("history");
 
-/* ──────────────────────────────────────────────────────────────
- *  KrxProvider — DEPRECATED (KRX OpenAPI 미제공 확인 2026-04)
- *
- *  KRX OpenAPI는 종목별 투자자 매매 데이터를 제공하지 않는다(공식 서비스 목록 확인).
- *  pykrx 같은 라이브러리는 data.krx.co.kr 웹 스크래핑으로 우회하지만 여기서는
- *  자동 누적 시스템(HybridProvider + cron)으로 같은 목표를 달성한다.
- *  이 클래스는 호환을 위해 남겨두지만 호출되지 않는다.
- * ────────────────────────────────────────────────────────────── */
-
-const KRX_CAPABILITIES_DEPRECATED: ProviderCapabilities = {
-  hasIndividual: true,
-  hasOtherCorp: true,
-  hasTradingValue: true,
-  maxHistoryDays: Number.POSITIVE_INFINITY,
-  providerName: "KRX OpenAPI (사용 안 함)",
-  notes: [
-    "KRX OpenAPI에 종목별 투자자 매매 endpoint가 없음을 확인 (2026-04). 자동 누적 시스템으로 대체.",
-  ],
-};
-
-/** @deprecated KRX OpenAPI에 필요한 endpoint가 존재하지 않음. 호출하면 throw. */
-export class KrxProvider implements InvestorFlowProvider {
-  readonly capabilities = KRX_CAPABILITIES_DEPRECATED;
-
-  async fetchTrend(
-    _symbol: string,
-    _startDate: string,
-    _endDate: string
-  ): Promise<NormalizedTrend> {
-    throw new Error(
-      "KrxProvider is permanently deprecated: KRX OpenAPI does not expose " +
-        "per-stock investor trading data. Use HybridProvider (automatic accumulation)."
-    );
+  const all = mergeDays(stored, recent);
+  const info = names.map[code];
+  if (all.length === 0) {
+    if (failed.length > 0) return "failed";
+    // 종목은 있는데 그 기간에 거래가 없는 경우와, 없는 종목을 나눈다
+    if (!info && !(recentRes instanceof Error) && recentRes.length === 0) return "unknown";
   }
-}
 
-/* ──────────────────────────────────────────────────────────────
- *  팩토리 — 항상 HybridProvider
- * ────────────────────────────────────────────────────────────── */
+  const days = all.filter((d) => d.date >= start);
+  const before = all.filter((d) => d.date < start);
+  const have = new Set(all.map((d) => d.date));
+  const calendar = [...new Set([...(datesRes instanceof Error ? [] : datesRes), ...all.map((d) => d.date)])].filter((d) => d >= start).sort();
+  const first = days[0]?.date;
+  const inStore = !(storedRes instanceof Error) && storedRes.length > 0;
+  const shorter = first !== undefined && calendar[0] < first;
 
-export function getProvider(): InvestorFlowProvider {
-  return new HybridProvider();
+  // 과거 자료를 모으지 않는 종목이면 밤에 채우도록 차례에 올린다
+  let queued = false;
+  if (!(storedRes instanceof Error) && !inStore && shorter && info && names.full) queued = await requestBackfill(code).catch(() => false);
+
+  return {
+    code,
+    name: info?.name ?? null,
+    market: info?.market ?? null,
+    requestedStart: start,
+    requestedEnd: end,
+    days,
+    baseClose: before.at(-1)?.close ?? null,
+    shorter,
+    missing: first ? calendar.filter((d) => d > first && !have.has(d)) : [],
+    stored: inStore,
+    queued,
+    sharesComparable: sharesComparable(days),
+    failed,
+  };
 }
