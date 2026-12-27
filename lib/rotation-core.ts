@@ -342,6 +342,7 @@ const RECENT_DAYS = 60;
  *  - asOf 뒤의 값은 버린다(장중 값이 섞이지 않게 호출 쪽에서 asOf 를 정한다).
  *  - 어떤 날 값이 없으면 그 전 마지막 종가로 채운다(거래가 없던 날 = 값이 안 변한 날).
  *    단, 그 시리즈의 첫 거래일 전은 null 로 둔다(상장 전).
+ *  - 시리즈의 마지막 날 뒤도 null 로 둔다. 자료가 늦게 들어온 업종을 "0% 변동"으로 보이지 않게 하려는 것이다.
  */
 export function toCoreInput(series: Record<string, DailyPoint[]>, calendarKey: string, asOf: string): CoreInput {
   const cal = (series[calendarKey] ?? []).filter((p) => p.date <= asOf).map((p) => p.date);
@@ -360,7 +361,9 @@ export function toCoreInput(series: Record<string, DailyPoint[]>, calendarKey: s
   for (const [key, pts0] of Object.entries(series)) {
     const pts = pts0.filter((p) => p.date <= asOf);
     // date 이하 마지막 종가 (이분 탐색)
+    const lastOwn = pts.length ? pts[pts.length - 1].date : "";
     const at = (date: string): Num => {
+      if (date > lastOwn) return null;
       let lo = 0;
       let hi = pts.length - 1;
       let ans = -1;
@@ -398,6 +401,7 @@ export interface SinceChart {
  *  - 점: 출발선 → 그 뒤 주(월~금)마다 마지막 거래일 종가. 마지막 점은 기준일(이번 주의 지금까지 마지막 거래일).
  *  - 어떤 날 값이 없으면 그 전 마지막 종가로 채운다(toCoreInput 과 같은 규칙).
  *  - 출발선 날까지 종가가 한 번도 없던(그 뒤 상장한) 시리즈는 전부 null.
+ *  - 시리즈의 마지막 날 뒤는 null (늦게 들어온 자료를 채우지 않는다).
  */
 export function buildSinceChart(
   series: Record<string, DailyPoint[]>,
@@ -427,7 +431,9 @@ export function buildSinceChart(
   const out: ChartSeries[] = order.map((key) => {
     const pts = (series[key] ?? []).filter((p) => p.date <= asOf);
     let j = -1;
+    const lastOwn = pts.length ? pts[pts.length - 1].date : "";
     const at = (date: string): Num => {
+      if (date > lastOwn) return null;
       // labels 가 오름차순이라 앞으로만 움직인다
       while (j + 1 < pts.length && pts[j + 1].date <= date) j += 1;
       return j < 0 ? null : pts[j].close;
@@ -500,10 +506,12 @@ export interface CrossCheckResult {
   mismatched: number;
   /** 종가 수준의 가장 큰 차이(%) */
   maxDiffPct: number | null;
-  /** 하루 등락률이 RETURN_MISMATCH_PP 넘게 다른 날짜 수 — 실제 가격이 틀린 날 */
+  /** 등락률이 RETURN_MISMATCH_PP 넘게 다른 날짜 수 — 실제 가격이 틀린 날 */
   returnMismatched: number;
-  /** recentFrom 이후(최근 8주)에서 하루 등락률이 다른 날짜 수 */
+  /** recentFrom 이후(최근 8주)에서 등락률이 다른 날짜 수 */
   recentMismatched: number;
+  /** 마지막 날 종가도 다른 출처와 대조했나 */
+  lastChecked: boolean;
 }
 
 /**
@@ -522,10 +530,14 @@ export const MISMATCH_PCT = 0.1;
 export const RETURN_MISMATCH_PP = 1;
 
 /**
- * 두 출처의 날짜별 종가를 대조한다.
- *  - 일치: 모든 날의 종가 수준이 0.1% 안
- *  - 조정 차이: 수준은 어긋나지만 하루 등락률은 모든 날 1%p 안 (분배금 조정 방식 차이 — 등락 계산에 사실상 영향 없음)
- *  - 불일치: 하루 등락률이 1%p 넘게 다른 날이 있다 (한쪽 가격이 틀렸을 가능성)
+ * 종가 수준 차이의 상한(%). 분배금 조정 방식 차이로 실제 생긴 최대가 0.69%(2026-12-24)라 그 두 배쯤으로 둔다.
+ * 이보다 크면 액면분할 미반영이나 작은 오류의 누적으로 보고 "불일치"로 적는다.
+ */
+export const LEVEL_LIMIT_PCT = 1.5;
+
+/**
+ * 두 출처의 종가 대조. 등락률은 "두 출처에 모두 있는 바로 앞 날"부터의 등락으로 비교한다.
+ * (한쪽에만 있는 날에서 연결을 끊으면 그 틈에 생긴 큰 차이를 놓친다)
  */
 export function crossCheck(a: DailyPoint[], b: DailyPoint[], recentFrom: string): CrossCheckResult {
   const bm = new Map(b.map((p) => [p.date, p.close]));
@@ -534,33 +546,148 @@ export function crossCheck(a: DailyPoint[], b: DailyPoint[], recentFrom: string)
   let returnMismatched = 0;
   let recentMismatched = 0;
   let maxDiff = 0;
-  let prevA: number | null = null;
-  let prevB: number | null = null;
+  let prev: { a: number; b: number } | null = null;
   for (const p of a) {
     const other = bm.get(p.date);
-    if (other === undefined) {
-      // 한쪽에만 있는 날을 건너뛰면 다음 날 등락이 이틀치가 되므로 연결을 끊는다
-      prevA = null;
-      prevB = null;
-      continue;
-    }
+    if (other === undefined) continue;
     compared += 1;
     const diff = Math.abs(p.close / other - 1) * 100;
     if (diff > maxDiff) maxDiff = diff;
     if (diff > MISMATCH_PCT) mismatched += 1;
-    if (prevA !== null && prevB !== null) {
-      const ra = (p.close / prevA - 1) * 100;
-      const rb = (other / prevB - 1) * 100;
+    if (prev !== null) {
+      const ra = (p.close / prev.a - 1) * 100;
+      const rb = (other / prev.b - 1) * 100;
       if (Math.abs(ra - rb) > RETURN_MISMATCH_PP) {
         returnMismatched += 1;
         if (p.date >= recentFrom) recentMismatched += 1;
       }
     }
-    prevA = p.close;
-    prevB = other;
+    prev = { a: p.close, b: other };
   }
-  const base = { compared, mismatched, maxDiffPct: compared ? maxDiff : null, returnMismatched, recentMismatched };
+  const lastChecked = a.length > 0 && bm.has(a[a.length - 1].date);
+  const base = { compared, mismatched, maxDiffPct: compared ? maxDiff : null, returnMismatched, recentMismatched, lastChecked };
   if (compared < 20) return { status: "대조 못 함", ...base };
-  const status: CheckStatus = returnMismatched > 0 ? "불일치" : mismatched > 0 ? "조정 차이" : "일치";
+  const status: CheckStatus = returnMismatched > 0 || maxDiff > LEVEL_LIMIT_PCT ? "불일치" : mismatched > 0 ? "조정 차이" : "일치";
   return { status, ...base };
+}
+
+/** from 이후 거래일 달력에는 있는데 이 시리즈에는 없는 날 (시리즈의 첫 날과 마지막 날 사이만 센다) */
+export function missingDays(calendar: string[], pts: DailyPoint[], from: string): string[] {
+  if (pts.length === 0) return [];
+  const have = new Set(pts.map((p) => p.date));
+  const first = pts[0].date;
+  const last = pts[pts.length - 1].date;
+  return calendar.filter((d) => d >= from && d >= first && d <= last && !have.has(d));
+}
+
+/** 하루 가격제한폭(±30%)을 넘게 움직인 날 — 자료 오류나 분할 미반영을 뜻한다. 반올림 여유로 30.5% 를 쓴다 */
+export function impossibleJumps(pts: DailyPoint[]): string[] {
+  const out: string[] = [];
+  for (let i = 1; i < pts.length; i++) {
+    if (Math.abs(pts[i].close / pts[i - 1].close - 1) * 100 > 30.5) out.push(pts[i].date);
+  }
+  return out;
+}
+
+/* ───────────────────────── 화면용 덧셈 값 (3개월·1년 최고) ───────────────────────── */
+
+/** 'YYYY-MM-DD' 에서 n 달 전 같은 날. 그 달에 없는 날이면 그 달 마지막 날 (5/31 의 3개월 전 = 2/28) */
+export function monthsBefore(day: string, n: number): string {
+  const y = Number(day.slice(0, 4));
+  const m = Number(day.slice(5, 7)) - 1 - n;
+  const d = Number(day.slice(8, 10));
+  const lastDay = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m, Math.min(d, lastDay))).toISOString().slice(0, 10);
+}
+
+export interface SeriesExtra {
+  /** 3개월 전 같은 날(이하 마지막 거래일) 종가 대비(%) */
+  ret3m: Num;
+  /** 최근 1년 일별 종가가 가장 높았던 날. 같으면 앞선 날. 자료가 1년에 못 미치면 null */
+  peakDate: string | null;
+  /** 그 최고 종가 대비 기준일 종가(%) */
+  fromPeak: Num;
+}
+
+export interface Extras {
+  /** 3개월 비교의 시작일(거래일) */
+  base3m: string | null;
+  byKey: Record<string, SeriesExtra>;
+}
+
+export function computeExtras(series: Record<string, DailyPoint[]>, calendarKey: string, asOf: string): Extras {
+  const cal = (series[calendarKey] ?? []).map((p) => p.date).filter((d) => d <= asOf);
+  const lastOnOrBefore = (limit: string): string | null => {
+    let ans: string | null = null;
+    for (const d of cal) {
+      if (d <= limit) ans = d;
+      else break;
+    }
+    return ans;
+  };
+  const base3m = lastOnOrBefore(monthsBefore(asOf, 3));
+  const yearFrom = monthsBefore(asOf, 12);
+  const byKey: Record<string, SeriesExtra> = {};
+  for (const [key, pts0] of Object.entries(series)) {
+    const pts = pts0.filter((p) => p.date <= asOf);
+    const last = pts[pts.length - 1];
+    if (!last || last.date !== asOf) {
+      byKey[key] = { ret3m: null, peakDate: null, fromPeak: null };
+      continue;
+    }
+    let base: Num = null;
+    let peak: DailyPoint | null = null;
+    for (const p of pts) {
+      if (base3m !== null && p.date <= base3m) base = p.close;
+      if (p.date > yearFrom && (peak === null || p.close > peak.close)) peak = p;
+    }
+    const fullYear = pts[0].date <= yearFrom;
+    byKey[key] = {
+      ret3m: pct(last.close, base),
+      peakDate: fullYear && peak ? peak.date : null,
+      fromPeak: fullYear && peak ? pct(last.close, peak.close) : null,
+    };
+  }
+  return { base3m, byKey };
+}
+
+/* ───────────────────────── 저장·갱신 규칙 ───────────────────────── */
+
+/** 그 주의 금요일까지 종가가 확정됐나 (금요일이 휴일이어도 금요일 저녁이면 끝난 주) */
+export function weekFinished(weekEnd: string, limit: string): boolean {
+  const friday = new Date(Date.parse(`${weekKey(weekEnd)}T00:00:00Z`) + 4 * 86400000).toISOString().slice(0, 10);
+  return limit >= friday;
+}
+
+/**
+ * 새 결과로 저장값을 바꿔도 되나. 나쁜 수집이 좋은 저장값을 덮지 않게 한다.
+ *  - 기준일이 이전보다 앞서면(뒤로 가면) 안 된다.
+ *  - 기준일이 같으면 문제가 더 많아졌을 때 바꾸지 않는다.
+ *  - 기준일이 새로우면 문제가 있어도 바꾼다(빠진 업종은 화면 위쪽에 알린다).
+ */
+export function shouldReplace(prev: { asOf: string; problems: number } | null, next: { asOf: string; problems: number }): boolean {
+  if (!prev) return true;
+  if (next.asOf < prev.asOf) return false;
+  if (next.asOf === prev.asOf) return next.problems <= prev.problems;
+  return true;
+}
+
+/**
+ * 마지막 수집 뒤로 지나간 평일 수집 횟수. 수집은 평일 16:30~17:29(KST)라 17:40 이 지나면 그날 몫이 끝난 것으로 본다.
+ * 휴장일에도 수집은 돌므로 연휴를 "멈춤"으로 오해하지 않는다.
+ */
+export function missedRuns(builtAt: Date, now: Date): number {
+  const DAY = 86400000;
+  const cut = (17 * 60 + 40) * 60000;
+  const kst = (d: Date) => d.getTime() + 9 * 3600000;
+  let n = 0;
+  const start = Math.floor(kst(builtAt) / DAY) * DAY;
+  for (let t = start; t + cut <= kst(now); t += DAY) {
+    const dow = new Date(t).getUTCDay();
+    if (dow === 0 || dow === 6) continue;
+    // 그날 16:30 뒤에 수집했으면 그날 몫은 한 것이다
+    if (kst(builtAt) >= t + (16 * 60 + 30) * 60000) continue;
+    n += 1;
+  }
+  return n;
 }

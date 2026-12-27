@@ -11,13 +11,15 @@
  * 4) 출발선부터의 긴 흐름(buildSinceChart)을 실제 코스피·코스닥 일별 종가(2024-09~2025-02)에 돌려,
  *    파이썬으로 따로 계산한 기대값(index-daily-…expected.json)과 대조한다.
  *
+ * 5) 2026-12-27 감사에서 나온 약점: 늦게 들어온 자료, 대조 규칙의 빈틈, 저장 규칙, 갱신 멈춤 판단, 3개월·1년 최고.
+ *
  * Node 22.18 이상(타입 제거 기본 지원)에서 .ts 를 바로 읽는다.
  * 외부 접속·Redis 를 쓰지 않는다. 실패하면 종료 코드 1.
  */
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildSinceChart, closedThrough, computeRotation, crossCheck, kstDate, parseSiseJson, toCoreInput, weekKey } from "../lib/rotation-core.ts";
+import { buildSinceChart, closedThrough, computeExtras, computeRotation, crossCheck, impossibleJumps, kstDate, missedRuns, missingDays, monthsBefore, parseSiseJson, shouldReplace, toCoreInput, weekFinished, weekKey } from "../lib/rotation-core.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const load = (f) => JSON.parse(readFileSync(join(here, "fixtures", f), "utf8"));
@@ -204,6 +206,93 @@ eq("긴 흐름 휴일 출발선", buildSinceChart(sinceSeries, "kospi", "2024-10
 const short = buildSinceChart({ kospi: ix.kospi.filter((p) => p.date >= "2024-11-04") }, "kospi", ixe.base, ixe.asOf, ["kospi"]);
 eq("긴 흐름 자료 부족 → 출발선 없음", short.base, null);
 eq("긴 흐름 자료 부족 → 점 없음", short.labels.length, 0);
+
+// ── 5) 2026-12-27 감사 보강 ──
+// 평일만 있는 가짜 달력
+const biz = (from, n) => {
+  const out = [];
+  for (let t = Date.parse(`${from}T00:00:00Z`); out.length < n; t += 86400000) {
+    const w = new Date(t).getUTCDay();
+    if (w !== 0 && w !== 6) out.push(new Date(t).toISOString().slice(0, 10));
+  }
+  return out;
+};
+const bd = biz("2023-01-02", 1000); // 약 46개월
+const pts = (f) => bd.map((date, i) => ({ date, close: f(i) }));
+const end = bd.at(-1);
+const K = pts((i) => 1000 + i);
+const S = pts((i) => (i < 900 ? 100 + i : 1000 - (i - 899)));
+// 늦게 들어온 자료는 0% 가 아니라 빈칸
+const late3 = S.slice(0, -3);
+const li = toCoreInput({ K, S, late3 }, "K", end);
+eq("보이는 달 수", li.months.length, 36);
+eq("최근 거래일 수", li.days.length, 60);
+eq("늦은 자료: 마지막 날 빈칸", li.recent.late3.at(-1), null);
+eq("늦은 자료: 있는 날은 그대로", li.recent.late3.at(-4), S.at(-4).close);
+eq("늦은 자료: 이번 달 빈칸", li.monthEnd.late3.at(-1), null);
+const lr = computeRotation(li, { baseKey: "S", marketKey: "K", targetKeys: ["late3"], indexKeys: ["K"], order: ["K", "S", "late3"] });
+const lrow = lr.rows.find((r) => r.key === "late3");
+eq("늦은 자료: 이번 주 빈칸", lrow.weekly.at(-1), null);
+eq("늦은 자료: 8주 빈칸", lrow.cum8w, null);
+eq("늦은 자료: 이번 달 등락 빈칸", lrow.mtd, null);
+eq("오른 곳에 지수 제외", lr.risers.some((r) => r.key === "K"), false);
+eq("주 8개", lr.weeks.length, 8);
+const ls = buildSinceChart({ K, late3 }, "K", bd[500], end, ["K", "late3"]);
+eq("늦은 자료: 긴 흐름 마지막 점 빈칸", ls.series[1].values.at(-1), null);
+// 판정 경계 (직접 만든 월말·일별 표)
+const mini = (tMonth, tDay) => {
+  const days = biz("2026-01-05", 45);
+  return computeRotation(
+    { months: ["2026-01", "2026-02", "2026-03"], monthEnd: { K: [1, 1, 1], B: [1, 3, 2], T: tMonth }, days, recent: { K: days.map(() => 1), B: days.map(() => 1), T: days.map(tDay) } },
+    { baseKey: "B", marketKey: "K", targetKeys: ["T"], indexKeys: ["K"], order: ["K", "B", "T"] }
+  );
+};
+eq("고점이 같은 달", mini([1, 3, 2], () => 1).verdicts[0].q1, "같은 달");
+eq("같은 값의 고점은 앞선 달", mini([3, 3, 2], () => 1).rows[2].peakIdx, 0);
+eq("8주 0% 는 올랐다고 하지 않음", mini([1, 3, 2], () => 1).verdicts[0].q2, "아니오");
+eq("0% 는 오른 곳이 아님", mini([1, 3, 2], () => 1).risers.length, 0);
+eq("두 주 연속이면 예", mini([1, 3, 2], (_, i) => (i < 35 ? 1 : i < 40 ? 1.1 : 1.2)).verdicts[0].q3, "예");
+eq("한 주면 아직 짧음", mini([1, 3, 2], (_, i) => (i < 40 ? 1 : 1.1)).verdicts[0].q3, "아직 짧음");
+// 대조 규칙의 빈틈
+const A25 = mk(25, (i) => 1000 + i);
+const noDay10 = (f) => mk(25, f).filter((_, i) => i !== 10);
+const split = crossCheck(A25, noDay10((i) => (i < 10 ? (1000 + i) * 2 : 1000 + i)), "2026-10-20");
+eq("대조: 빈 날 뒤에 숨은 분할", split.status, "불일치");
+const drift = crossCheck(A25, mk(25, (i) => (1000 + i) * Math.pow(1.009, i)), "2026-10-20");
+eq("대조: 조금씩 쌓인 차이", drift.status, "불일치");
+eq("대조: 등락 2%p 차이", crossCheck(A25, mk(25, (i) => (i === 24 ? (1000 + i) * 1.012 : 1000 + i)), "2026-10-20").status, "불일치");
+eq("대조: 마지막 날 있음", crossCheck(A25, A25, "2026-10-20").lastChecked, true);
+eq("대조: 마지막 날 없음", crossCheck(A25, A25.slice(0, -1), "2026-10-20").lastChecked, false);
+eq("빠진 거래일", missingDays(bd, K.filter((_, i) => i !== 980 && i !== 100), bd[950]).join(), bd[980]);
+eq("빠진 거래일: 상장 전·마지막 날 뒤는 세지 않음", missingDays(bd, K.slice(960, 990), bd[950]).length, 0);
+eq("가격제한폭 초과", impossibleJumps([{ date: "a", close: 100 }, { date: "b", close: 130 }, { date: "c", close: 65 }]).join(), "c");
+// 저장 규칙
+const st = (asOf, problems) => ({ asOf, problems });
+eq("저장: 처음", shouldReplace(null, st("2026-12-24", 9)), true);
+eq("저장: 뒤로 가면 거부", shouldReplace(st("2026-12-24", 0), st("2026-12-22", 0)), false);
+eq("저장: 같은 날 나빠지면 거부", shouldReplace(st("2026-12-24", 0), st("2026-12-24", 3)), false);
+eq("저장: 같은 날 같거나 나으면 허용", shouldReplace(st("2026-12-24", 3), st("2026-12-24", 3)), true);
+eq("저장: 새 날짜면 허용", shouldReplace(st("2026-12-24", 0), st("2026-12-28", 3)), true);
+// 주가 끝났나 (12/25 금요일은 휴장)
+eq("목요일 저녁: 진행 중", weekFinished("2026-12-24", "2026-12-24"), false);
+eq("휴장인 금요일 저녁: 끝남", weekFinished("2026-12-24", "2026-12-25"), true);
+// 갱신 멈춤
+eq("멈춤: 금 저녁 수집 → 월 16:00", missedRuns(kst("2026-12-25T17:12:00"), kst("2026-12-28T16:00:00")), 0);
+eq("멈춤: 금 저녁 수집 → 월 18:00", missedRuns(kst("2026-12-25T17:12:00"), kst("2026-12-28T18:00:00")), 1);
+eq("멈춤: 금 저녁 수집 → 화 18:00", missedRuns(kst("2026-12-25T17:12:00"), kst("2026-12-29T18:00:00")), 2);
+eq("멈춤: 낮에 수집 → 그날 18:00", missedRuns(kst("2026-12-28T10:00:00"), kst("2026-12-28T18:00:00")), 1);
+// 3개월·1년 최고
+eq("3개월 전 말일", monthsBefore("2026-05-31", 3), "2026-02-28");
+eq("3개월 전 해 넘김", monthsBefore("2027-01-04", 3), "2026-10-04");
+eq("12개월 전", monthsBefore("2026-12-24", 12), "2025-12-24");
+const xt = computeExtras({ K, S, late3, fresh: S.slice(-100) }, "K", end);
+const b3 = bd.filter((d) => d <= monthsBefore(end, 3)).at(-1);
+eq("3개월 시작일", xt.base3m, b3);
+eq("3개월 등락", xt.byKey.K.ret3m, (K.at(-1).close / K[bd.indexOf(b3)].close - 1) * 100);
+eq("1년 최고일", xt.byKey.S.peakDate, bd[899]);
+eq("1년 최고 대비", xt.byKey.S.fromPeak, (S.at(-1).close / S[899].close - 1) * 100);
+eq("상장 1년 미만은 최고 없음", xt.byKey.fresh.peakDate, null);
+eq("늦은 자료는 3개월 없음", xt.byKey.late3.ret3m, null);
 
 if (fails.length) {
   console.error(`실패 ${fails.length}건 / 확인 ${checks}건`);

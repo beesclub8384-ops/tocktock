@@ -339,12 +339,16 @@ Cron(8개): refresh-credit(평일 01:00 UTC), virtual-trading-scan(평일 07:00)
 
 사이드바 위젯: 성장성점수, VIX, USD/KRW, 달러인덱스, 미국10년물, 국제유가
 
-업종별 주가 흐름(/sector-flow, 예전 /rotation 은 이쪽으로 이동): 업종 20개의 몇 달 흐름을 사실만 보여 주는 화면(판단은 보는 사람이). 순환매(반도체↔조선·방산) 확인은 아래쪽 "보는 법 예시"로만 둔다. 섹터별 현황(/sectors)은 오늘 하루 전광판, 이 화면은 몇 달 흐름. cron `/api/cron/rotation`(평일 07:30 UTC = 16:30 KST, Redis 키 `rotation:data`).
-- 계산 규칙은 `lib/rotation-core.ts`(순수 함수), 수집은 `lib/rotation.ts`(네이버 일별 시세가 주, 야후로 날짜별 대조, ETF 를 못 받으면 대표 종목으로 대신).
+업종별 주가 흐름(/sector-flow, 예전 /rotation 은 이쪽으로 이동): 업종 20개의 몇 달 흐름을 사실만 보여 주는 화면(판단은 보는 사람이). 순환매(반도체↔조선·방산) 이야기는 아래쪽 접힌 "보는 법 예시"로만 두고 충족·미충족 같은 판정은 붙이지 않는다(2026-12-27). 섹터별 현황(/sectors)은 오늘 하루 전광판, 이 화면은 몇 달 흐름. cron `/api/cron/rotation`(평일 07:30 UTC = 16:30 KST, Redis 키 `rotation:data`).
+- 계산 규칙은 `lib/rotation-core.ts`(순수 함수), 수집은 `lib/rotation.ts`(네이버 일별 시세가 주, 야후로 날짜별 대조. 순서: 같은 ETF 의 네이버 → 같은 ETF 의 야후 → 대표 종목).
 - 계산 규칙을 바꾸면 `node scripts/verify-rotation.mjs` 를 반드시 돌린다(2026-11-26 기준 자료와 따로 계산한 기대값 대조). 기대값도 같이 다시 만든다.
 - 업종 목록은 `lib/rotation.ts` 의 ROTATION_SERIES. 고르는 기준(최근 3년 주도 업종 + 시총 큰 업종, 20개 안팎)도 거기 주석에 있다.
+- 늦게 들어온 자료는 앞 값으로 채우지 않는다(채우면 "0% 변동"으로 보인다). 빈칸과 위쪽 알림으로 보여 준다.
+- 저장은 `shouldReplace` 를 통과해야 한다(기준일이 뒤로 가거나, 같은 날인데 문제가 늘면 저장하지 않음). 저장 형식을 바꾸면 ROTATION_VERSION 을 올리고 `isUsableSnapshot` 도 고친다. 저장값이 없을 때만 화면이 자물쇠(`rotation:lock`)를 잡고 한 번 수집한다.
+- 화면: `flow-board.tsx`(순위·업종 하나 보기·차트 고르기), `overlay-chart.tsx`, `flow-tables.tsx`(전체 숫자표), 표시 규칙은 `format.ts`. 숫자 계산은 `page.tsx` 와 lib 에서 끝낸다.
+- 화면 확인용: `ROTATION_LOCAL_FILE=결과.json npm run dev` (Vercel 에서는 무시된다).
 - 15:40 KST 전에는 당일 값을 쓰지 않는다(장중 값을 종가처럼 쓰지 않기 위해).
-- 긴 흐름 차트의 0%(출발선)는 `lib/rotation.ts` 의 FLOW_BASE_DATE(2024-10-31)로 고정한다. 고른 근거(거래대금·예탁금·하루 등락 크기가 함께 가장 낮았던 달의 마지막 거래일)는 그 상수 주석에 있다. 날짜를 바꾸면 화면(`app/sector-flow/page.tsx`)의 "왜 이 날이 0%인가요" 설명도 같이 고친다.
+- 긴 흐름 차트의 0%(출발선)는 `lib/rotation.ts` 의 FLOW_BASE_DATE(2024-10-31)로 고정한다. 고른 근거(거래대금·예탁금·하루 등락 크기가 함께 가장 낮았던 달의 마지막 거래일)는 그 상수 주석에 있다. 날짜를 바꾸면 화면(`app/sector-flow/page.tsx`)의 "왜 ○○부터인가요" 설명도 같이 고친다.
 - 네이버 siseJson 의 ETF 종가는 분배금 반영 수정주가다. 야후와 대조할 때는 `close` 가 아니라 `adjclose` 와 비교한다(2026-11-27 미리보기에서 확인).
 
 ---

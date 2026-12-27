@@ -22,8 +22,8 @@ export function TradingViewButton() {
     return () => observer.disconnect();
   }, []);
 
-  // 추세선 매수가 화면에서는 차트와 가격을 가려서 띄우지 않는다
-  if (pathname?.startsWith("/trend-buy")) return null;
+  // 추세선 매수가·업종별 주가 흐름 화면에서는 차트와 표를 가려서 띄우지 않는다
+  if (pathname?.startsWith("/trend-buy") || pathname?.startsWith("/sector-flow")) return null;
 
   return (
     <>

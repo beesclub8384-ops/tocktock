@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 const INVESTMENT_QUOTES: { quote: string; author: string }[] = [
   // 워런 버핏 (Warren Buffett) — 20개
@@ -117,10 +117,15 @@ const INVESTMENT_QUOTES: { quote: string; author: string }[] = [
 ];
 
 export function InvestmentQuoteBanner() {
-  const [{ quote, author }] = useState(
-    () =>
-      INVESTMENT_QUOTES[Math.floor(Math.random() * INVESTMENT_QUOTES.length)],
-  );
+  // 서버와 브라우저가 서로 다른 명언을 고르면 React 가 화면 전체를 다시 그린다(hydration 오류).
+  // 그래서 처음에는 둘 다 첫 명언으로 그리고, 화면이 뜬 뒤에 무작위로 바꾼다.
+  const [{ quote, author }, setPicked] = useState(INVESTMENT_QUOTES[0]);
+  useEffect(() => {
+    const id = requestAnimationFrame(() =>
+      setPicked(INVESTMENT_QUOTES[Math.floor(Math.random() * INVESTMENT_QUOTES.length)]),
+    );
+    return () => cancelAnimationFrame(id);
+  }, []);
 
   return (
     <div className="w-full border-b border-border/30 bg-muted/30">
