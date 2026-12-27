@@ -17,7 +17,7 @@ type Sort = "gap" | "cap" | "name";
 const FILTERS: { id: Filter; label: string }[] = [
   { id: "all", label: "전체" },
   { id: "near", label: "10% 이내" },
-  { id: "below1", label: "1차 아래" },
+  { id: "below1", label: "1차와 2차 사이" },
   { id: "below2", label: "2차 아래" },
   { id: "wait", label: "아직 멂" },
   { id: "hold", label: "매수선 없음" },
@@ -109,7 +109,7 @@ export function StockTable({ rows }: { rows: TrendBuyRow[] }) {
       {q ? (
         <p className="mt-3 text-sm text-muted-foreground">한국·미국 전체에서 찾은 종목 {list.length.toLocaleString()}개</p>
       ) : (
-        <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
+        <div className="mt-3 flex flex-wrap gap-2">
           {FILTERS.map((f) => (
             <button
               key={f.id}
@@ -127,13 +127,13 @@ export function StockTable({ rows }: { rows: TrendBuyRow[] }) {
         </div>
       )}
 
-      <table className="mt-4 w-full table-fixed text-sm tabular-nums">
+      <table className="mt-4 w-full table-fixed text-[13px] tabular-nums sm:text-sm">
         <colgroup>
-          <col className="w-[34%] sm:w-[30%]" />
-          <col className="w-[22%] sm:w-[16%]" />
-          <col className="w-[22%] sm:w-[16%]" />
+          <col className="w-[31%] sm:w-[30%]" />
+          <col className="w-[24%] sm:w-[16%]" />
+          <col className="w-[24%] sm:w-[16%]" />
           <col className="hidden sm:table-column sm:w-[16%]" />
-          <col className="w-[22%] sm:w-[22%]" />
+          <col className="w-[21%] sm:w-[22%]" />
         </colgroup>
         <thead>
           <tr className="border-b border-border text-right text-xs text-muted-foreground">
@@ -141,7 +141,7 @@ export function StockTable({ rows }: { rows: TrendBuyRow[] }) {
             <th className="py-2 font-normal">종가</th>
             <th className="py-2 font-normal">1차</th>
             <th className="hidden py-2 font-normal sm:table-cell">2차</th>
-            <th className="py-2 font-normal">1차까지</th>
+            <th className="py-2 font-normal">1차보다</th>
           </tr>
         </thead>
         <tbody>
@@ -157,17 +157,17 @@ export function StockTable({ rows }: { rows: TrendBuyRow[] }) {
                     </span>
                   </Link>
                 </td>
-                <td className="py-2.5">{formatPrice(r[3], r[2])}</td>
+                <td className="whitespace-nowrap py-2.5">{formatPrice(r[3], r[2])}</td>
                 {g === null ? (
                   <td className="py-2.5 text-muted-foreground" colSpan={3}>
                     {r[6] ? HOLD_LABEL[r[6]] : "–"}
                   </td>
                 ) : (
                   <>
-                    <td className="py-2.5 font-semibold">{formatPrice(r[7], r[2])}</td>
+                    <td className="whitespace-nowrap py-2.5 font-semibold">{formatPrice(r[7], r[2])}</td>
                     <td className="hidden py-2.5 sm:table-cell">{formatPrice(r[8], r[2])}</td>
                     <td className="py-2.5">
-                      {g > 0 ? `${g.toFixed(0)}% 위` : `${Math.abs(g).toFixed(0)}% 아래`}
+                      {Math.abs(g) < 0.5 ? "거의 닿음" : g > 0 ? `${g.toFixed(0)}% 위` : `${Math.abs(g).toFixed(0)}% 아래`}
                       <span className="hidden text-xs text-muted-foreground sm:block">{r[9] ? STATE_LABEL[r[9]] : ""}</span>
                     </td>
                   </>

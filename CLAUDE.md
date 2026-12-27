@@ -331,7 +331,7 @@ Next.js 가 브라우저 번들에 값을 그대로 심는다 — 사이트를 �
 
 ## 📋 구현된 페이지 및 기능
 
-페이지: /(→ /sectors 로 이동), /news, /economics, /economics/[slug], /calendar, /credit, /daytrading, /foreign-ownership, /futures-trading, /global-indicators, /inflation, /investor-flow, /ken-fisher, /ken-fisher/dcf-calculator, /ken-fisher/earnings-yield-vs-bond, /ken-fisher/korea-market, /liquidity/us, /liquidity/us/backtest, /liquidity/global, /market/tradevalue, /reports, /reports/login, /sectors, /sectors/history, /sectors/history/[sector], /sectors-us, /stock/[symbol], /superinvestor, /virtual-trading, /ai-trading, /observatory, /observatory/[section], /observatory/{지표 20개 — lib/observatory-catalog.ts}
+페이지: /(→ /sectors 로 이동), /news, /economics, /economics/[slug], /calendar, /credit, /daytrading, /foreign-ownership, /futures-trading, /global-indicators, /inflation, /investor-flow, /ken-fisher, /ken-fisher/dcf-calculator, /ken-fisher/earnings-yield-vs-bond, /ken-fisher/korea-market, /liquidity/us, /liquidity/us/backtest, /liquidity/global, /market/tradevalue, /reports, /reports/login, /sectors, /sectors/history, /sectors/history/[sector], /sectors-us, /stock/[symbol], /superinvestor, /trend-buy, /trend-buy/[symbol], /virtual-trading, /ai-trading, /observatory, /observatory/[section], /observatory/{지표 20개 — lib/observatory-catalog.ts}
 
 API(31개): /api/stock/[symbol]/quote|chart|trendlines|growth-score|search, /api/usd-krw, /api/oil-prices, /api/credit-balance|overheat|vs-index, /api/money-flow-data|analysis, /api/treasury-auction|bill-history, /api/global-indicators, /api/foreign-ownership, /api/liquidity/us|backtest, /api/market-events, /api/ai-trading, /api/virtual-trading
 
@@ -357,6 +357,15 @@ Cron(8개): refresh-credit(평일 01:00 UTC), virtual-trading-scan(평일 07:00)
 - 판정 규칙(`lib/ant-trend/summary-core.ts`, 순수 함수): 행동 = 최근 5거래일 코스피+코스닥 개인 순매수 합의 부호, 말 = 긍정 개수 vs 부정 개수(빼기는 세지 않음). 빠진 날은 0으로 채우지 않고 판정 보류. 규칙을 바꾸면 `npx tsx scripts/verify-ant-trend.ts` 를 돌린다.
 - ⏸ AI 멈춤 스위치: `lib/ant-trend/classify.ts` 의 `AI_PAUSED`(2026-11-29 true, 태양님 요청). true 면 Claude 를 부르지 않는다(분류·박종훈 영상 판정 모두). 수집은 계속되고 분류 안 된 댓글은 쌓인다. 다시 켜기 전에 종토방 300개 한도 문제(하이닉스·삼성은 하루 중 몇 시간치만 들어옴)부터 해결할 것.
 - 주간 검사(/ant-trend/review): 매주 50개 무작위 표본을 사람이 확인. `/reports` 와 같은 비밀번호 쿠키로 막는다(proxy.ts).
+
+---
+
+추세선 매수가(/trend-buy, /trend-buy/[symbol]): 한국 보통주 전체 + 미국 약 520종목에 추세선을 긋고 1차·2차 매수선을 보여 주는 화면(2026-12-27).
+- 계산·저장은 GitHub Actions `.github/workflows/trend-buy.yml`(월~토 18:17 KST) → `scripts/trend-buy/build.py`. Vercel cron 이 아니다. Redis 키 `trend-buy:list`(목록), `trend-buy:detail`(해시, 종목별).
+- 규칙은 `scripts/trend-buy/core.py` 맨 위 설명이 기준이고 모든 종목에 똑같이 적용한다. 회사가 바뀐 종목만 MANUAL_START 에 근거와 함께 넣는다(JYP).
+- 규칙을 바꾸면 `scripts/trend-buy/backtest.py` 를 다시 돌려 `data/trend-buy/backtest-summary.json` 을 갱신한다(화면 숫자가 여기서 온다). 비교 기준은 "같은 달 같은 나라 종목"이다. "같은 종목 아무 날"과 비교하면 가짜 주가에서도 우위가 나온다.
+- 종목별 매수 가격이라 `/reports` 와 같은 비밀번호로 막아 둔다(proxy.ts). 일반 공개는 법률 확인 뒤 태양님이 결정한다. 임의로 풀지 말 것.
+- 화면 확인용: `TREND_BUY_LOCAL_FILE=결과.json npm run dev` (build.py --no-redis --out 결과.json). Vercel 에서는 무시된다.
 
 ---
 

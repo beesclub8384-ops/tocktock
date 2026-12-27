@@ -5,9 +5,11 @@
 필요한 환경변수: UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN (--no-redis 면 필요 없음)
 
 조용한 실패 막기
- - 가격을 받은 종목이 85% 미만이면 저장하지 않고 실패로 끝낸다(워크플로가 빨간색이 된다). 화면에는 앞선 날짜 값이 남고 날짜가 보인다.
- - 한국 종목은 네이버 일별 종가와 같은 날짜로 대조한다. 1% 넘게 다르면 그 종목은 "가격 확인 중"으로 보류한다.
-   네이버를 못 받으면 대조한 개수를 meta.checked 에 그대로 남긴다(대조한 척하지 않는다).
+ - 한국·미국 어느 한쪽이라도 가격을 받은 종목이 85% 미만이면 저장하지 않고 실패로 끝낸다(워크플로가 빨간색이 된다).
+   화면에는 앞선 날짜 값이 남고, 종가 날짜가 오래되면 화면이 알린다.
+ - 한국 종목은 네이버 일별 종가와 대조한다. 마지막 날이 1% 넘게 다르면 "가격 확인 중"으로 보류한다.
+   대조한 개수(meta.checked)가 한국 종목의 80% 미만이면 워크플로 경고를 남기고 화면에도 대조하지 못했다고 적는다.
+ - 네이버의 마지막 거래일보다 야후가 늦으면 meta.lagged 에 남긴다.
 """
 import argparse, csv, json, os, re, sys, time
 from collections import Counter
@@ -20,13 +22,16 @@ import core
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36", "Accept-Language": "ko-KR,ko;q=0.9"}
 KST = timezone(timedelta(hours=9))
+US_ETF = {"SPY", "QQQ", "VOO", "SOXX", "ARKK"}
 KEY_LIST, KEY_DETAIL = "trend-buy:list", "trend-buy:detail"
 
 def is_common(n):
     """보통주만 (lib/stock-universe.ts 의 isRegularStock 과 같은 뜻. '메리츠금융지주'처럼 이름 중간의 '리츠'는 남긴다)"""
     if re.search(r"ETF|ETN|REIT", n, re.I) or re.search(r"리츠$", n) or "스팩" in n: return False
-    if re.match(r"^(맥쿼리|KB발해)인프라", n) or re.search(r"우[A-C]?$", n) and n not in ("미래에셋대우", "연우", "대우", "신우", "동우", "선우"): return False
-    return True
+    if re.match(r"^(맥쿼리|KB발해)인프라", n): return False
+    # lib/stock-universe.ts 의 ETF_BRAND_RE 와 같은 목록
+    if re.match(r"^(KODEX|TIGER|KBSTAR|ACE|ARIRANG|HANARO|SOL|KOSEF|KINDEX|TIMEFOLIO|PLUS|FOCUS|WOORI|BNK|RISE|KIWOOM|KoAct|WON|HK|1Q|TIME|DAISHIN\d+|UNICORN|TRUSTON|VITA|에셋플러스|마이다스|더제이|파워|마이티|히어로)\s", n): return False
+    return True   # 우선주는 이름('우')이 아니라 코드 끝자리(보통주 = 0)로 가린다. 성우·이오플로우 같은 보통주가 빠지지 않게
 
 def naver_list():
     """현재 상장 목록과 시가총액(원). 실패하면 빈 목록"""
@@ -39,7 +44,7 @@ def naver_list():
             for s in j.get("stocks") or []:
                 c, n = s.get("itemCode"), s.get("stockName")
                 # 끝자리 0 = 보통주. 우선주 이름 규칙에만 기대지 않는다
-                if c and n and re.fullmatch(r"[0-9A-Z]{5}0", c) and s.get("stockEndType", "stock") == "stock" and is_common(n):
+                if c and n and re.fullmatch(r"[0-9A-Z]{5}0", c) and str(s.get("stockEndType") or "stock").lower() not in ("etf", "etn", "elw", "reits") and is_common(n):
                     out.append(dict(symbol=c + sfx, name=n, market=mk, cap=float(str(s.get("marketValueRaw") or 0).replace(",", "") or 0)))
             page += 1
     return out
@@ -47,8 +52,8 @@ def naver_list():
 def universe():
     S = json.load(open(os.path.join(ROOT, "data", "stock-names.json"), encoding="utf-8"))
     ko = json.load(open(os.path.join(ROOT, "data", "us-stock-names-ko.json"), encoding="utf-8"))
-    us = [dict(symbol=x["symbol"], name=ko.get(x["symbol"]) or x.get("nameEn") or x["symbol"], market="US", cap=None) for x in S if x["market"] not in ("KOSPI", "KOSDAQ")]
-    us = list({x["symbol"]: x for x in us}.values())
+    us = [dict(symbol=x["symbol"], name=ko.get(x["symbol"]) or x.get("nameEn") or x["symbol"], market="US", cap=None) for x in S if x["market"] not in ("KOSPI", "KOSDAQ") and x["symbol"] not in US_ETF]
+    us = list({x["symbol"].replace(".", "-"): x for x in reversed(us)}.values())   # BRK.B 와 BRK-B 는 같은 종목
     try:
         kr = naver_list(); src = "naver"
         if len(kr) < 2000: raise RuntimeError(f"목록이 {len(kr)}개뿐")
@@ -95,9 +100,14 @@ def calc(a):
 def sig(x, n=7): return None if x is None else float(f"{x:.{n}g}")
 
 def redis_cmd(cmd):
-    r = requests.post(os.environ["UPSTASH_REDIS_REST_URL"], headers={"Authorization": "Bearer " + os.environ["UPSTASH_REDIS_REST_TOKEN"]}, data=json.dumps(cmd, ensure_ascii=False).encode(), timeout=60)
-    if r.status_code != 200 or "error" in r.json(): raise RuntimeError(f"Redis 실패 {r.status_code} {r.text[:200]}")
-    return r.json()["result"]
+    for k in range(4):   # 여기 쓰는 명령은 모두 여러 번 보내도 결과가 같다
+        try:
+            r = requests.post(os.environ["UPSTASH_REDIS_REST_URL"], headers={"Authorization": "Bearer " + os.environ["UPSTASH_REDIS_REST_TOKEN"]}, data=json.dumps(cmd, ensure_ascii=False).encode(), timeout=60)
+            if r.status_code == 200 and "result" in r.json(): return r.json()["result"]
+            why = f"{r.status_code} {r.text[:200]}"
+        except requests.RequestException as e: why = type(e).__name__
+        time.sleep(3 * (k + 1))
+    raise RuntimeError(f"Redis 실패 {cmd[0]}: {why}")
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--out"); ap.add_argument("--px"); ap.add_argument("--no-redis", action="store_true"); A = ap.parse_args()
@@ -111,16 +121,22 @@ def main():
     else:
         with ThreadPoolExecutor(12) as z: P = list(z.map(lambda u: yahoo(u["symbol"]), U))
     got = [(u, p) for u, p in zip(U, P) if p and len(p[0]) > 0]; print("가격", len(got), round(time.time() - t0), "초")
-    if len(got) < .85 * len(U): sys.exit(f"가격을 받은 종목이 {len(got)}/{len(U)}개뿐이라 저장하지 않습니다")
+    for nm, f in (("한국", lambda u: u["market"] != "US"), ("미국", lambda u: u["market"] == "US")):
+        a, b = sum(f(u) for u, _ in got), sum(f(u) for u in U)
+        if a < .85 * b: sys.exit(f"{nm} 가격을 받은 종목이 {a}/{b}개뿐이라 저장하지 않습니다")
+    miss = sorted({u["symbol"] for u in U} - {u["symbol"] for u, _ in got}); print("가격 없음", len(miss), miss[:80])
     kr = [u for u, _ in got if u["market"] != "US"]
     nv = {}
     if not A.px:
         with ThreadPoolExecutor(12) as z: nv = {u["symbol"]: c for u, c in zip(kr, z.map(lambda u: naver_close(u["symbol"]), kr)) if c}
     with ProcessPoolExecutor() as z: R = list(z.map(calc, [(u, p, today) for u, p in got], chunksize=16))
-    rows, detail, err, checked, bad = [], {}, [], 0, []
+    rows, detail, err, checked, bad, lagged, frozen = [], {}, [], 0, [], 0, Counter()
     for (u, p), r in zip(got, R):
         if "error" in r: err.append((u["symbol"], r["error"])); continue
-        c = (nv.get(u["symbol"]) or {}).get(r["date"])
+        N = nv.get(u["symbol"]) or {}; c = N.get(r["date"])
+        if N and max(N) > r["date"]: lagged += 1
+        for dd, vv in zip(p[0][-15:-1], p[1][-15:-1]):
+            if dd in N and abs(vv / N[dd] - 1) > .01: frozen[dd] += 1
         if c:
             checked += 1
             if abs(r["price"] / c - 1) > .01: bad.append((u["symbol"], r["price"], c)); r["hold"] = "mismatch"
@@ -135,15 +151,19 @@ def main():
     if checked > 500 and len(bad) > .05 * checked: sys.exit(f"네이버와 다른 종목이 {len(bad)}/{checked}개라 저장하지 않습니다: {bad[:5]}")
     kd = Counter(r[4] for r in rows if r[2] != "US").most_common(1); ud = Counter(r[4] for r in rows if r[2] == "US").most_common(1)
     meta = dict(updatedAt=datetime.now(timezone.utc).isoformat(timespec="seconds"), krDate=kd[0][0] if kd else None, usDate=ud[0][0] if ud else None, universe=len(U), priced=len(got), listSource=src,
-                checked=checked, mismatched=len(bad), errors=len(err), holds=dict(Counter(r[6] for r in rows if r[6])), states=dict(Counter(r[9] for r in rows if r[9])))
-    print(json.dumps(meta, ensure_ascii=False)); print("다름", bad[:10]); print("오류", err[:5])
+                checked=checked, krPriced=len(kr), mismatched=len(bad), lagged=lagged, unpriced=len(miss), errors=len(err), holds=dict(Counter(r[6] for r in rows if r[6])), states=dict(Counter(r[9] for r in rows if r[9])))
+    print(json.dumps(meta, ensure_ascii=False)); print("마지막 날 다름", len(bad), bad[:10]); print("지난 날짜 중 다른 값", dict(frozen)); print("오류", err[:5])
     if A.out: json.dump(dict(list=dict(meta=meta, rows=rows), detail=detail), open(A.out, "w"), ensure_ascii=False)
     if not A.no_redis:
         it = [(k, json.dumps(v, ensure_ascii=False)) for k, v in detail.items()]
         for i in range(0, len(it), 150): redis_cmd(["HSET", KEY_DETAIL] + [z for kv in it[i:i+150] for z in kv])
         redis_cmd(["SET", KEY_LIST, json.dumps(dict(meta=meta, rows=rows), ensure_ascii=False)])   # 목록은 상세가 다 들어간 뒤 마지막에 바꾼다
         back = json.loads(redis_cmd(["GET", KEY_LIST])); assert len(back["rows"]) == len(rows) and int(redis_cmd(["HLEN", KEY_DETAIL])) >= len(detail)
-        print("Redis 저장 확인", len(rows))
+        old = [k for k in redis_cmd(["HKEYS", KEY_DETAIL]) if k not in detail]   # 목록에서 빠진 종목의 상세가 주소로 열리지 않게
+        for i in range(0, len(old), 500): redis_cmd(["HDEL", KEY_DETAIL] + old[i:i+500])
+        print("Redis 저장 확인", len(rows), "지난 종목 정리", len(old))
+    if not A.px and checked < .8 * len(kr): print(f"::warning::네이버 대조가 {checked}/{len(kr)}개뿐입니다")
+    if lagged > .2 * max(1, len(kr)): print(f"::warning::야후가 네이버보다 늦은 종목이 {lagged}개입니다")
     print("끝", round(time.time() - t0), "초")
 
 if __name__ == "__main__": main()

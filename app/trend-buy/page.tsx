@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "추세선 매수가 - TockTock",
-  description: "종목마다 상장 뒤 전체 흐름으로 추세선을 긋고, 과거 저점 자리로 매수선을 계산합니다.",
+  description: "종목마다 오랜 흐름으로 추세선을 긋고, 과거 저점 자리로 매수선을 계산합니다.",
   robots: { index: false, follow: false },
 };
 

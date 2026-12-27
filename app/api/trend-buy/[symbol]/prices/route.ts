@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { isTrendBuySymbol } from "@/lib/trend-buy";
+import { parseTrendBuySymbol } from "@/lib/trend-buy";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -16,8 +16,8 @@ interface YahooChart {
 
 /** 차트용 일별 종가 [날짜, 종가][] — 야후, 분할 반영. 비밀번호는 proxy.ts 가 확인한다 */
 export async function GET(_req: Request, { params }: { params: Promise<{ symbol: string }> }) {
-  const symbol = decodeURIComponent((await params).symbol).toUpperCase();
-  if (!isTrendBuySymbol(symbol)) return NextResponse.json({ error: "종목 기호가 올바르지 않습니다" }, { status: 400 });
+  const symbol = parseTrendBuySymbol((await params).symbol);
+  if (!symbol) return NextResponse.json({ error: "종목 기호가 올바르지 않습니다" }, { status: 400 });
   const yahoo = /\.(KS|KQ)$/.test(symbol) ? symbol : symbol.replace(".", "-");
   try {
     const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahoo)}?period1=0&period2=${Math.floor(Date.now() / 1000)}&interval=1d`;

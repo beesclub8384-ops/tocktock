@@ -49,12 +49,13 @@ export function TrendChart({ detail }: { detail: TrendBuyDetail }) {
     const ac = new AbortController();
     fetch(`/api/trend-buy/${encodeURIComponent(detail.symbol)}/prices`, { signal: ac.signal })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((j: { prices: [string, number][] }) => setPrices(j.prices.filter((p) => p[0] >= detail.start)))
+      // 계산에 쓴 마지막 종가까지만 그린다 (장중 가격이 종가처럼 보이지 않게)
+      .then((j: { prices: [string, number][] }) => setPrices(j.prices.filter((p) => p[0] >= detail.start && p[0] <= detail.date)))
       .catch((e: Error) => {
         if (e.name !== "AbortError") setFailed(true);
       });
     return () => ac.abort();
-  }, [detail.symbol, detail.start]);
+  }, [detail.symbol, detail.start, detail.date]);
 
   useEffect(() => {
     const el = boxRef.current;
@@ -221,7 +222,9 @@ export function TrendChart({ detail }: { detail: TrendBuyDetail }) {
         )}
       </div>
       <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-        세로축은 비율 눈금(로그)입니다. 회색 칸은 선을 앞으로 늘린 구간입니다. ● 과거 저점, ○ 1년 안에 더 내려간 저점.
+        세로축은 비율 눈금(로그)입니다.
+        {detail.a !== undefined && " 회색 칸은 선을 앞으로 늘린 구간입니다."}
+        {detail.lows.length > 0 && " ● 과거 저점, ○ 1년 안에 더 내려간 저점."}
         {detail.hold === "downtrend" && " 가는 파란 선은 내려가고 있는 중심선입니다."}
       </p>
     </section>

@@ -5,14 +5,17 @@
 규칙은 모든 종목에 똑같이 적용하고 종목별로 손대지 않는다. 바꾸면 verify.py 를 다시 돌린다.
 
  0) 자료 다듬기(trim): 아래 일이 있었으면 그 뒤 자료만 쓴다.
-    - 가격제한폭을 넘는 하루 변동(한국 종목): 감자·병합·분할 재상장 등으로 옛 가격과 이어지지 않는 자리
-    - 20거래일 이상 이어진 거래정지: 합병·감자·회사 변경이 많은 자리
+    - 하루에 나올 수 없는 변동: 한국은 가격제한폭 초과, 미국은 +100% 또는 -60% 초과.
+      감자·병합·분사·재상장으로 옛 가격과 이어지지 않는 자리다. 야후가 종가를 하루 멈췄다가
+      이틀치를 한꺼번에 반영하는 일이 있어, 직전 종가가 거래량이 있는데도 그대로면 이틀치 제한폭으로 본다
+    - 60거래일 이상 이어진 거래정지: 합병·감자·회사 변경이 많은 자리
     - MANUAL_START: 자동으로 못 거르는 회사 변경(근거를 옆에 적는다)
  1) 중심선 = ln(종가)를 시간에 대해 그은 50% 분위수 직선, 하단선 = 5% 분위수 직선
  2) 과거 저점: 1년(252거래일) 최저 종가를 새로 쓰거나 직전 확인 뒤 고점보다 40% 내려오면 후보,
     후보 기간 최저 종가에서 ln 상승이 (최근 1년 월변동성 x 2) 이상이면 그 최저 종가를 저점으로 확인
  3) 저점 자리 비율 k = 확인된 저점마다 (저점 종가 / 저점 날 전까지 자료로 그은 중심선)의 가운데 값. 최대 1
  4) 저점 자리선 = 중심선 x k. 1차 매수선 = 저점 자리선과 하단선 중 높은 쪽, 2차 = 낮은 쪽
+ 5) 종가가 1차 매수선의 절반보다 낮으면 추세에서 벗어난 것으로 보고 매수선을 내지 않는다(offtrend)
 가격 단위는 원(한국) / 달러(미국), 분할 반영 종가, 배당 미반영.
 """
 import numpy as np
@@ -24,7 +27,8 @@ MIN_CENTER = 504      # 저점 날 중심선을 그을 최소 거래일(2년)
 MIN_LOWS = 3
 DROP = 0.40
 K_VOL = 2.0
-HALT_RUN = 20
+HALT_RUN = 60
+OFF = 0.5
 NEAR = 0.10           # 1차 매수선 위 10% 이내 = 가까움
 
 # 자동으로 거를 수 없는 회사 변경. 근거 없이 추가하지 않는다.
@@ -61,34 +65,41 @@ def qline(t, y, q, start=None, iters=3000):
 
 
 def day_limit(market, day):
-    """한국 하루 가격제한폭. 미국은 제한이 없어 None"""
-    if market not in ("KOSPI", "KOSDAQ"): return None
+    """한국 하루 가격제한폭"""
     if day >= "2015-06-15": return 0.30
     if market == "KOSDAQ" and day < "2005-03-28": return 0.12
     return 0.15
 
 
-def trim(symbol, market, days, close, vol):
-    """(시작 위치, 이유, 이유가 된 날짜)"""
-    start, why, when = 0, None, None
+def events(symbol, market, days, close, vol):
+    """옛 자료와 끊어야 하는 자리 [(시작 위치, 이유, 날짜)] — 날짜 순. 각 자리는 그날까지의 자료만으로 정해진다"""
+    out = []
     r = close[1:] / close[:-1] - 1
     if market in ("KOSPI", "KOSDAQ"):
         for i in np.flatnonzero(np.abs(r) > 0.12):
-            if abs(r[i]) > day_limit(market, days[i + 1]) + 0.015:
-                start, why, when = i + 1, "jump", days[i + 1]
+            lim = day_limit(market, days[i + 1])
+            up, dn = lim, -lim
+            if i >= 1 and close[i] == close[i - 1] and vol[i] > 0: up, dn = (1 + lim) ** 2 - 1, (1 - lim) ** 2 - 1
+            if r[i] > up + 0.015 or r[i] < dn - 0.015: out.append((int(i) + 1, "jump", str(days[i + 1])))
+    else:
+        for i in np.flatnonzero((r > 1.0) | (r < -0.6)): out.append((int(i) + 1, "jump", str(days[i + 1])))
     run = 0
     for i in range(len(close)):
-        flat = vol[i] == 0 and (i == 0 or close[i] == close[i - 1])
-        if flat:
+        if vol[i] == 0 and (i == 0 or close[i] == close[i - 1]):
             run += 1
         else:
-            if run >= HALT_RUN and i > start: start, why, when = i, "halt", days[i]
+            if run >= HALT_RUN: out.append((i, "halt", str(days[i])))
             run = 0
     if symbol in MANUAL_START:
         d, _ = MANUAL_START[symbol]
-        i = int(np.searchsorted(days, d))
-        if i > start: start, why, when = i, "manual", d
-    return start, why, when
+        out.append((int(np.searchsorted(days, d)), "manual", d))
+    return sorted(out)
+
+
+def trim(symbol, market, days, close, vol):
+    """(시작 위치, 이유, 이유가 된 날짜) — 마지막으로 끊은 자리"""
+    e = [x for x in events(symbol, market, days, close, vol) if x[0] > 0]
+    return e[-1] if e else (0, None, None)
 
 
 def years(days):
@@ -164,5 +175,6 @@ def analyze(symbol, market, days, close, vol, today):
     k = min(1.0, float(np.median(ks))); T = t[-1]
     seat, low = float(np.exp(a + b * T) * k), float(np.exp(a5 + b5 * T))
     b1, b2 = max(seat, low), min(seat, low); p = out["price"]
+    if p < b1 * OFF: return {**out, "hold": "offtrend"}
     state = "below2" if p <= b2 else "below1" if p <= b1 else "near" if p <= b1 * (1 + NEAR) else "wait"
-    return {**out, "hold": None, "k": k, "nk": len(ks), "center": float(np.exp(a + b * T)), "buy1": b1, "buy2": b2, "state": state}
+    return {**out, "hold": None, "k": k, "kRaw": float(np.median(ks)), "nk": len(ks), "center": float(np.exp(a + b * T)), "buy1": b1, "buy2": b2, "state": state}

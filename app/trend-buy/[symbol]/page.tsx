@@ -5,7 +5,7 @@ import {
   formatPrice,
   getTrendBuyDetail,
   HOLD_REASON,
-  isTrendBuySymbol,
+  parseTrendBuySymbol,
   linesAt,
   STATE_LABEL,
   TRIM_REASON,
@@ -17,8 +17,8 @@ export const dynamic = "force-dynamic";
 type Props = { params: Promise<{ symbol: string }> };
 
 async function load(params: Props["params"]) {
-  const symbol = decodeURIComponent((await params).symbol).toUpperCase();
-  return isTrendBuySymbol(symbol) ? getTrendBuyDetail(symbol) : null;
+  const symbol = parseTrendBuySymbol((await params).symbol);
+  return symbol ? getTrendBuyDetail(symbol) : null;
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -45,7 +45,7 @@ function nextQuarterEnds(from: string): string[] {
 }
 
 const dot = (day: string) => day.replaceAll("-", ".");
-const LOW_RESULT = { kept: "1년간 지켜짐", broken: "1년 안에 더 내려감", wait: "아직 1년이 안 됨" } as const;
+const LOW_RESULT = { kept: "1년 지켜짐", broken: "더 내려감", wait: "1년 안 됨" } as const;
 
 export default async function TrendBuyDetailPage({ params }: Props) {
   const d = await load(params);
@@ -54,7 +54,7 @@ export default async function TrendBuyDetailPage({ params }: Props) {
   const has = !d.hold && d.buy1 !== undefined && d.buy2 !== undefined;
   const down = (v: number) => {
     const g = (v / d.price - 1) * 100;
-    return g < 0 ? `지금보다 ${Math.abs(g).toFixed(0)}% 아래` : `지금 종가가 ${((1 - d.price / v) * 100).toFixed(0)}% 더 낮음`;
+    return g < 0 ? `지금보다 ${Math.abs(g).toFixed(g < -99 ? 1 : 0)}% 아래` : `지금 종가가 ${((1 - d.price / v) * 100).toFixed(0)}% 더 낮음`;
   };
 
   return (
@@ -83,6 +83,11 @@ export default async function TrendBuyDetailPage({ params }: Props) {
           </dl>
           <p className="mt-3 text-[15px]">
             지금 위치: <b>{d.state ? STATE_LABEL[d.state] : "–"}</b>
+            {d.price > d.buy1! * 3 && (
+              <span className="mt-1 block text-sm text-muted-foreground">
+                주가가 매수선의 3배를 넘습니다. 선과 너무 멀어 참고하기 어렵습니다.
+              </span>
+            )}
           </p>
         </>
       ) : (
@@ -112,9 +117,9 @@ export default async function TrendBuyDetailPage({ params }: Props) {
                 const l = linesAt(d, day);
                 return (
                   <tr key={day} className="border-b border-border/60 text-right">
-                    <td className="py-2 text-left">{i === 0 ? `${dot(day)} (최근 종가일)` : dot(day)}</td>
-                    <td className="py-2 font-semibold">{price(l?.buy1)}</td>
-                    <td className="py-2">{price(l?.buy2)}</td>
+                    <td className="py-2 text-left">{i === 0 ? `${dot(day)} (최근)` : dot(day)}</td>
+                    <td className="whitespace-nowrap py-2 pl-3 font-semibold">{price(l?.buy1)}</td>
+                    <td className="whitespace-nowrap py-2 pl-3">{price(l?.buy2)}</td>
                   </tr>
                 );
               })}
@@ -125,13 +130,16 @@ export default async function TrendBuyDetailPage({ params }: Props) {
 
       {d.lows.length > 0 && (
         <section className="mt-10 max-w-2xl">
-          <h2 className="text-xl font-bold tracking-tight">기준이 된 과거 저점</h2>
+          <h2 className="text-xl font-bold tracking-tight">{has ? "기준이 된 과거 저점" : "지난 저점"}</h2>
           <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-            {d.k !== undefined && `이 저점들은 당시 중심선의 ${Math.round(d.k * 100)}% 자리(가운데 값)에 있었습니다. `}
-            확인일은 충분히 반등해서 저점이었다고 알 수 있게 된 날입니다.
+            {d.k !== undefined &&
+              (d.k < 1
+                ? `이 저점들은 당시 중심선의 ${Math.round(d.k * 100)}% 자리(가운데 값)에 있었습니다. `
+                : "이 저점들은 당시 중심선과 비슷하거나 더 높았습니다. 이럴 때는 중심선을 넘겨 잡지 않습니다. ")}
+            &lsquo;그 뒤&rsquo;는 반등이 확인된 날부터 1년 동안 그 저점보다 더 내려갔는지입니다.
           </p>
           <div className="mt-3 overflow-x-auto">
-            <table className="w-full min-w-[340px] text-sm tabular-nums">
+            <table className="w-full text-[13px] sm:text-sm tabular-nums">
               <thead>
                 <tr className="border-b border-border text-right text-muted-foreground">
                   <th className="py-2 text-left font-normal">저점일</th>

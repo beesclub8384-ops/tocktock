@@ -1,18 +1,22 @@
 import summary from "@/data/trend-buy/backtest-summary.json";
 import type { TrendBuyMeta } from "@/lib/trend-buy";
 
-/** 며칠 지난 값인지 숨기지 않는다. 연휴를 감안해 5일이 넘으면 눈에 띄게 알린다 */
+const daysSince = (iso: string) => Math.floor((Date.now() - Date.parse(iso)) / 86400000);
+
+/** 지난 값을 새 값처럼 보여 주지 않는다. 계산 시각과 종가 날짜를 둘 다 본다 (긴 연휴를 감안해 한국은 10일, 계산은 5일) */
 export function StaleNotice({ meta }: { meta: TrendBuyMeta }) {
-  // eslint-disable-next-line react-hooks/purity -- 서버에서 요청마다 한 번 그리는 화면이다
-  const days = Math.floor((Date.now() - Date.parse(meta.updatedAt)) / 86400000);
+  const calc = daysSince(meta.updatedAt);
+  const kr = meta.krDate ? daysSince(meta.krDate) : null;
+  const us = meta.usDate ? daysSince(meta.usDate) : null;
+  const old = calc >= 5 || (kr !== null && kr >= 10) || (us !== null && us >= 7);
   return (
     <div className="mt-4 text-sm text-muted-foreground">
       <p>
         한국 {meta.krDate ?? "–"} 종가, 미국 {meta.usDate ?? "–"} 종가 기준
       </p>
-      {days >= 5 && (
+      {old && (
         <p className="mt-2 rounded-lg border border-amber-500/60 px-3 py-2 font-semibold text-foreground">
-          {days}일 동안 새로 계산되지 않았습니다. 아래 값은 지난 값입니다.
+          새 가격으로 계산되지 않은 지 오래됐습니다. 위 날짜의 지난 값으로 봐 주세요.
         </p>
       )}
     </div>
@@ -21,35 +25,45 @@ export function StaleNotice({ meta }: { meta: TrendBuyMeta }) {
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
+/** 숫자는 scripts/trend-buy/backtest.py 가 만든 요약 파일에서만 온다 (손으로 고치지 않는다) */
 export function TestResult() {
   const { kr, us } = summary;
+  const rows = [
+    { t: "한국 1차", r: kr.buy1 },
+    { t: "한국 2차", r: kr.buy2 },
+    { t: "미국 1차", r: us.buy1 },
+    { t: "미국 2차", r: us.buy2 },
+  ];
   return (
-    <section className="mt-6 rounded-xl border border-border p-4 sm:p-5">
-      <h2 className="text-base font-bold">먼저 보셔야 할 시험 결과</h2>
-      <p className="mt-2 text-[15px] leading-relaxed">{summary.headline}</p>
-      <div className="mt-3 overflow-x-auto">
-        <table className="w-full min-w-[320px] text-sm tabular-nums">
-          <thead>
-            <tr className="border-b border-border text-left text-muted-foreground">
-              <th className="py-1.5 font-normal">1년 뒤 오른 비율</th>
-              <th className="py-1.5 text-right font-normal">1차 매수선</th>
-              <th className="py-1.5 text-right font-normal">2차 매수선</th>
-              <th className="py-1.5 text-right font-normal">아무 날</th>
+    <section className="mt-6 max-w-2xl rounded-xl border border-border p-4 sm:p-5">
+      <h2 className="text-base font-bold">과거에 매수선에서 샀다면</h2>
+      <p className="mt-2 text-[15px] leading-relaxed">
+        1년 뒤 오른 경우가 한국은 절반쯤, 미국은 열에 일곱쯤이었습니다. 같은 달 다른 종목보다 조금 높았습니다. 하지만{" "}
+        <b>2020년 이후만 보면 우연과 구분되지 않습니다.</b> 상장폐지된 종목도 빠져 있어서 실제는 이보다 나쁠 수 있습니다.
+      </p>
+      <table className="mt-3 w-full text-sm tabular-nums">
+        <thead>
+          <tr className="border-b border-border text-right text-muted-foreground">
+            <th className="py-1.5 text-left font-normal">1년 뒤 오른 비율</th>
+            <th className="py-1.5 font-normal">매수선에서</th>
+            <th className="py-1.5 font-normal">다른 종목</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((x) => (
+            <tr key={x.t} className="border-b border-border/60 text-right last:border-0">
+              <td className="py-1.5 text-left">{x.t}</td>
+              <td className="py-1.5 font-semibold">{pct(x.r.up)}</td>
+              <td className="py-1.5">{pct(x.r.same_month)}</td>
             </tr>
-          </thead>
-          <tbody>
-            {[kr, us].map((r) => (
-              <tr key={r.label} className="border-b border-border last:border-0">
-                <td className="py-1.5">{r.label}</td>
-                <td className="py-1.5 text-right">{pct(r.buy1)}</td>
-                <td className="py-1.5 text-right">{pct(r.buy2)}</td>
-                <td className="py-1.5 text-right">{pct(r.anyday)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{summary.note}</p>
+          ))}
+        </tbody>
+      </table>
+      <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+        다른 종목: 같은 달, 같은 나라에서 매수선이 있던 종목 전체입니다. 매수선 아래로 내려온 다음 거래일 종가에 샀다고 보고, 사고파는
+        비용 0.3%를 뺐습니다. 1차에서 산 뒤 1년 동안 더 떨어진 폭의 가운데 값은 한국 {pct(Math.abs(kr.buy1.worst))}, 미국{" "}
+        {pct(Math.abs(us.buy1.worst))}입니다.
+      </p>
     </section>
   );
 }
@@ -75,8 +89,9 @@ export function HowItWorks({ meta }: { meta: TrendBuyMeta }) {
       <h3 className="mt-8 text-base font-bold">매수선을 내지 않은 종목</h3>
       <p className="mt-2 text-[15px] leading-relaxed">
         {meta.priced.toLocaleString()}개 가운데 장기 하락 추세 {(h.downtrend ?? 0).toLocaleString()}개, 자료 3년 미만{" "}
-        {(h.short ?? 0).toLocaleString()}개, 거래정지 {(h.halted ?? 0).toLocaleString()}개, 과거 저점 부족 {(h.fewlows ?? 0).toLocaleString()}개
+        {(h.short ?? 0).toLocaleString()}개, 추세에서 벗어남 {(h.offtrend ?? 0).toLocaleString()}개, 거래정지 {(h.halted ?? 0).toLocaleString()}개, 과거 저점 부족 {(h.fewlows ?? 0).toLocaleString()}개
         {h.mismatch ? `, 가격 확인 중 ${h.mismatch.toLocaleString()}개` : ""}입니다. 억지로 숫자를 만들지 않고 이유를 적어 두었습니다.
+        {meta.unpriced > 0 && ` 가격을 받지 못한 ${meta.unpriced.toLocaleString()}개는 목록에 없습니다.`}
       </p>
       <h3 className="mt-8 text-base font-bold">알아 두실 점</h3>
       <ul className="mt-2 list-disc space-y-1.5 pl-5 text-[15px] leading-relaxed">
@@ -87,7 +102,10 @@ export function HowItWorks({ meta }: { meta: TrendBuyMeta }) {
       </ul>
       <p className="mt-8 text-xs leading-relaxed text-muted-foreground">
         가격 출처: Yahoo Finance 분할 반영 종가(배당 미반영).
-        {meta.checked > 0 && ` 한국 ${meta.checked.toLocaleString()}개 종목은 네이버 증권의 같은 날짜 종가와 대조했습니다.`} 이 화면은 투자
+        {meta.checked >= meta.krPriced * 0.8
+          ? ` 한국 ${meta.checked.toLocaleString()}개 종목은 네이버 증권의 같은 날짜 종가와 대조했습니다.`
+          : " 이번에는 한국 종목 가격을 다른 곳과 대조하지 못했습니다."}{" "}
+        이 화면은 투자
         권유가 아닙니다. 모든 투자 판단은 본인의 책임입니다.
       </p>
     </section>
