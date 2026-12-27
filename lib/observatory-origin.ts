@@ -228,7 +228,13 @@ export async function loadReleaseSeries(
   }
   const p = (async () => {
     // @upstash/redis 는 직렬화/역직렬화를 자동 처리한다 (JSON.parse 금지)
-    const cached = opts.storeKey ? await redis.get<ReleaseCache>(opts.storeKey) : null;
+    // 보관소(Redis)가 잠깐 안 되어도 원출처에서 바로 받는다 — 보관은 거들 뿐이라 실패해도 자료를 버리지 않는다
+    const cached = opts.storeKey
+      ? await redis.get<ReleaseCache>(opts.storeKey).catch((err) => {
+          console.error(`[origin] ${rel} 보관값 읽기 실패: ${err}`);
+          return null;
+        })
+      : null;
     const usable = cached && names.every((n) => Array.isArray(cached.series?.[n]) && cached.series[n].length > 0);
     const headers: Record<string, string> = { "User-Agent": UA };
     if (usable && cached.etag) headers["If-None-Match"] = cached.etag;
@@ -253,7 +259,7 @@ export async function loadReleaseSeries(
         savedAt: new Date().toISOString(),
         series: Object.fromEntries([...out].map(([n, obs]) => [n, obs.map((o) => [o.t, o.v] as [string, string])])),
       };
-      await redis.set(opts.storeKey, save);
+      await redis.set(opts.storeKey, save).catch((err) => console.error(`[origin] ${rel} 보관 실패: ${err}`));
     }
     return out;
   })();

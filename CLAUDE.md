@@ -376,6 +376,15 @@ Cron(8개): refresh-credit(평일 01:00 UTC), virtual-trading-scan(평일 07:00)
 
 ---
 
+글로벌 지표(/global-indicators): 시세 8개 + 미국 공식 통계 9개를 기준일과 함께 보여 주는 화면(2026-12-27 전면 정비).
+- 목록·설명은 `lib/global-indicators-catalog.ts`, 계산 규칙은 `lib/global-indicators-core.ts`(순수 함수), 수집은 `lib/global-indicators.ts`. 규칙을 바꾸면 `npx tsx scripts/verify-global-indicators.ts` 를 돌린다.
+- ⚠ 야후 `quote` 의 change 는 휴장일에 0 이 된다(VIX 실제 −5.5% 인데 0). 시세 변화는 일봉의 직전 거래일 종가와 비교한다. 환율 일봉은 종가가 시가와 거의 같아 못 쓴다 → 1시간봉으로 24시간 전과 비교한다.
+- 변화 `null`(비교 자료 없음)과 0(변동 없음)을 섞지 말 것. 설명 문구에 지금 값을 적거나 근거 없는 기준선·인용·매수 표현을 넣지 말 것.
+- 신용카드 연체율은 손으로 넣는다(`lib/global-indicators.ts` 의 MANUAL). 구인 건수는 BLS 공개 API 로 받고, 못 받으면 MANUAL 값을 쓴다. 기한이 지나면 화면에 "새 자료 확인 필요"가 붙는다.
+- 일부라도 실패한 응답은 1분만, 모두 실패한 응답은 CDN 에 보관하지 않는다. 마지막 값은 Redis 해시 `global-indicators:last-good:v2`.
+
+---
+
 추세선 매수가(/trend-buy, /trend-buy/[symbol]): 한국 보통주 전체 + 미국 약 520종목에 추세선을 긋고 1차·2차 매수선을 보여 주는 화면(2026-12-27).
 - 계산·저장은 GitHub Actions `.github/workflows/trend-buy.yml`(월~토 18:17 KST 예약. GitHub 예약 실행은 몇 시간씩 늦는 일이 흔하다) → `scripts/trend-buy/build.py`. Vercel cron 이 아니다. 결과는 `/api/cron/trend-buy-ingest` 로 보내고, GitHub 신분 확인서(OIDC, `lib/github-oidc.ts`)로 인증한다 — GitHub 에 Redis 키를 넣지 않는다. 실패하면 저장소에 이슈가 열린다.
 - 규칙은 `scripts/trend-buy/core.py` 맨 위 설명이 기준이고 모든 종목에 똑같이 적용한다. 회사가 바뀐 종목만 MANUAL_START 에 근거와 함께 넣는다(JYP).
