@@ -59,10 +59,13 @@ async function saveLedger(day: PriceDay) {
 /** 파일을 먼저 올리고 장부는 마지막에 적는다. 중간에 끊기면 장부에 없으니 다음 실행이 다시 받는다 */
 export async function savePriceDay(market: PriceMarket, date: string, csv: string, closeHash: string, rows: number, info: Record<string, unknown>) {
   const path = pathOf(market, date);
-  const { error } = await requireDb()
-    .storage.from(BUCKET)
-    .upload(path, gzipSync(Buffer.from(csv, "utf-8")), { contentType: "application/gzip", upsert: true, cacheControl: "0" });
-  if (error) throw new Error(`보관함 저장 실패: ${error.message}`);
+  const body = gzipSync(Buffer.from(csv, "utf-8"));
+  for (let k = 0; ; k++) {
+    const { error } = await requireDb().storage.from(BUCKET).upload(path, body, { contentType: "application/gzip", upsert: true, cacheControl: "0" });
+    if (!error) break;
+    if (k >= 3) throw new Error(`${date} 보관함 저장 실패: ${error.name} ${error.message}`);
+    await new Promise((r) => setTimeout(r, 1000 * 2 ** k));
+  }
   await saveLedger({ market, date, status: "ok", rows, close_hash: closeHash, path, info });
 }
 
@@ -91,7 +94,13 @@ async function krPage(date: string, pageNo: number): Promise<{ total: number; it
     try {
       const q = new URLSearchParams({ serviceKey: key, resultType: "json", basDt: date.replaceAll("-", ""), numOfRows: String(KR_PAGE), pageNo: String(pageNo) });
       const res = await fetch(`${KR_API}?${q}`, { cache: "no-store", signal: AbortSignal.timeout(40_000) });
-      const j = JSON.parse(await res.text());
+      const text = await res.text();
+      if (!text.trimStart().startsWith("{")) {
+        // 키 만료·한도 초과는 JSON 이 아닌 형식으로 온다
+        why = `공공데이터포털 오류 응답 ${res.status} 코드 ${/<returnReasonCode>(\d+)/.exec(text)?.[1] ?? "?"} (30·31 = 키 문제, 22 = 하루 한도)`;
+        continue;
+      }
+      const j = JSON.parse(text);
       if (j.response?.header?.resultCode !== "00") {
         why = `결과 코드 ${j.response?.header?.resultCode ?? res.status}`;
         continue;
@@ -117,7 +126,7 @@ async function collectKrDay(date: string, openDays: Set<string>, near: number): 
   for (let p = 2; (p - 1) * KR_PAGE < first.total; p++) items.push(...(await krPage(date, p)).items);
   if (first.total === 0) {
     // 0건은 휴장이 아니라 아직 올라오지 않았거나 그쪽 고장일 수 있다. 장이 열린 날이면 휴장으로 적지 않는다
-    if (daysAgo(date) < 8 || openDays.has(date)) return "waiting";
+    if (daysAgo(date) < 8 || openDays.size < 1600 || openDays.has(date)) return "waiting";
     await saveLedger({ market: "KR", date, status: "holiday", rows: 0, close_hash: null, path: null, info: {} });
     return "holiday";
   }
@@ -177,6 +186,19 @@ export async function collectKr(budgetMs: number, openDays: Set<string>) {
     if (d.getUTCDay() !== 0 && d.getUTCDay() !== 6 && !known.has(s)) todo.push(s);
   }
   todo.reverse(); // 최근 날부터
+  // 최근 날의 증권사 대조를 먼저 한다 (과거를 채우느라 밀리지 않게)
+  const checks: { date: string; checked: number; diff: number }[] = [];
+  const crossCheck = async () => {
+    const since = new Date(Date.now() - 30 * DAY).toISOString().slice(0, 10);
+    for (const d of (await listPriceDays("KR", since)).filter((x) => x.status === "ok" && !x.info.kis)) {
+      if (Date.now() - t0 > budgetMs) break;
+      const kis = await crossCheckKr(d);
+      if (!kis) continue;
+      await saveLedger({ ...d, info: { ...d.info, kis } });
+      checks.push({ date: d.date, checked: kis.checked, diff: kis.diff.length });
+    }
+  };
+  await crossCheck();
   const count = { ok: 0, holiday: 0 };
   const waiting: string[] = [];
   const errors: string[] = [];
@@ -195,16 +217,6 @@ export async function collectKr(budgetMs: number, openDays: Set<string>) {
       }
     })
   );
-  const checks: { date: string; checked: number; diff: number }[] = [];
-  if (next >= todo.length) {
-    const recent = (await listPriceDays("KR", new Date(Date.now() - 30 * DAY).toISOString().slice(0, 10))).filter((d) => d.status === "ok" && !d.info.kis);
-    for (const d of recent) {
-      if (Date.now() - t0 > budgetMs) break;
-      const kis = await crossCheckKr(d);
-      if (!kis) continue;
-      await saveLedger({ ...d, info: { ...d.info, kis } });
-      checks.push({ date: d.date, checked: kis.checked, diff: kis.diff.length });
-    }
-  }
+  if (next >= todo.length) await crossCheck();
   return { ...count, waiting: waiting.sort(), errors, remaining: todo.length - next, checks };
 }

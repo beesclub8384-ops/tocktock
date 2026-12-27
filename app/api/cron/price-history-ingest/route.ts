@@ -38,7 +38,7 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
   try {
     if (body?.op === "kr") {
-      if (!Array.isArray(body.openDays) || body.openDays.length < 1600 || !body.openDays.every(isDay)) return bad("한국 거래일 목록이 필요합니다");
+      if (!Array.isArray(body.openDays) || !body.openDays.every(isDay)) return bad("한국 거래일 목록이 필요합니다");
       return NextResponse.json(await collectKr(140_000, new Set(body.openDays)));
     }
     if (body?.op === "days" && (body.market === "KR" || body.market === "US")) return NextResponse.json({ days: await listPriceDays(body.market) });

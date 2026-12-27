@@ -4,7 +4,13 @@ on:
     # 한국 공식 자료는 다음 영업일 13시 이후, 미국은 마감 뒤 값이 굳은 다음. 하루 두 번 돌고, 이미 있는 날은 건너뛴다
     - cron: '17 5 * * 1-6' # 한국시간 오후 2시 17분
     - cron: '47 11 * * 1-6' # 한국시간 오후 8시 47분 (첫 실행이 빠지거나 자료가 늦은 날 대비)
+    - cron: '23 3 * * 0' # 일요일 낮 12시 23분: 저장분 전체 다시 검사
   workflow_dispatch:
+    inputs:
+      audit:
+        description: '받지 않고 저장분 전체만 검사한다'
+        type: boolean
+        default: false
   push:
     branches: [master]
     paths:
@@ -13,6 +19,7 @@ on:
 permissions:
   contents: read
   id-token: write # 톡톡 창구에 보낼 신분 확인서 (비밀 키 불필요)
+  actions: write # 60일 활동이 없으면 GitHub 가 예약을 끄는 것을 막는다
   issues: write # 문제를 알리는 글 (GitHub 가 저장소 주인에게 메일을 보낸다)
 concurrency:
   group: price-history
@@ -28,6 +35,21 @@ jobs:
           python-version: '3.13'
       - run: pip install -q requests==2.34.2
       - run: python scripts/price-history/collect.py
+        env:
+          AUDIT: ${{ (github.event.schedule == '23 3 * * 0' || inputs.audit) && '1' || '' }}
+      - name: 예약이 꺼지지 않게
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT repos/${{ github.repository }}/actions/workflows/price-history.yml/enable
+      - name: 해결되면 알림 닫기
+        if: success() && github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for n in $(gh issue list -R ${{ github.repository }} --state open --search "종가 매일 수집에 문제가 있습니다 in:title" --json number --jq '.[].number'); do
+            gh issue close "$n" -R ${{ github.repository }} --comment "다시 검사한 결과 문제가 없어 닫습니다. 실행 기록: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          done
       - name: 문제 알림
         if: (failure() || cancelled()) && github.ref == 'refs/heads/master'
         env:

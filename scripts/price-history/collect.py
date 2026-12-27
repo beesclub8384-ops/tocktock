@@ -2,8 +2,8 @@
 """한국·미국 전 종목 시가·고가·저가·종가를 매일 이어받는다 (.github/workflows/price-history.yml)
 
 한국: 톡톡 서버에 "빠진 날을 받아라"고 시킨다. 서버가 거래소 공식 자료를 받고 증권사 종가와 대조한다.
-미국: 목록 = 나스닥 공식 상장 목록. 가격 = 야후. 마지막 거래일은 네이버 해외주식과 대조하고,
-      다르거나 빠진 종목은 CNBC 까지 보고 두 곳이 같은 값을 쓴다.
+미국: 목록 = 나스닥 공식 상장 목록. 가격 = 야후. 네이버 해외주식과 대조하고(지난 날은 종목별 일별 시세로),
+      마지막 날에 다르거나 빠진 종목은 CNBC 까지 보고 두 곳이 같은 값을 쓴다.
       빠진 날과 빠진 종목은 다음 실행이 야후의 최근 한 달치로 채운다. 없는 값을 지어내지 않는다.
 check 열: 2 = 두 곳 이상 일치, 1 = 한 곳에서만 확인, 0 = 서로 다름(야후 값을 적음)
 거래량 0 = 정규 거래(100주 단위)가 없던 날. 거래소 관례대로 직전 종가를 그대로 적는다(지어낸 값이 아니라 그날의 유효한 종가).
@@ -21,6 +21,8 @@ UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.3
 NY = ZoneInfo("America/New_York")
 HEAD = "symbol,open,high,low,close,volume,split,check"
 problems = []
+RANGE = ["1mo"]   # 오래 멈췄다가 다시 돌면 빈 기간만큼 늘린다
+SPLITS = {}   # 종목별 최근 한 달 분할 {날짜: 비율}
 
 def get(url, tries=5, timeout=30, **k):
     for i in range(tries):
@@ -62,15 +64,19 @@ def kr_calendar():
     return sorted(out)
 
 def korea():
-    cal = kr_calendar()
-    for _ in range(40):
+    try: cal = kr_calendar()
+    except Exception as e: cal = []; problems.append(f"한국 거래일 확인 실패(수집은 계속): {e!r}"[:200])
+    stuck = 0
+    for _ in range(60):
         r = server(dict(op="kr", openDays=cal)); print("한국", json.dumps(r, ensure_ascii=False)[:1500], flush=True)
-        if r["errors"]: problems.append(f"한국 받기 오류: {r['errors'][:3]}"); break
-        if r["remaining"] == 0: break
-    else: problems.append("한국: 빠진 날이 아직 남아 있음")
+        if r["remaining"] == 0 and not r["errors"]: break
+        # 몇 날이 실패해도 나머지는 계속 받는다. 세 번 이어서 나아지지 않으면 멈추고 알린다
+        stuck = 0 if r["ok"] + r["holiday"] > 0 else stuck + 1
+        if stuck >= 3: break
+    if r["errors"] or r["remaining"]: problems.append(f"한국: 아직 못 받은 날 {r['remaining'] + len(r['errors'])}일, 오류 {r['errors'][:3]}")
     today = datetime.now(timezone(timedelta(hours=9))).date()
     # 공식 자료는 다음 영업일 13시 이후에 올라온다. 닷새가 지나도 없으면 연휴인지 고장인지 사람이 봐야 한다
-    late = [d for d in r["waiting"] if (today - datetime.strptime(d, "%Y-%m-%d").date()).days >= 5]
+    late = [d for d in r["waiting"] if (today - datetime.strptime(d, "%Y-%m-%d").date()).days >= 5 and (not cal or d in cal)]
     if late: problems.append(f"한국: 닷새 넘게 자료가 없는 평일 {late}")
     D = server(dict(op="days", market="KR"))["days"]
     wrong = sorted({d["date"] for d in D if d["status"] == "holiday"} & set(cal))
@@ -115,14 +121,14 @@ def settled(day):
 
 def yahoo(s):
     """{날짜: (시, 고, 저, 종, 거래량, 그날 분할)} 최근 한 달. 없는 종목은 {}, 받기 실패는 None"""
-    r = get(f"https://query1.finance.yahoo.com/v8/finance/chart/{s}", params=dict(range="1mo", interval="1d", events="splits"))
+    r = get(f"https://query1.finance.yahoo.com/v8/finance/chart/{s}", params=dict(range=RANGE[0], interval="1d", events="splits"))
     if r is None: return None
     if r.status_code != 200: return {}
     try:
         x = r.json()["chart"]["result"][0]; q = x["indicators"]["quote"][0]
         day = lambda t: datetime.fromtimestamp(t, NY).strftime("%Y-%m-%d")
         sp = {day(v["date"]): v["numerator"] / v["denominator"] for v in ((x.get("events") or {}).get("splits") or {}).values() if v.get("denominator")}
-        out = {}
+        SPLITS[s] = sp; out = {}
         for i, t in enumerate(x.get("timestamp") or []):
             d = day(t); v = [q[k][i] for k in ("open", "high", "low", "close")]
             if any(a is None or a <= 0 for a in v) or q["volume"][i] is None or not settled(d): continue
@@ -148,9 +154,22 @@ def naver():
             try:
                 c = str(s["closePrice"]).replace(",", ""); t = s["localTradedAt"]
                 row = tuple(num(s[k]) for k in ("openPrice", "highPrice", "lowPrice", "closePrice")) + (int(num(s["accumulatedTradingVolume"] or 0)),)
-                out[re.sub(r"[./ ]", "-", s["symbolCode"])] = dict(date=t[:10], live=s.get("marketStatus") != "CLOSE", row=row, prev=num(c) - num(s["compareToPreviousClosePrice"]), dec=len(c.partition(".")[2]))
+                out[re.sub(r"[./ ]", "-", s["symbolCode"])] = dict(code=s["reutersCode"], date=t[:10], live=s.get("marketStatus") != "CLOSE", row=row, prev=num(c) - num(s["compareToPreviousClosePrice"]), dec=len(c.partition(".")[2]))
             except (KeyError, TypeError, ValueError): pass
     print("네이버", len(out), Counter(v["date"] for v in out.values()).most_common(3), flush=True)
+    return out
+
+def naver_days(code, start):
+    """종목별 일별 시세 {날짜: (시,고,저,종,거래량)}. 분할로 고치지 않은 그날 거래 가격이고 소수 넷째 자리까지 온다"""
+    r = get(f"https://api.stock.naver.com/chart/foreign/item/{code}/day", tries=3, params=dict(startDateTime=start.replace("-", "") + "0000", endDateTime=datetime.now(NY).strftime("%Y%m%d") + "0000"))
+    out = {}
+    try: J = r.json() if r is not None and r.status_code == 200 else []
+    except ValueError: J = []
+    for x in J:
+        try:
+            d = x["localDate"]; v = tuple(round(x[k], 4) for k in ("openPrice", "highPrice", "lowPrice", "closePrice"))
+            if min(v) > 0: out[f"{d[:4]}-{d[4:6]}-{d[6:]}"] = v + (int(x["accumulatedTradingVolume"]),)
+        except (KeyError, TypeError): pass
     return out
 
 def cnbc(syms):
@@ -182,6 +201,9 @@ def load(d):
 def usa():
     U = us_universe(); have = {d["date"]: d for d in server(dict(op="days", market="US"))["days"]}
     # 어제까지 있던 종목은 상장 목록에서 빠졌어도 마지막 날까지 챙긴다
+    if have:
+        idle_days = (datetime.now(NY).date() - datetime.strptime(max(have), "%Y-%m-%d").date()).days
+        RANGE[0] = "1mo" if idle_days < 25 else "3mo" if idle_days < 80 else "2y"
     before = set(load(max(have))) if have and not DRY else set()
     ALL = sorted(set(U) | before); print("상장 목록에서 빠진 종목", sorted(before - set(U))[:30])
     with ThreadPoolExecutor(8) as z: Y = dict(zip(ALL, z.map(yahoo, ALL)))
@@ -191,17 +213,28 @@ def usa():
     days = sorted(spy)
     print("야후", sum(bool(v) for v in Y.values()), "받기 실패", len(failed), "거래일", days[0], "~", days[-1], flush=True)
     N = naver()
+    with ThreadPoolExecutor(4) as z: P = dict(zip(sorted(have), z.map(lambda d: load(d) if d in days and not DRY else {}, sorted(have))))
+    # 아직 한 곳에서만 확인됐거나 빠진 칸이 있는 종목은 네이버의 종목별 일별 시세를 받아 대조한다
+    past = days[:-1]
+    # 1달러 미만은 야후가 소수 둘째 자리로 잘라 주므로 늘 네이버의 자세한 값을 받는다
+    penny = {s for s in ALL if Y[s] and min(v[3] for v in Y[s].values()) < 1}
+    need = [s for s in ALL if s in N and (s in penny or any((not P.get(d) and d not in have) or (s not in P.get(d, {}) and d >= min(list(Y[s] or {}) or [days[0]])) or (s in P.get(d, {}) and P[d][s][6] == 1 and P[d][s][4] > 0) for d in past))]
+    with ThreadPoolExecutor(6) as z: H = dict(zip(need, z.map(lambda s: naver_days(N[s]["code"], days[0]), need)))
+    print("종목별 대조", len(need), "받음", sum(bool(v) for v in H.values()), flush=True)
     for i, d in enumerate(days):
-        try: us_day(i, d, days, U, ALL, Y, N, have.get(d))
+        try: us_day(i, d, days, U, ALL, Y, N, H, have.get(d), P.get(d))
         except Exception as e: problems.append(f"미국 {d} 저장 실패: {e!r}"[:300])   # 하루가 막혀도 다른 날은 저장한다
 
-def us_day(i, d, days, U, ALL, Y, N, old):
+def us_day(i, d, days, U, ALL, Y, N, H, old, prev):
     # 대조할 값: 네이버의 그날 종가, 이미 다음 거래일로 넘어갔으면 네이버의 "전날 종가"
     nx = days[i + 1] if i + 1 < len(days) else None; last = nx is None
     ref = {}
     for s, n in N.items():
         if n["date"] == d and not n["live"]: ref[s] = (n["row"][3], n["dec"], n["row"])
         elif i >= len(days) - 2 and (n["date"] == nx or (last and n["date"] > d)): ref[s] = (n["prev"], n["dec"], None)   # 반올림한 등락폭으로 되짚은 값이라 1칸까지 다를 수 있다
+    fine = set()   # 소수 넷째 자리까지 있는 값으로 대조하는 종목
+    for s, h in H.items():
+        if d in h and (h[d][4] > 0 or s not in ref): ref[s] = (h[d][3], 2, h[d]); fine.add(s)
     rows, idle, unresolved, fix, Yd = {}, [], [], [], {}
     for s in ALL:
         y = (Y[s] or {}).get(d); r = ref.get(s); full = r and r[2] and okshape(r[2]) and r[2][4] > 0
@@ -210,7 +243,9 @@ def us_day(i, d, days, U, ALL, Y, N, old):
         if y and not okshape(y): y = None   # 고가·저가가 맞지 않는 값은 쓰지 않는다
         if y and y[4] == 0: y = y[:4] + (r[2][4], y[5])
         Yd[s] = y
-        if y and r and r[2] and same(y[3], r[0], r[1]): rows[s] = y + (2,)
+        if y and r and r[2] and (same(y[3], r[0], r[1]) or (s in fine and y[3] < 1 and abs(y[3] - r[0]) <= .00501)):
+            # 같은 값인데 네이버가 더 자세하면 그쪽을 적는다 (예: 야후 0.11, 네이버 0.1131)
+            rows[s] = (r[2] + (y[5], 2)) if s in fine and y[3] < 1 and full else y + (2,)
         elif y and r and not r[2]:   # 배당락이면 다르게 나오므로 틀렸다는 증거는 아니다
             rows[s] = y + (2 if abs(y[3] - r[0]) <= 1.51 * 10 ** -r[1] + 2e-6 * y[3] else 1,)
         elif y and not r: rows[s] = y + (1,)
@@ -225,16 +260,18 @@ def us_day(i, d, days, U, ALL, Y, N, old):
     for s in fix:
         y = Yd[s]; r = ref[s]; c = C.get(s); c = c if c and c["date"] == d else None; full = okshape(r[2]) and r[2][4] > 0
         if y and c and same(y[3], c["close"], c["dec"]): rows[s] = y + (2,)
-        elif full and c and same(r[0], c["close"], c["dec"]): rows[s] = r[2] + (y[5] if y else 1, 2); voted.append(s)
+        elif full and c and same(r[0], c["close"], c["dec"]): rows[s] = r[2] + (SPLITS.get(s, {}).get(d, 1), 2 if s in SPLITS else 1); voted.append(s)   # 야후를 못 받아 분할을 모르면 확정하지 않는다
+        elif y and full and any(e > d for e in SPLITS.get(s, {})): rows[s] = r[2] + (y[5], 1)   # 야후 값은 분할을 되돌려 셈한 것이라 그날 가격 그대로인 네이버를 적는다
         elif y: rows[s] = y + (0,)
-        else: rows[s] = r[2] + (1, 1)
+        else: rows[s] = r[2] + (SPLITS.get(s, {}).get(d, 1), 1)
     for s in list(unresolved):
         c = C.get(s)
         if c and c["date"] < d: unresolved.remove(s); idle.append(s)
     info = (old or {}).get("info", {})
     if old:
-        prev = load(d); add = [s for s in rows if s not in prev]
-        up = [s for s in rows if s in prev and prev[s][6] < 2 and rows[s][6] == 2]
+        add = [s for s in rows if s not in prev]
+        up = [s for s in rows if s in prev and prev[s][6] < 2 and (rows[s][6] == 2 or rows[s][6] < prev[s][6])]
+        up += [s for s in rows if s in prev and s in fine and prev[s][6] == rows[s][6] == 2 and rows[s][3] < 1 and rows[s][:4] != prev[s][:4] and abs(rows[s][3] - prev[s][3]) <= .00501]   # 더 자세한 값으로
         moved = [f"{s} {prev[s][3]}→{rows[s][3]}" for s in rows if s in prev and s not in up and prev[s][4] and rows[s][4] and abs(rows[s][3] / prev[s][3] - 1) > .005]
         if moved: print(d, "저장한 뒤 야후 종가가 바뀐 종목(저장값 유지)", len(moved), moved[:10])
         if len(moved) > 20: problems.append(f"미국 {d}: 저장한 뒤 야후 종가가 바뀐 종목 {len(moved)}개 {moved[:5]}")
@@ -247,11 +284,14 @@ def us_day(i, d, days, U, ALL, Y, N, old):
     csv = HEAD + "\n" + "".join(",".join([s] + [f"{x:.12g}" for x in rows[s]]) + "\n" for s in sorted(rows))
     server(dict(op="put", date=d, csv=csv, info=info))
     print("미국 저장", d, len(rows), {k: (v if not isinstance(v, list) else (len(v), v[:15])) for k, v in info.items()}, flush=True)
-    if len(unresolved) > 5: problems.append(f"미국 {d}: 이유를 모르고 빠진 종목 {len(unresolved)}개 {unresolved[:10]}")
-    if len(differ) > 20: problems.append(f"미국 {d}: 출처끼리 종가가 다른 종목 {len(differ)}개 {differ[:10]}")
-    if last and lv[2] < .95 * (len(rows) - untraded): problems.append(f"미국 {d}: 두 곳에서 확인된 종목이 {lv[2]}/{len(rows) - untraded}개뿐")
 
 def us_gaps():
+    # 이번에 새로 저장한 날만이 아니라 최근 한 달을 장부에서 매번 다시 본다. 문제가 남아 있으면 계속 알린다
+    for x in server(dict(op="days", market="US"))["days"][-20:]:
+        n = x["info"]; d = x["date"]
+        if len(n["unresolved"]) > 5: problems.append(f"미국 {d}: 이유를 모르고 빠진 종목 {len(n['unresolved'])}개 {n['unresolved'][:10]}")
+        if len(n["differ"]) > 20: problems.append(f"미국 {d}: 출처끼리 종가가 다른 종목 {len(n['differ'])}개 {n['differ'][:10]}")
+        if n["verified"] < .95 * (x["rows"] - n["untraded"]): problems.append(f"미국 {d}: 두 곳에서 확인된 종목이 {n['verified']}/{x['rows'] - n['untraded']}개뿐")
     # 장부의 첫 날부터 지금까지 빠진 거래일이 없는지 (한 달보다 오래 멈췄던 경우까지)
     L = {x["date"] for x in server(dict(op="days", market="US"))["days"]}
     r = get("https://query1.finance.yahoo.com/v8/finance/chart/SPY", params=dict(period1=int(datetime.strptime(min(L), "%Y-%m-%d").replace(tzinfo=NY).timestamp()), period2=int(time.time()), interval="1d"))
@@ -259,7 +299,37 @@ def us_gaps():
     gap = sorted(d for d in cal - L if settled(d)); print("미국 거래일", len(cal), "저장", len(L), "빠진 날", gap)
     if gap: problems.append(f"미국: 빠진 거래일 {gap[:10]}")
 
-for name, job in ((("미국", usa), ("미국 거래일 검사", us_gaps)) if DRY else (("한국", korea), ("미국", usa), ("미국 거래일 검사", us_gaps))):
+def audit():
+    """저장분 전체 다시 검사: 파일이 장부와 같은지, 종목마다 중간에 빠진 날이 있는지, 한국은 기준가가 전날 종가와 이어지는지"""
+    import hashlib
+    for m, ci in (("KR", 6), ("US", 4)):
+        D = [d for d in server(dict(op="days", market=m))["days"] if d["status"] == "ok"]
+        last, bad, gaps, jumps, broken = {}, [], [], 0, []
+        def one(d):
+            t = server(dict(op="get", market=m, date=d["date"])).get("csv")
+            if not t: return d, None
+            return d, [l.split(",") for l in t.strip().split("\n")[1:]]
+        with ThreadPoolExecutor(6) as z:
+            for i, (d, rows) in enumerate(z.map(one, D)):
+                h = rows and hashlib.sha256("\n".join(sorted(f"{r[0]}:{r[ci]}" for r in rows)).encode()).hexdigest()
+                if not rows or len(rows) != d["rows"] or h != d["close_hash"]: bad.append(d["date"]); continue
+                for r in rows:
+                    k = r[0]; c = float(r[ci])
+                    if k in last:
+                        if last[k][0] != i - 1: gaps.append((k, D[last[k][0]]["date"], d["date"]))
+                        elif m == "KR" and float(r[9]) != last[k][1]: jumps += 1
+                    last[k] = (i, c)
+                    o, hi, lo = (float(r[j]) for j in ((3, 4, 5) if m == "KR" else (1, 2, 3)))
+                    if o > 0 and (lo > min(o, c) + 1e-3 or hi < max(o, c) - 1e-3): broken.append((k, d["date"]))
+        print("검사", m, "날", len(D), "파일 이상", bad[:10], "중간에 빠진 칸", len(gaps), gaps[:60], "고저 이상", len(broken), broken[:10], "기준가 변경", jumps, flush=True)
+        if bad: problems.append(f"검사 {m}: 파일이 장부와 다른 날 {bad[:10]}")
+        if broken: problems.append(f"검사 {m}: 고가·저가가 맞지 않는 칸 {len(broken)}개 {broken[:5]}")
+        fresh = [g for g in gaps if g[2] >= D[max(0, len(D) - 10)]["date"]]
+        if len(fresh) > 5: problems.append(f"검사 {m}: 최근 중간에 빠진 종목 {len(fresh)}개 {fresh[:5]}")
+
+if os.environ.get("AUDIT") == "1": JOBS = (("전체 검사", audit),)
+else: JOBS = None
+for name, job in JOBS or ((("미국", usa), ("미국 거래일 검사", us_gaps)) if DRY else (("한국", korea), ("미국", usa), ("미국 거래일 검사", us_gaps))):
     try: job()
     except Exception as e: problems.append(f"{name} 실패: {e!r}"[:400])
 print("문제", problems)
