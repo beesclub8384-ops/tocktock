@@ -102,7 +102,7 @@ export function TestResult() {
         </tbody>
       </table>
       <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-        반년마다 그때까지의 자료만으로 새로 그은 선을 썼고, 올라가는 선만 셌습니다. 선에 가까워진 다음 거래일 종가에 샀다고 보고, 사고파는 비용 0.3%를 뺐습니다. 같은 달 전체는 같은 달, 같은
+        1년마다 그때까지의 자료만으로 새로 그은 선을 썼고, 올라가는 선만 셌습니다. 선에 가까워진 다음 거래일 종가에 샀다고 보고, 사고파는 비용 0.3%를 뺐습니다. 같은 달 전체는 같은 달, 같은
         나라에서 올라가는 선이 있던 종목 전체입니다. 산 뒤 1년 동안 더 떨어진 폭의 가운데 값은 {rows.map(([t, r]) => `${t} ${pct(Math.abs(r.worst))}`).join(", ")}입니다.
       </p>
     </details>

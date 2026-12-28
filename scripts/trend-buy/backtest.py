@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-과거 시험: 반년(26주)마다 그때까지의 주봉만으로 터널과 저점선을 다시 긋고, 매일의 종가가 알림 조건(lib/trend-alert.ts 와 같음)에
+과거 시험: 1년(52주)마다 그때까지의 주봉만으로 터널과 저점선을 다시 긋고, 매일의 종가가 알림 조건(lib/trend-alert.ts 와 같음)에
 걸린 다음 거래일 종가에 샀다고 본다.
 사용: python build.py --no-save --dump px.pkl  →  python backtest.py px.pkl [요약.json]
 
@@ -15,7 +15,7 @@ import numpy as np
 from multiprocessing import Pool
 import core, tunnel
 
-YEAR, STEP, COST, REARM = 252, 26, .003, .10
+YEAR, STEP, COST, REARM = 252, 52, .003, .10
 
 
 def signals(v, line, on):
