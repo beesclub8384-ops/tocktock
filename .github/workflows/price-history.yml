@@ -16,6 +16,9 @@ on:
         description: '끊긴 가격 이어 붙이기 (KR 또는 US)'
         type: string
         default: ''
+      check:
+        description: '저장된 이어 붙인 종가만 검사 (series 와 함께)'
+        type: boolean
       save:
         description: '이어 붙인 결과를 저장한다 (끄면 시험만)'
         type: boolean
@@ -51,12 +54,14 @@ jobs:
         if: inputs.series != '' || github.event.schedule == '23 5 * * 0'
         env:
           MARKET: ${{ inputs.series }}
+          CHECK_ONLY: ${{ inputs.check && '1' || '' }}
           SAVE: ${{ (inputs.save || github.event.schedule == '23 5 * * 0') && '1' || '' }}
         run: |
           pip install -q numpy==2.3.5 pandas==2.3.3
           bad=0
-          if [ "$MARKET" != US ]; then python scripts/price-history/series_kr.py || bad=1; fi
-          if [ "$MARKET" != KR ]; then python scripts/price-history/series_us.py || bad=1; fi
+          if [ -n "$CHECK_ONLY" ]; then python scripts/price-history/series_audit.py "$MARKET"; exit $?; fi
+          if [ "$MARKET" != US ]; then python scripts/price-history/series_kr.py || bad=1; if [ -n "$SAVE" ]; then python scripts/price-history/series_audit.py KR || bad=1; fi; fi
+          if [ "$MARKET" != KR ]; then python scripts/price-history/series_us.py || bad=1; if [ -n "$SAVE" ]; then python scripts/price-history/series_audit.py US || bad=1; fi; fi
           exit $bad
       - name: 과거 받기
         if: inputs.history != ''
@@ -80,6 +85,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           for n in $(gh issue list -R ${{ github.repository }} --state open --search "종가 매일 수집에 문제가 있습니다 in:title" --json number --jq '.[].number'); do
+            gh issue close "$n" -R ${{ github.repository }} --comment "다시 검사한 결과 문제가 없어 닫습니다. 실행 기록: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          done
+      - name: 이어 붙이기 알림 닫기
+        if: success() && github.event.schedule == '23 5 * * 0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for n in $(gh issue list -R ${{ github.repository }} --state open --search "종가 이어 붙이기에 문제가 있습니다 in:title" --json number --jq '.[].number'); do
             gh issue close "$n" -R ${{ github.repository }} --comment "다시 검사한 결과 문제가 없어 닫습니다. 실행 기록: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           done
       - name: 문제 알림
