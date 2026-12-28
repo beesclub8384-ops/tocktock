@@ -37,21 +37,19 @@ def ziglog(y,k=math.log(1.1)):
         if d>=0 and y[hi]-v>=k: out.append((hi,1));d=-1;lo=i
         elif d<=0 and v-y[lo]>=k: out.append((lo,-1));d=1;hi=i
     return out
-def compare(x,y,f):
+def compare(x,y,f,brute=1):
     """f = tunnel.fit result; returns dict of flags"""
     x=np.asarray(x,float);y=np.asarray(y,float);pv=np.zeros(len(y),int)
     for i,d in ziglog(y): pv[i]=d
     r={}
-    n,o=solve(x,y,pv,yr=52.18) if len(y) else (-1,None)
-    if n<3 and f is None: return dict(both_none=1)
-    if f is None: return dict(author_none=1,own=n)
-    if n<3: return dict(own_none=1)
-    r['ok']=1; r['less']=int(f['count']<n); r['more']=int(f['count']>n); r['diff']=n-f['count']
-    ft,_=freetop(x,y,pv,yr=52.18); r['top_low']=int(f['top']<ft); r['top_high']=int(f['top']>ft); r['drawn_lt_free']=int(f['count']<ft); r['freegap']=ft-f['count']
+    lo=np.flatnonzero(pv==-1);hi=np.flatnonzero(pv==1); ft=freetop(x,y,pv,yr=52.18)[0] if len(lo) and len(hi) else 0
+    if f is None: return dict(both_none=1) if ft<3 else dict(author_none=1)
+    r['ok']=1; r['less']=int(f['count']<ft); r['more']=int(f['count']>ft); r['diff']=ft-f['count']; r['count_ne_top']=int(f['count']!=f['top']); r['off_close']=int(not f['onclose'])
+    if brute: n=solve(x,y,pv,yr=52.18)[0]; r['brute']=1; r['brute_more']=int(n>f['count']); r['brute_ne_when_onclose']=int(f['onclose'] and n!=f['count']); r['brute_eq_when_off']=int(not f['onclose'] and n==f['count'])
     s,L,U=f['sl'],f['L'],f['U']; q=y-s*x; lo=np.flatnonzero(pv==-1);hi=np.flatnonzero(pv==1)
     tl=lo[abs(q[lo]-L)<=.03+1e-9]; tu=hi[abs(q[hi]-U)<=.03+1e-9]
     r['touch_bad']=int(list(tl)!=list(f['tl']) or list(tu)!=list(f['tu'])); r['sum_bad']=int(len(f['tl'])+len(f['tu'])!=f['count'])
-    a,b=(U,L) if f['up'] else (L,U); r['anchor_bad']=int(max(abs(q[f['i']]-a),abs(q[f['j']]-a),abs(q[f['k']]-b))>1e-9 or abs(x[f['j']]-x[f['i']])<104 or U-L<=.06)
+    a,b=(U,L) if f['up'] else (L,U); r['anchor_bad']=int((f['onclose'] and (max(abs(q[f['i']]-a),abs(q[f['j']]-a),abs(q[f['k']]-b))>1e-9 or abs(x[f['j']]-x[f['i']])<104)) or U-L<=.06)
     c=[p for p in lo if q[p]<L-.06]; m=max([int((abs(q[lo]-q[p])<=.03+1e-10).sum()) for p in c],default=0)
     r['low_bad']=int(m!=len(f['td']) or (m>0)!=(f['D'] is not None)); r['slope_bad']=int(not math.log(.5)/52.18<=s<=math.log(2)/52.18)
     r['near_dup']=len(set(f['tl'])&set(f['tu'])); r['one_touch_side']=int(min(len(tl),len(tu))==1); r['neg']=int(s<=0); r['nolow']=int(m==0)

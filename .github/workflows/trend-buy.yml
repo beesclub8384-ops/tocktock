@@ -24,7 +24,7 @@ permissions:
   id-token: write # 톡톡 저장 창구에 보낼 신분 확인서 (비밀 키 불필요)
   issues: write # 실패를 알리는 글을 올린다 (GitHub 가 저장소 주인에게 메일을 보낸다)
 concurrency:
-  group: verify-tunnel-rw${{ inputs.backtest && '-backtest' || '' }}
+  group: verify-tunnel-v2${{ inputs.backtest && '-backtest' || '' }}
   cancel-in-progress: false
 jobs:
   build:
@@ -50,10 +50,10 @@ jobs:
           body="계산이나 저장에서 멈췄으면 화면에는 앞선 날의 값이 남아 있고, 텔레그램에서 멈췄으면 새 값은 저장됐고 알림만 못 갔습니다. 실행 기록: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           n=$(gh issue list -R ${{ github.repository }} --state open --search "$title in:title" --json number --jq '.[0].number')
           if [ -n "$n" ]; then gh issue comment "$n" -R ${{ github.repository }} --body "$body"; else gh issue create -R ${{ github.repository }} --title "$title" --body "$body"; fi
-  backtest:
+  real:
     if: ${{ inputs.backtest }}
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 200
     permissions:
       contents: read
     steps:
@@ -61,11 +61,23 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-          cache: pip
-          cache-dependency-path: scripts/trend-buy/requirements.txt
+      - run: pip install -r scripts/trend-buy/requirements.txt
+      - run: python scripts/trend-buy/build.py --no-save --dump /tmp/px.pkl
+      - run: cd scripts/trend-buy && gcc -O3 -march=native -shared -fPIC own.c -o libown.so -lm && python crosscheck.py /tmp/px.pkl 90 500
+  walk:
+    if: ${{ inputs.backtest }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
       - run: pip install -r scripts/trend-buy/requirements.txt
       - run: |
           cd scripts/trend-buy
           for s in 11 12 13; do python mk.py /tmp/b$s.pkl $s 300 .012 .018; python -W ignore backtest.py /tmp/b$s.pkl | grep 요약; done
-          python -W ignore btcmp.py .012 .018 .0002 30 60
+          python -W ignore btcmp.py .012 .018 .0002 40 60
           python -W ignore btcmp.py 0 .022 .0002 16 60
