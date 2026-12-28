@@ -30,6 +30,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ success: false, failures, check, timestamp }, { status: 500 });
     }
     revalidateTag(CREDIT_CACHE_TAG, { expire: 0 });
+    console.log("[refresh-credit] 점검 통과:", JSON.stringify(check)); // 성공도 남겨야 실행됐는지 확인할 수 있다
     return NextResponse.json({ success: true, check, timestamp });
   } catch (e) {
     console.error("[refresh-credit] 신용융자 자료 실패:", e);
