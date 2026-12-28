@@ -22,6 +22,7 @@ import argparse, json, os, pickle, re, sys, time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 import numpy as np
 import requests
 import core
@@ -141,7 +142,7 @@ def main():
     if A.late:   # 예비 실행: 오늘 이미 갱신됐고 알림도 나갔으면 아무것도 하지 않는다
         c = send(dict(run="0-0", check=True)); print("예비 실행 확인", c)
         if c.get("fresh"): return
-    t0 = time.time(); today = datetime.now(KST).strftime("%Y-%m-%d"); U, src = universe(); print("대상", len(U), src)
+    t0 = time.time(); today = datetime.now(KST).strftime("%Y-%m-%d"); us_today = datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d"); U, src = universe(); print("대상", len(U), src)
     with ThreadPoolExecutor(12) as z: P = list(z.map(lambda u: yahoo(u["symbol"]), U))
     again = [i for i, p in enumerate(P) if not p]   # 잠깐 막힌 종목을 한 번 더 받는다
     if again:
@@ -161,7 +162,8 @@ def main():
     with ThreadPoolExecutor(6) as z: ref = {s: c for s, c in zip(J, z.map(lambda s: naver_close(s, "19900101"), J)) if c}
     print("멈춘 날", len(calm), "끊겨 보이는 종목", len(J), "그중 네이버 자료 받음", len(ref))
     if A.dump: pickle.dump(dict(got=got, calm=calm, ref=ref, today=today), open(A.dump, "wb"))
-    with ProcessPoolExecutor() as z: R = list(z.map(calc, [(u, p, today, calm if u["market"] != "US" else none, ref.get(u["symbol"])) for u, p in got], chunksize=16))
+    # 끝난 주인지는 그 나라 날짜로 본다. 한국은 토요일이어도 미국은 금요일 장중일 수 있다
+    with ProcessPoolExecutor() as z: R = list(z.map(calc, [(u, p, us_today if u["market"] == "US" else today, calm if u["market"] != "US" else none, ref.get(u["symbol"])) for u, p in got], chunksize=16))
     fixed = [(r["symbol"], r["fix"]) for r in R if r.get("fix")]; print("네이버로 이은 종목", len(fixed), fixed[:12])
     print("자료를 자른 종목", Counter(r.get("trim") for r in R), "튀는 값을 뺀 종목", sum(bool(r.get("cut")) for r in R))
     for r in R:
