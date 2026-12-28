@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from collect import datetime, get, load, server
 from history_audit import read
-from series_common import Saver, spikes
+from series_common import Saver, finish, spikes
 
 def split_list():
     """stockanalysis.com 의 연도별 전체 분할 목록 {종목: {날짜: 1주가 몇 주로}}"""
@@ -116,8 +116,8 @@ def main():
             if i % 1000 == 999: print("미국", i + 1, dict(st), round(time.time() - t0), "초", flush=True)
     seams = {y for y, n in seam.items() if n >= 5}; print("연초 고장 의심", dict(seam), "인정", seams)
     for b, R in held: second(b, R)
-    sv.flush(); print("끝 미국", dict(st), "바이트", sv.total, round(time.time() - t0), "초"); print("연도별 확실·추정%", {y: (round(100 * v[1] / sum(v)), round(100 * v[2] / sum(v))) for y, v in sorted(years.items())})
+    print("끝 미국", dict(st), "바이트", sv.total, round(time.time() - t0), "초"); print("연도별 확실·추정%", {y: (round(100 * v[1] / sum(v)), round(100 * v[2] / sum(v))) for y, v in sorted(years.items())})
     for i in range(0, len(ex), 20): print("F", ex[i:i + 20])
-    print("남은 4배 움직임", Counter(u[4] for u in un)); print("인정 안 한 연초 의심", [(b["symbol"]) for b, R in held][:80])
+    print("남은 4배 움직임", Counter(u[4] for u in un)); print("인정 안 한 연초 의심", [(b["symbol"]) for b, R in held][:80]); finish(sv, st)
 
 if __name__ == "__main__": main()

@@ -14,7 +14,7 @@ from collect import server
 from history import KST, naver_kr, yahoo_all
 from history_audit import read
 import kr_events
-from series_common import Saver, spikes
+from series_common import Saver, finish, spikes
 
 def official():
     days = [d["date"] for d in server(dict(op="days", market="KR"))["days"] if d["status"] == "ok"]; R = []
@@ -61,9 +61,10 @@ def rule(e):
     if abs(r - 1) <= .004: return 1.0, "호가단위", 1
     if e["halt"] <= 3:
         if e["kn"] and abs(e["kn"] * r - 1) < .015: return (exact(pc, r, old) if not .55 < r < 1.8 else None) or r, "권리락" if r < 1 else "기준가 변경", 1
-        if y <= "1996" or (e["kn"] and abs(e["kn"] - 1) < .003): return 1.0, "기준가 잡음", 1 if e["kn"] else 2   # 1996년까지의 기준가는 잡음이 많다. 네이버도 고치지 않았으면 사건이 아니다
-        return (r, "권리락", 2) if r < 1 else (1.0, "기준가 잡음", 2)
+        if y <= "1996" or r > 1: return 1.0, "기준가 잡음", 1 if e["kn"] and abs(e["kn"] - 1) < .003 else 2   # 1996년까지의 기준가는 잡음이 많다. 네이버도 고치지 않았으면 사건이 아니다
+        return exact(pc, r, old) if r < .55 and exact(pc, r, old) else r, "권리락", 1 if not e["kn"] or abs(e["kn"] - 1) < .003 or e["ys"] else 2   # 1997년부터는 네이버가 빠뜨린 권리락이 있다(2020년 이후 채점에서 확인)
     g = 1 / math.prod(e["ys"]) if e["ys"] else None; ex = exact(pc, r, old)
+    if g and e["halt"] > 100 and abs(r / g - 1) >= .03: return 1.0, "가릴 수 없음", 0     # 오래 쉬는 동안 감자·증자가 겹친 경우가 많다
     if g and neat(g) and .45 <= r / g <= 2.1: return g, "분할·병합·감자", 1
     if g and ex and abs(r / g - 1) < .03: return ex, "분할·병합·감자", 1
     if g: return r, "인적분할 등", 2
@@ -122,6 +123,14 @@ def main():
             if pre:                                  # 네이버의 수정된 가격만 있는 앞부분
                 m = [y[1] / N[y[0]][3] for y in S[:60] if y[0] in N][:15]
                 if m: k = statistics.median(m); S = [[x["date"], float(x["close"]) * k, 2 if raw and S[0][2] and int(x["check"]) else 0] for x in pre] + S
+            evd = {x[0] for x in allev}
+            for q in range(len(S) - 1, 0, -1):
+                a, b = S[q - 1], S[q]; x = b[1] / a[1]
+                if b[0] >= "2020" or .45 <= x <= 2.2 or S[q][0] < first and .65 <= x <= 1.35: continue
+                if b[0] <= first or b[0] in evd or .45 > x and len(S) - q > 15 or x > 2.2:
+                    cut = max(cut or "", b[0]) or None
+                    for w in S[:q]: w[2] = 0
+                    break
             # 채점: 2020년 이후 사건을 옛 규칙으로 다시 판정했을 때 2020-01 가격이 정답과 얼마나 다른가
             old = [(e["date"], *rule({**e, "date": e["date"]})) for e in E if e["date"] >= "2020-01-03"]; new = [x for x in NEW.get(c, []) if x[0] >= "2020-01-03"]
             z = lambda q: (math.prod(x[1] for x in q), min([x[3] or 0 for x in q] or [1]) if all(x[3] for x in q) else 0)
@@ -145,8 +154,8 @@ def main():
                 sc[("맞음" if abs(fo / fn - 1) < .006 else "틀림") if so == 1 else "추정이라 함" if so == 2 else "모른다 함"] += 1
                 if so == 1 and abs(fo / fn - 1) >= .006: bad.append((c, round(fo, 4), round(fn, 4)))
             if i % 500 == 499: print("한국", i + 1, dict(st), round(time.time() - t0), "초", flush=True)
-    sv.flush(); print("끝 한국", dict(st), "바이트", sv.total, round(time.time() - t0), "초"); print("사건", dict(kinds))
+    print("끝 한국", dict(st), "바이트", sv.total, round(time.time() - t0), "초"); print("사건", dict(kinds))
     print("옛 규칙 채점(정답 = 주식수 판정, 사건이 있던 종목)", dict(sc), bad[:40])
-    print("연도별 확실%", {y: round(100 * v[1] / sum(v)) for y, v in sorted(years.items())}); print("이은 뒤에도 하루 2배 넘게", len(leap), leap[:60])
+    print("연도별 확실%", {y: round(100 * v[1] / sum(v)) for y, v in sorted(years.items())}); print("이은 뒤에도 하루 2배 넘게", len(leap), leap[:80]); finish(sv, st)
 
 if __name__ == "__main__": main()

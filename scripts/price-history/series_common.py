@@ -11,7 +11,9 @@ from collect import server
 
 class Saver:
     def __init__(self, m, save): self.m, self.save, self.f, self.r, self.n, self.total = m, save, {}, [], 0, 0
+        self.old = {x["symbol"]: x["rows"] for x in server(dict(op="serieslist", market=m)).get("rows", [])}; self.shrunk = []
     def add(self, s, rows, info):
+        if len(rows) < .98 * self.old.get(s, 0): self.shrunk.append((s, self.old[s], len(rows))); return [0, 0, 0]   # 전보다 줄었으면 앞선 파일을 둔다
         b = lzma.compress(("date,close,use\n" + "".join(f"{d},{c:.6g},{u}\n" for d, c, u in rows)).encode(), preset=9); k = [sum(x[2] == i for x in rows) for i in range(3)]
         self.f[s] = base64.b64encode(b).decode(); self.n += len(self.f[s]); self.total += len(b)
         self.r.append(dict(symbol=s, first=rows[0][0], last=rows[-1][0], rows=len(rows), sure=k[1], approx=k[2], unusable=k[0], bytes=len(b), info=info))
@@ -20,6 +22,16 @@ class Saver:
     def flush(self):
         if self.r and self.save: server(dict(op="series", market=self.m, files=self.f, rows=self.r))
         self.f, self.r, self.n = {}, [], 0
+
+def finish(sv, st):
+    """저장을 마치고, 문제가 크면 실패로 끝내 알림이 가게 한다"""
+    import sys
+    sv.flush(); P = []
+    if st["오류"] > 20: P.append(f"{sv.m}: 이어 붙이지 못한 종목 {st['오류']}개")
+    if len(sv.shrunk) > 20: P.append(f"{sv.m}: 자료가 전보다 줄어 저장하지 않은 종목 {len(sv.shrunk)}개 {sv.shrunk[:5]}")
+    if st["종목"] < .98 * len(sv.old): P.append(f"{sv.m}: 종목이 {len(sv.old)}개에서 {st['종목']}개로 줆")
+    print("줄어든 종목", sv.shrunk[:20], "문제", P)
+    if P: open("problems.txt", "a", encoding="utf-8").write("\n".join("- " + p for p in P) + "\n"); sys.exit(1)
 
 def read_series(m, s):
     f = server(dict(op="seriesget", market=m, symbol=s)).get("file")

@@ -5,6 +5,7 @@ on:
     - cron: '17 5 * * 1-6' # 한국시간 오후 2시 17분
     - cron: '47 11 * * 1-6' # 한국시간 오후 8시 47분 (첫 실행이 빠지거나 자료가 늦은 날 대비)
     - cron: '23 3 * * 0' # 일요일 낮 12시 23분: 저장분 전체 다시 검사
+    - cron: '23 5 * * 0' # 일요일 오후 2시 23분: 끊긴 종가 다시 이어 붙이기
   workflow_dispatch:
     inputs:
       audit:
@@ -47,13 +48,16 @@ jobs:
           python-version: '3.13'
       - run: pip install -q requests==2.34.2
       - name: 이어 붙이기
-        if: inputs.series != ''
+        if: inputs.series != '' || github.event.schedule == '23 5 * * 0'
         env:
           MARKET: ${{ inputs.series }}
-          SAVE: ${{ inputs.save && '1' || '' }}
+          SAVE: ${{ (inputs.save || github.event.schedule == '23 5 * * 0') && '1' || '' }}
         run: |
           pip install -q numpy==2.3.5 pandas==2.3.3
-          [ "$MARKET" = KR ] && python scripts/price-history/series_kr.py || python scripts/price-history/series_us.py
+          bad=0
+          if [ "$MARKET" != US ]; then python scripts/price-history/series_kr.py || bad=1; fi
+          if [ "$MARKET" != KR ]; then python scripts/price-history/series_us.py || bad=1; fi
+          exit $bad
       - name: 과거 받기
         if: inputs.history != ''
         env:
@@ -62,7 +66,7 @@ jobs:
           python scripts/price-history/history.py "$MARKET"
           python scripts/price-history/history_audit.py "$MARKET"
       - run: python scripts/price-history/collect.py
-        if: inputs.history == '' && inputs.series == ''
+        if: inputs.history == '' && inputs.series == '' && github.event.schedule != '23 5 * * 0'
         env:
           AUDIT: ${{ (github.event.schedule == '23 3 * * 0' || inputs.audit) && '1' || '' }}
       - name: 예약이 꺼지지 않게
@@ -71,7 +75,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh api -X PUT repos/${{ github.repository }}/actions/workflows/price-history.yml/enable
       - name: 해결되면 알림 닫기
-        if: success() && inputs.history == '' && inputs.series == '' && github.ref == 'refs/heads/master'
+        if: success() && inputs.history == '' && inputs.series == '' && github.event.schedule != '23 5 * * 0' && github.ref == 'refs/heads/master'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -82,9 +86,10 @@ jobs:
         if: (failure() || cancelled()) && github.ref == 'refs/heads/master'
         env:
           GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ (inputs.series != '' || github.event.schedule == '23 5 * * 0') && '종가 이어 붙이기에 문제가 있습니다' || '종가 매일 수집에 문제가 있습니다' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          title="종가 매일 수집에 문제가 있습니다"
+          title="$TITLE"
           { cat problems.txt 2>/dev/null || echo "수집이 중간에 끊겼습니다."; echo; echo "실행 기록: $RUN_URL"; } > body.md
           n=$(gh issue list -R ${{ github.repository }} --state open --search "$title in:title" --json number --jq '.[0].number')
           if [ -n "$n" ]; then gh issue comment "$n" -R ${{ github.repository }} --body-file body.md; else gh issue create -R ${{ github.repository }} --title "$title" --body-file body.md; fi
