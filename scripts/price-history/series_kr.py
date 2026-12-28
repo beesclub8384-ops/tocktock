@@ -62,6 +62,7 @@ def rule(e):
     if e["halt"] <= 3:
         if e["kn"] and abs(e["kn"] * r - 1) < .015: return (exact(pc, r, old) if not .55 < r < 1.8 else None) or r, "권리락" if r < 1 else "기준가 변경", 1
         if y <= "1996" or r > 1: return 1.0, "기준가 잡음", 1 if e["kn"] and abs(e["kn"] - 1) < .003 else 2   # 1996년까지의 기준가는 잡음이 많다. 네이버도 고치지 않았으면 사건이 아니다
+        if e["date"] >= "2013-07" and not e["ys"] and e["kn"] and abs(e["kn"] - 1) < .003: return 1.0, "시장 이전 추정", 2   # 코넥스에서 코스닥으로 옮긴 날은 기준가만 새로 매겨진다
         return exact(pc, r, old) if r < .55 and exact(pc, r, old) else r, "권리락", 1 if not e["kn"] or abs(e["kn"] - 1) < .003 or e["ys"] else 2   # 1997년부터는 네이버가 빠뜨린 권리락이 있다(2020년 이후 채점에서 확인)
     g = 1 / math.prod(e["ys"]) if e["ys"] else None; ex = exact(pc, r, old)
     if g and e["halt"] > 100 and abs(r / g - 1) >= .03: return 1.0, "가릴 수 없음", 0     # 오래 쉬는 동안 감자·증자가 겹친 경우가 많다

@@ -10,7 +10,8 @@ import base64, lzma
 from collect import server
 
 class Saver:
-    def __init__(self, m, save): self.m, self.save, self.f, self.r, self.n, self.total = m, save, {}, [], 0, 0
+    def __init__(self, m, save):
+        self.m, self.save, self.f, self.r, self.n, self.total = m, save, {}, [], 0, 0
         self.old = {x["symbol"]: x["rows"] for x in server(dict(op="serieslist", market=m)).get("rows", [])}; self.shrunk = []
     def add(self, s, rows, info):
         if len(rows) < .98 * self.old.get(s, 0): self.shrunk.append((s, self.old[s], len(rows))); return [0, 0, 0]   # 전보다 줄었으면 앞선 파일을 둔다
@@ -29,7 +30,7 @@ def finish(sv, st):
     sv.flush(); P = []
     if st["오류"] > 20: P.append(f"{sv.m}: 이어 붙이지 못한 종목 {st['오류']}개")
     if len(sv.shrunk) > 20: P.append(f"{sv.m}: 자료가 전보다 줄어 저장하지 않은 종목 {len(sv.shrunk)}개 {sv.shrunk[:5]}")
-    if st["종목"] < .98 * len(sv.old): P.append(f"{sv.m}: 종목이 {len(sv.old)}개에서 {st['종목']}개로 줆")
+    if st["종목"] < .98 * len(sv.old): P.append(f"{sv.m}: 종목이 {len(sv.old)}개에서 {st['종목']}개로 줄었음")
     print("줄어든 종목", sv.shrunk[:20], "문제", P)
     if P: open("problems.txt", "a", encoding="utf-8").write("\n".join("- " + p for p in P) + "\n"); sys.exit(1)
 

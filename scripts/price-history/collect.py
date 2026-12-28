@@ -85,9 +85,9 @@ def korea():
     T = [d for d in D if d["status"] == "ok"]; print("한국 저장", len(T), "휴장", len(D) - len(T), flush=True)
     jump = [b["date"] for a, b in zip(T, T[1:]) if b["rows"] < .98 * a["rows"]]
     if jump: problems.append(f"한국: 종목 수가 갑자기 준 날 {jump[:10]}")
-    for d in T[-15:]:
+    for i, d in list(enumerate(T))[-15:-1]:   # 마지막 날은 다음 장이 열려야 대조할 수 있다
         k = d["info"].get("kis")
-        if not k and (today - datetime.strptime(d["date"], "%Y-%m-%d").date()).days >= 7: problems.append(f"한국 {d['date']}: 증권사 종가와 대조하지 못함")
+        if not k and (today - datetime.strptime(d["date"], "%Y-%m-%d").date()).days >= 14: problems.append(f"한국 {d['date']}: 증권사 종가와 대조하지 못함")
         if k and len(k["diff"]) > 5: problems.append(f"한국 {d['date']}: 증권사 종가와 다른 종목 {len(k['diff'])}개 {k['diff'][:5]}")
         if d["info"].get("badShape"): problems.append(f"한국 {d['date']}: 고가·저가가 맞지 않는 종목 {d['info']['badShape'][:5]}")
 

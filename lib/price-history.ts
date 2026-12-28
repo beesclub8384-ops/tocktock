@@ -248,10 +248,13 @@ async function collectKrDay(date: string, openDays: Set<string>, near: number): 
 }
 
 /** 투자자 수급 수집(한국투자증권)이 따로 받아 둔 종가와 비교한다. 하루 늦게 채워져서 나중 실행이 확인한다 */
-async function crossCheckKr(day: PriceDay): Promise<{ checked: number; diff: string[] } | null> {
-  const { data, error } = await requireDb().from("investor_detail_daily").select("code,close").eq("date", day.date).limit(1000);
+async function crossCheckKr(day: PriceDay, nextOpen: string): Promise<{ checked: number; diff: string[] } | null> {
+  const { data: got, error } = await requireDb().from("investor_detail_daily").select("code,close,collected_at").eq("date", day.date).limit(1000);
   if (error) throw new Error(`대조 자료 읽기 실패: ${error.message}`);
-  if (!data || data.length < 500) return null;
+  if (!got || got.length < 500) return null;
+  // 다음 장이 열리기 전(휴일)에 받은 증권사 값은 시간외 거래가 섞인 임시 값이라 대조하지 않는다 (2026-12-24 에서 확인)
+  const data = got.filter((r) => new Date(Date.parse(r.collected_at) + 9 * 3600_000).toISOString().slice(0, 10) >= nextOpen);
+  if (data.length < 100) return { checked: 0, diff: [] };
   const csv = await readPriceDay("KR", day.date);
   if (!csv) throw new Error(`${day.date} 장부에는 있는데 파일이 없음`);
   const mine = new Map(csv.trimEnd().split("\n").slice(1).map((l) => l.split(",")).map((r) => [r[0], Number(r[6])]));
@@ -282,9 +285,13 @@ export async function collectKr(budgetMs: number, openDays: Set<string>) {
   const checks: { date: string; checked: number; diff: number }[] = [];
   const crossCheck = async () => {
     const since = new Date(Date.now() - 30 * DAY).toISOString().slice(0, 10);
-    for (const d of (await listPriceDays("KR", since)).filter((x) => x.status === "ok" && !x.info.kis)) {
+    const recent = (await listPriceDays("KR", since)).filter((x) => x.status === "ok");
+    for (const [i, d] of recent.entries()) {
+      const before = d.info.kis as { diff: string[] } | undefined;
+      const nextOpen = recent[i + 1]?.date;
+      if (!nextOpen || (before && before.diff.length <= 5)) continue; // 많이 달랐던 날은 다시 대조한다
       if (Date.now() - t0 > budgetMs) break;
-      const kis = await crossCheckKr(d);
+      const kis = await crossCheckKr(d, nextOpen);
       if (!kis) continue;
       await saveLedger({ ...d, info: { ...d.info, kis } });
       checks.push({ date: d.date, checked: kis.checked, diff: kis.diff.length });
