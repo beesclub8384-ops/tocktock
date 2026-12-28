@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { rejectReason } from "@/lib/github-oidc";
 import { IS_PRODUCTION_REDIS, redis } from "@/lib/redis";
+import { alertDoneFor, runAlerts } from "@/lib/trend-alert";
 import {
   parseTrendBuySymbol,
   TREND_BUY_CURRENT_KEY,
   TREND_BUY_DETAIL_KEY,
   TREND_BUY_LIST_KEY,
+  TREND_BUY_VERSION,
   type TrendBuyCurrent,
   type TrendBuyDetail,
   type TrendBuyList,
@@ -21,6 +23,8 @@ export const maxDuration = 60;
  * 순서: 상세 묶음 여러 번({ run, detail }) → 마지막에 목록({ run, keep, list }).
  * 상세는 실행 번호가 붙은 새 해시에 담고, 목록이 오면 목록과 "지금 쓰는 해시"를 한 번에 바꾼다.
  * 중간에 끊기면 화면은 목록도 상세도 앞선 날 값 그대로다.
+ * 목록이 바뀐 뒤 { run, alert: true } 가 오면 선에 새로 가까워진 종목을 텔레그램으로 알린다(lib/trend-alert.ts).
+ * { run, check: true } 는 오늘(한국 시간) 갱신과 알림이 끝났는지만 답한다. 예비 실행이 쓴다.
  */
 const REPO = "beesclub8384-ops/tocktock";
 const CALLER = {
@@ -39,7 +43,8 @@ const num = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v > 0
 function rowOk(r: TrendBuyList["rows"][number]): boolean {
   if (!Array.isArray(r) || r.length < 10 || parseTrendBuySymbol(String(r[0])) !== r[0] || typeof r[1] !== "string" || !isDay(r[4])) return false;
   if (r[6]) return r[7] === null && r[8] === null && (num(r[3]) || (r[3] === null && r[6] === "mismatch"));
-  return num(r[3]) && num(r[7]) && num(r[8]) && r[7]! >= r[8]! && typeof r[9] === "string";
+  // 상단선 > 하단선 > 저점선(없을 수 있음)
+  return num(r[3]) && num(r[7]) && num(r[11]) && r[11]! > r[7]! && (r[8] === null || (num(r[8]) && r[8]! < r[7]!)) && typeof r[9] === "string" && Number.isFinite(r[13]) && num(r[14]);
 }
 
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
@@ -54,7 +59,7 @@ export async function POST(request: Request) {
     return bad("인증에 실패했습니다", 401);
   }
 
-  let body: { run?: string; keep?: string[]; detail?: Record<string, TrendBuyDetail>; list?: TrendBuyList };
+  let body: { run?: string; keep?: string[]; detail?: Record<string, TrendBuyDetail>; list?: TrendBuyList; alert?: boolean; check?: boolean };
   try {
     body = await request.json();
   } catch {
@@ -63,6 +68,24 @@ export async function POST(request: Request) {
   if (typeof body.run !== "string" || !/^\d{1,20}-\d{1,4}$/.test(body.run)) return bad("실행 번호가 필요합니다");
   const key = `${TREND_BUY_DETAIL_KEY}:${body.run}`;
   const now = await redis.get<TrendBuyCurrent>(TREND_BUY_CURRENT_KEY);
+
+  if (body.check) {
+    const kst = (ms: number) => new Date(ms + 9 * 3_600_000).toISOString().slice(0, 10);
+    const today = now?.v === TREND_BUY_VERSION && kst(Date.parse(now.updatedAt)) === kst(Date.now());
+    return NextResponse.json({ ok: true, fresh: today && (await alertDoneFor(now!.updatedAt)) });
+  }
+
+  if (body.alert) {
+    if (now?.detailKey !== key) return bad("이 실행의 목록이 화면에 나가 있지 않아 알리지 않았습니다", 409);
+    try {
+      const r = await runAlerts();
+      console.log("trend-buy 알림", JSON.stringify(r));
+      return NextResponse.json({ ok: true, ...r });
+    } catch (e) {
+      console.error("trend-buy 알림 실패:", e instanceof Error ? e.message : e);
+      return bad(`알림을 보내지 못했습니다: ${e instanceof Error ? e.message : "?"}`, 502);
+    }
+  }
 
   if (body.detail) {
     if (now?.detailKey === key) return bad("이미 화면에 나가고 있는 묶음입니다", 409);
@@ -80,7 +103,7 @@ export async function POST(request: Request) {
   if (body.list) {
     const { meta, rows } = body.list;
     if (now?.detailKey === key) return NextResponse.json({ ok: true, rows: rows?.length ?? 0, already: true });
-    if (!Number.isFinite(Date.parse(meta?.updatedAt)) || !Array.isArray(rows) || rows.length < MIN_ROWS) return bad("목록이 너무 짧거나 형식이 다릅니다");
+    if (meta?.v !== TREND_BUY_VERSION || !Number.isFinite(Date.parse(meta.updatedAt)) || !Array.isArray(rows) || rows.length < MIN_ROWS) return bad("목록이 너무 짧거나 형식이 다릅니다");
     const wrong = rows.find((r) => !rowOk(r));
     if (wrong) return bad(`목록 값이 이상합니다: ${JSON.stringify(wrong).slice(0, 120)}`);
     const have = new Set(await redis.hkeys(key));
@@ -88,7 +111,8 @@ export async function POST(request: Request) {
     if (missing.length > 0) return bad(`상세가 없는 종목이 ${missing.length}개라 목록을 바꾸지 않았습니다`, 409);
 
     // 상장돼 있는데 이번에 가격을 못 받은 종목은 앞선 값을 (그 날짜 그대로) 옮겨 담는다
-    const old = await redis.get<TrendBuyList>(TREND_BUY_LIST_KEY);
+    const last = await redis.get<TrendBuyList>(TREND_BUY_LIST_KEY);
+    const old = last?.meta.v === TREND_BUY_VERSION ? last : null; // 옛 형식의 값은 옮겨 담지 않는다
     const keep = new Set((Array.isArray(body.keep) ? body.keep : []).filter((s) => typeof s === "string" && !have.has(s)));
     // 2주 넘게 못 받으면 상장폐지·인수로 보고 더는 남기지 않는다
     const oldest = new Date(Date.parse(meta.updatedAt) - 14 * 86400000).toISOString().slice(0, 10);
@@ -106,7 +130,7 @@ export async function POST(request: Request) {
     if (old && all.length < old.rows.length * 0.95) return bad(`종목이 ${old.rows.length}개에서 ${all.length}개로 줄어 저장하지 않았습니다`, 409);
 
     // 목록과 상세 묶음을 한 번에 바꾼다
-    const next: TrendBuyCurrent = { detailKey: key, updatedAt: meta.updatedAt, krDate: meta.krDate, usDate: meta.usDate };
+    const next: TrendBuyCurrent = { v: TREND_BUY_VERSION, detailKey: key, updatedAt: meta.updatedAt, krDate: meta.krDate, usDate: meta.usDate };
     const tx = redis.multi();
     tx.persist(key);
     tx.set(TREND_BUY_LIST_KEY, { meta: { ...meta, carried: carried.length }, rows: all });
