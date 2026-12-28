@@ -38,12 +38,13 @@ def read_series(m, s):
     f = server(dict(op="seriesget", market=m, symbol=s)).get("file")
     return [(d, float(c), int(u)) for d, c, u in (l.split(",") for l in lzma.decompress(base64.b64decode(f)).decode().strip().split("\n")[1:])] if f else None
 
-def spikes(R):
-    """하루이틀 크게 튀었다가 열흘 안에 제자리로 돌아온 값(출처의 잘못된 값)이 있는 자리. R: [날짜, 종가, ...]"""
+def spikes(R, sure=()):
+    """sure: 두 곳 이상(또는 거래소)이 확인한 자리. 진짜 급락 저점일 수 있어 지우지 않는다.
+    하루이틀 크게 튀었다가 열흘 안에 제자리로 돌아온 값(출처의 잘못된 값)이 있는 자리. R: [날짜, 종가, ...]"""
     bad = set(); n = len(R)
     for i in range(1, n):
         x = R[i][1] / R[i - 1][1]
         if i - 1 in bad or .3333 <= x <= 3: continue
         for j in range(i + 1, min(n, i + 11)):
             if .7 <= R[j][1] / R[i - 1][1] <= 1.4: bad |= set(range(i, j)); break
-    return bad
+    return bad - set(sure)

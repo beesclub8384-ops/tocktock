@@ -45,7 +45,7 @@ def old_events(T, N, Y, lo, hi):
 
 def tick(p, old):
     new = 1 if p < 2000 else 5 if p < 5000 else 10 if p < 20000 else 50 if p < 50000 else 100 if p < 200000 else 500 if p < 500000 else 1000
-    return max(new, 1 if p < 1000 else 5 if p < 5000 else 10 if p < 10000 else 50 if p < 50000 else 100 if p < 100000 else 500 if p < 500000 else 1000) if old else new
+    return max(new, 5 if p < 5000 else 10 if p < 10000 else 50 if p < 50000 else 100 if p < 100000 else 500 if p < 500000 else 1000) if old else new
 
 def exact(pc, r, old):
     """기준가가 '전날 종가 x 간단한 분수'를 호가단위로 맞춘 값이면 그 분수"""
@@ -66,12 +66,13 @@ def rule(e):
         return exact(pc, r, old) if r < .55 and exact(pc, r, old) else r, "권리락", 1 if not e["kn"] or abs(e["kn"] - 1) < .003 or e["ys"] else 2   # 1997년부터는 네이버가 빠뜨린 권리락이 있다(2020년 이후 채점에서 확인)
     g = 1 / math.prod(e["ys"]) if e["ys"] else None; ex = exact(pc, r, old)
     if g and e["halt"] > 100 and abs(r / g - 1) >= .03: return 1.0, "가릴 수 없음", 0     # 오래 쉬는 동안 감자·증자가 겹친 경우가 많다
-    if g and neat(g) and .45 <= r / g <= 2.1: return g, "분할·병합·감자", 1
+    if g and neat(g) and .45 <= r / g <= 2.1: return g, "분할·병합·감자", 1 if not .55 < g < 1.9 or abs(r / g - 1) < .03 else 2
     if g and ex and abs(r / g - 1) < .03: return ex, "분할·병합·감자", 1
     if g: return r, "인적분할 등", 2
     if ex and (ex >= 2.99 or ex <= .334): return ex, "분할·병합·감자", 1
     if ex in (2.0, .5) and e["halt"] < 40: return ex, "분할·병합·감자", 2
-    if .49 <= r <= 2.05: return 1.0, "거래재개 평가가격", 1 if e["halt"] >= 30 else 2
+    if y >= "1997" and e["halt"] < 60 and .49 <= r < .8 and e["kn"] and abs(e["kn"] * r - 1) < .03: return r, "인적분할 등", 2
+    if .49 <= r <= 2.05: return 1.0, "거래재개 평가가격", 1 if e["halt"] >= 30 and ex not in (2.0, .5) else 2
     return 1.0, "가릴 수 없음", 0
 
 # 사무실 PC 정리본에서 채점 담당이 찾아 고친 것
@@ -116,7 +117,8 @@ def main():
             h = H.get(c); N = naver_kr(c) or {}; P = read("KR", c) if h else []; off = by.get(c, []); sp = SP.get(c, {})
             raw = bool(h and h["info"].get("raw") and h["info"].get("level") is not False)
             D = [x for x in P if x["base"] not in ("", None)] if raw else []; T = [(x["date"], float(x["close"]), int(int(x["volume"]) > 0), float(x["base"])) for x in D]
-            E = old_events(T + off, N, sp, "1995-01-01", "2027-01-01"); ev = [(e["date"], *rule(e)) for e in E if e["date"] < "2020"]
+            E = old_events(T + off, N, sp, "1995-01-01", "2027-01-01"); done = {x[0] for x in NEW.get(c, [])}
+            ev = [(e["date"], *rule(e)) for e in E if e["date"] < "2020" or e["prev"] < "2020-01-02" and e["date"] not in done]   # 2019년에 멈춰 2020년에 다시 거래된 종목도 여기서 판정한다
             allev = ev + NEW.get(c, []); chk = {x["date"]: int(x["check"]) for x in P}
             L = [[d, p, chk[d]] for d, p, t, _ in T if t] + [[d, p, 2] for d, p, t, _ in off if t]
             if not L: return c, None
@@ -135,7 +137,7 @@ def main():
             # 채점: 2020년 이후 사건을 옛 규칙으로 다시 판정했을 때 2020-01 가격이 정답과 얼마나 다른가
             old = [(e["date"], *rule({**e, "date": e["date"]})) for e in E if e["date"] >= "2020-01-03"]; new = [x for x in NEW.get(c, []) if x[0] >= "2020-01-03"]
             z = lambda q: (math.prod(x[1] for x in q), min([x[3] or 0 for x in q] or [1]) if all(x[3] for x in q) else 0)
-            return c, dict(S=S, ev=sorted([e for e in allev if e[1] != 1 or e[3] == 0]), cut=cut, score=(z(old), z(new), bool(new or any(x[1] != 1 for x in old))))
+            return c, dict(S=S, sure=[q for q, w in enumerate(S) if w[0] >= "2020" or chk.get(w[0]) == 2], ev=sorted([e for e in allev if e[1] != 1 or e[3] == 0]), cut=cut, score=(z(old), z(new), bool(new or any(x[1] != 1 for x in old))))
         except Exception as e: return c, repr(e)
     sv = Saver("KR", os.environ.get("SAVE") == "1"); st = Counter(); kinds = Counter(); sc = Counter(); leap = []; bad = []; years = {}
     with ThreadPoolExecutor(8) as z:
@@ -143,7 +145,7 @@ def main():
             if x is None: st["거래 없음"] += 1; continue
             if isinstance(x, str): st["오류"] += 1; print("오류", c, x); continue
             S = x["S"]
-            for q in spikes(S): S[q][2] = 0; st["튀는 값"] += 1
+            for q in spikes(S, x["sure"]): S[q][2] = 0; st["튀는 값"] += 1
             for a, b in zip(S, S[1:]):               # 이어 붙인 뒤에도 하루에 2배 넘게 움직인 날
                 if a[2] and b[2] and not .5 <= b[1] / a[1] <= 2: leap.append((c, b[0], float(f"{a[1]:.6g}"), float(f"{b[1]:.6g}")))
             k = sv.add(c, S, dict(events=[[d, float(f"{f:.8g}"), n, s] for d, f, n, s in x["ev"]], cut=x["cut"], market=mk.get(c)))

@@ -98,13 +98,14 @@ def main():
         nonlocal ex, un
         s = b["symbol"]; R, fx, lp = stitch(R, M[s], seams); T = [r for r in R if r[2] > 0]
         if not T: st["거래 없음"] += 1; return
-        ev = [[f[0], 1 / f[2], "출처가 빠뜨린 분할(" + f[4] + " 기록 " + f[1] + ")", 1] for f in fx]; sp = spikes(T); cut = None; U = []
+        ev = [[f[0], 1 / f[2], "출처가 빠뜨린 분할(" + f[4] + " 기록 " + f[1] + ")", 1] for f in fx]; sp = spikes(T, [q for q, r in enumerate(T) if r[3] == 2]); cut = amb = None
         for q in range(len(T) - 1, 0, -1):           # 기록 없이 4배 넘게 움직였고 한 곳에서만 확인된 날: 진짜인지 알 수 없어 그 앞을 쓰지 않는다
             if q in sp or q - 1 in sp or .25 <= T[q][1] / T[q - 1][1] <= 4: continue
             un.append((s, T[q][0], float(f"{T[q-1][1]:.6g}"), float(f"{T[q][1]:.6g}"), T[q][3]))
             if T[q][3] != 2 or T[q - 1][3] != 2: cut = T[q][0]; break
-        S = [[r[0], r[1], 0 if q in sp or r[3] == 0 or (cut and r[0] < cut) else 1 if r[3] == 2 else 2] for q, r in enumerate(T)]
-        k = sv.add(s, S, dict(events=ev, cut=cut, leaps=[u[1] for u in un if u[0] == s and u[4] == 2][:30])); st["종목"] += 1; st["고친 종목"] += bool(fx); st["튀는 값"] += len(sp); st["끊긴 종목"] += bool(cut)
+            amb = amb or T[q][0]                     # 두 곳이 확인했지만 두 곳 다 분할을 빠뜨렸을 수 있다: 그 앞은 추정으로 낮춘다
+        S = [[r[0], r[1], 0 if q in sp or r[3] == 0 or (cut and r[0] < cut) else 1 if r[3] == 2 and not (amb and r[0] < amb) else 2] for q, r in enumerate(T)]
+        k = sv.add(s, S, dict(events=ev, cut=cut, leaps=[u[1] for u in un if u[0] == s and u[4] == 2][:30])); st["종목"] += 1; st["고친 종목"] += bool(fx); st["튀는 값"] += len(sp); st["끊긴 종목"] += bool(cut); st["4배 넘는 움직임 앞을 추정으로 낮춘 종목"] += bool(amb)
         st["못 씀"] += k[0]; st["확실"] += k[1]; st["추정"] += k[2]; ex += [(s, *f) for f in fx]
         for r in S: y = years.setdefault(r[0][:4], [0, 0, 0]); y[r[2]] += 1
     with ThreadPoolExecutor(8) as z:                 # 한 번에 다 들고 있으면 메모리가 모자라므로, 연초 고장이 없는 종목은 바로 끝내고 의심 종목만 남긴다
