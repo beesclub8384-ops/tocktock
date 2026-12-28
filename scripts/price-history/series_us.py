@@ -10,23 +10,35 @@ from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from collect import datetime, get, load, server
 from history_audit import read
+from series_common import Saver, spikes
 
 def split_list():
     """stockanalysis.com 의 연도별 전체 분할 목록 {종목: {날짜: 1주가 몇 주로}}"""
-    out, n = {}, Counter()
-    def page(a):
-        r = get(f"https://stockanalysis.com/actions/splits/{a[0]}/", params=dict(p=a[1]) if a[1] > 1 else None)
-        return a, re.findall(r'\{date:"([A-Z][a-z]{2} \d+, \d{4})",symbol:"\$?([^"]+)".*?splitRatio:"([\d.]+) for ([\d.]+)"', r.text) if r is not None and r.status_code == 200 else []
+    out, n = {}, {}
+    def page(y, p):
+        r = get(f"https://stockanalysis.com/actions/splits/{y}/__data.json", params=dict(p=p))
+        if r is None or r.status_code != 200: return [], 0
+        for node in r.json().get("nodes") or []:
+            V = node.get("data") if node else None
+            if not V or not isinstance(V[0], dict) or "props" not in V[0]: continue
+            total = V[0].get("fullCount") if isinstance(V[0].get("fullCount"), int) else 0; total = V[total] if total and total < len(V) and isinstance(V[total], int) else 0
+            return [{k: V[i] for k, i in V[q].items() if isinstance(i, int) and 0 <= i < len(V)} for q in V[V[0]["data"]]], total
+        return [], 0
     for y in range(1998, datetime.now().year + 1):
-        seen = set()
+        seen, total = set(), 0
         for p in range(1, 60):
-            _, L = page((y, p)); new = [x for x in L if x not in seen]
+            L, t = page(y, p); total = t or total
+            new = {(x.get("date"), str(x.get("symbol")).lstrip("$"), x.get("splitRatio")) for x in L} - seen
             if not new: break
-            seen |= set(new)
-        for d, s, a, b in seen:
-            if float(b): out.setdefault(s.replace(".", "-"), {})[datetime.strptime(d, "%b %d, %Y").strftime("%Y-%m-%d")] = float(a) / float(b)
-        n[y] = len(seen)
-    print("분할 목록", dict(n), flush=True)
+            seen |= new
+        for d, q, ratio in seen:
+            m = re.fullmatch(r"([\d.,]+) for ([\d.,]+)", str(ratio))
+            if not m: continue
+            u, w = (float(v.replace(",", "")) for v in m.groups())
+            day = datetime.strptime(d, "%b %d, %Y").strftime("%Y-%m-%d") if "," in d else d[:10]
+            if u and w: out.setdefault(q.replace(".", "-"), {})[day] = u / w
+        n[y] = (len(seen), total)
+    print("분할 목록 (받은 수, 전체)", n, flush=True)
     return out
 
 def merge(Y, A):
@@ -36,8 +48,8 @@ def merge(Y, A):
         if k > 0 and not any(abs(day(d) - day(e)) <= 10 for e in Y): S[d] = (k, "목록")
     return S
 
-def stitch(R, S):
-    """R: [[날짜, 종가, 거래량, check]] (날짜 순). 고친 R, 고친 내역, 기록 없이 크게 뛴 날"""
+def stitch(R, S, seams=()):
+    """R: [[날짜, 종가, 거래량, check]] (날짜 순). seams: 그해 첫 거래일까지만 반영된 고장이 여러 종목에서 확인된 해. 고친 R, 고친 내역, 기록 없이 크게 뛴 날"""
     D = [r[0] for r in R]; fixes = []; year = {}
     for i, d in enumerate(D): year.setdefault(d[:4], i)
     for e in sorted(S, reverse=True):
@@ -47,10 +59,12 @@ def stitch(R, S):
         near = range(max(1, (i if i is not None else len(D)) - 3), min(len(D), (i if i is not None else len(D)) + 4))
         for n in near: cand.append((0, n))
         n = year.get(e[:4])
-        if n and n not in near: cand.append((1, n))
+        if n and n not in near and (e[:4] in seams or seams == "모두"): cand.append((1, n))
         best = None
         for kind, n in cand:
             a = next((q for q in range(n - 1, -1, -1) if R[q][2] > 0), n - 1); j = math.log(R[n][1] / R[a][1]); tol = min(.45, .4 * abs(L))
+            # 비율이 작으면(1.25배 등) 보통 등락과 헷갈리므로, 바로 그날(또는 다음 거래일)에 거의 정확히 맞을 때만
+            if abs(L) < .5 and (kind or n - (i if i is not None else len(D)) not in (0, 1) or abs(j + L) > .06): continue
             if abs(j + L) < tol and abs(j) > .55 * abs(L): best = min(best or (9, 9, 0, 0), (kind, abs(j + L), n, j))
         if best:
             n = best[2]
@@ -63,22 +77,47 @@ def stitch(R, S):
     return R, fixes, leap
 
 def main():
-    t0 = time.time(); A = split_list(); B = server(dict(op="histlist", market="US"))["rows"]
-    B = B[:: int(os.environ.get("STEP", "1"))]; st = Counter(); ex = []; un = []; bydate = Counter()
-    def one(b):
-        try:
-            R = [[r["date"], float(r["close"]), int(r["volume"]), int(r["check"])] for r in read("US", b["symbol"])]
-            return b, stitch(R, merge(b["info"].get("splits") or {}, A.get(b["symbol"], {})))
-        except Exception as e: return b, repr(e)
-    with ThreadPoolExecutor(8) as z:
-        for i, (b, x) in enumerate(z.map(one, B)):
-            if isinstance(x, str): st["오류"] += 1; print("오류", b["symbol"], x); continue
-            R, fx, lp = x; st["종목"] += 1; st["고친 종목"] += bool(fx); st["뛴 종목 전"] += bool(b["info"].get("jumps")); st["뛴 종목 후"] += bool(lp)
-            for f in fx: st["고침 " + f[3] + " " + f[4]] += 1; ex.append((b["symbol"], *f))
-            for q in lp: st["남은 뜀 check%d" % q[3]] += 1; bydate[q[0]] += 1; un.append((b["symbol"], *q))
+    t0 = time.time(); A = split_list(); B = server(dict(op="histlist", market="US"))["rows"]; end = max(b["last"] for b in B)
+    tail = {d: load(d) for d in (x["date"] for x in server(dict(op="days", market="US"))["days"] if x["status"] == "ok") if d > end}
+    def rows(b):
+        s = b["symbol"]; R = [[r["date"], float(r["close"]), int(r["volume"]), int(r["check"])] for r in read("US", s)]
+        for d in sorted(tail):                       # 매일 자료를 잇는다. 그날 분할이 있으면 그 앞을 모두 나눈다
+            x = tail[d].get(s)
+            if not x or d <= R[-1][0]: continue
+            if x[5] != 1:
+                for r in R: r[1] /= x[5]
+            R.append([d, x[3], x[4], x[6]])
+        return R
+    # 1) 어느 해에 "연초까지만 반영" 고장이 있었는지: 다섯 종목 넘게 겹쳐야 인정한다 (한두 개는 진짜 급등일 수 있다)
+    st = Counter(); seam = Counter(); keep = {}; M = {b["symbol"]: merge(b["info"].get("splits") or {}, A.get(b["symbol"], {})) for b in B}
+    def first(b):
+        try: R = rows(b); return b, R, [f for f in stitch([list(r) for r in R], M[b["symbol"]], "모두")[1] if f[3] == "연초"]
+        except Exception as e: return b, None, repr(e)
+    sv = Saver("US", os.environ.get("SAVE") == "1"); ex, un, held, years = [], [], [], {}
+    def second(b, R):
+        nonlocal ex, un
+        s = b["symbol"]; R, fx, lp = stitch(R, M[s], seams); T = [r for r in R if r[2] > 0]
+        if not T: st["거래 없음"] += 1; return
+        ev = [[f[0], 1 / f[2], "출처가 빠뜨린 분할(" + f[4] + " 기록 " + f[1] + ")", 1] for f in fx]; sp = spikes(T); cut = None; U = []
+        for q in range(len(T) - 1, 0, -1):           # 기록 없이 4배 넘게 움직였고 한 곳에서만 확인된 날: 진짜인지 알 수 없어 그 앞을 쓰지 않는다
+            if q in sp or q - 1 in sp or .25 <= T[q][1] / T[q - 1][1] <= 4: continue
+            un.append((s, T[q][0], float(f"{T[q-1][1]:.6g}"), float(f"{T[q][1]:.6g}"), T[q][3]))
+            if T[q][3] != 2 or T[q - 1][3] != 2: cut = T[q][0]; break
+        S = [[r[0], r[1], 0 if q in sp or r[3] == 0 or (cut and r[0] < cut) else 1 if r[3] == 2 else 2] for q, r in enumerate(T)]
+        k = sv.add(s, S, dict(events=ev, cut=cut, leaps=[u[1] for u in un if u[0] == s and u[4] == 2][:30])); st["종목"] += 1; st["고친 종목"] += bool(fx); st["튀는 값"] += len(sp); st["끊긴 종목"] += bool(cut)
+        st["못 씀"] += k[0]; st["확실"] += k[1]; st["추정"] += k[2]; ex += [(s, *f) for f in fx]
+        for r in S: y = years.setdefault(r[0][:4], [0, 0, 0]); y[r[2]] += 1
+    with ThreadPoolExecutor(8) as z:                 # 한 번에 다 들고 있으면 메모리가 모자라므로, 연초 고장이 없는 종목은 바로 끝내고 의심 종목만 남긴다
+        seams = ()
+        for i, (b, R, f) in enumerate(z.map(first, B)):
+            if R is None: st["오류"] += 1; print("오류", b["symbol"], f); continue
+            if f: held.append((b, R)); seam.update({x[1][:4] for x in f})
+            else: second(b, R)
             if i % 1000 == 999: print("미국", i + 1, dict(st), round(time.time() - t0), "초", flush=True)
-    print("끝", dict(st)); print("많이 겹친 날", bydate.most_common(8))
-    for i in range(0, min(len(ex), 700), 20): print("F", ex[i:i + 20])
-    for i in range(0, min(len(un), 1200), 25): print("U", [(s, d, a, b, c) for s, d, a, b, c in un[i:i + 25]])
+    seams = {y for y, n in seam.items() if n >= 5}; print("연초 고장 의심", dict(seam), "인정", seams)
+    for b, R in held: second(b, R)
+    sv.flush(); print("끝 미국", dict(st), "바이트", sv.total, round(time.time() - t0), "초"); print("연도별 확실·추정%", {y: (round(100 * v[1] / sum(v)), round(100 * v[2] / sum(v))) for y, v in sorted(years.items())})
+    for i in range(0, len(ex), 20): print("F", ex[i:i + 20])
+    print("남은 4배 움직임", Counter(u[4] for u in un)); print("인정 안 한 연초 의심", [(b["symbol"]) for b, R in held][:80])
 
 if __name__ == "__main__": main()

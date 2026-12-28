@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { rejectReason } from "@/lib/github-oidc";
 import { IS_PRODUCTION_REDIS } from "@/lib/redis";
-import { closeHashOf, collectKr, listHistory, listPriceDays, readHistory, readPriceDay, saveHistory, savePriceDay, type HistoryRow } from "@/lib/price-history";
+import { closeHashOf, collectKr, listHistory, listPriceDays, listSeries, readHistory, readPriceDay, readSeries, saveHistory, savePriceDay, saveSeries, type HistoryRow, type SeriesRow } from "@/lib/price-history";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -15,6 +15,7 @@ export const maxDuration = 300;
  *  { op: "histlist", market }        종목별 과거 장부
  *  { op: "histget", market, symbol } 종목별 과거 파일(base64)
  *  { op: "hist", market, files, rows } 종목별 과거 저장
+ *  { op: "serieslist" | "seriesget" | "series" }  이어 붙인 종가 (위와 같은 방식)
  */
 const REPO = "beesclub8384-ops/tocktock";
 const CALLER = {
@@ -48,6 +49,17 @@ export async function POST(request: Request) {
     if (body?.op === "days" && (body.market === "KR" || body.market === "US")) return NextResponse.json({ days: await listPriceDays(body.market) });
     if (body?.op === "get" && (body.market === "KR" || body.market === "US") && isDay(body.date)) {
       return NextResponse.json({ csv: await readPriceDay(body.market, body.date) });
+    }
+    if (typeof body?.op === "string" && body.op.startsWith("series") && (body.market === "KR" || body.market === "US")) {
+      if (body.op === "serieslist") return NextResponse.json({ rows: await listSeries(body.market) });
+      if (body.op === "seriesget" && isSymbol(body.market, body.symbol)) return NextResponse.json({ file: await readSeries(body.market, body.symbol) });
+      if (body.op === "series" && Array.isArray(body.rows) && body.files) {
+        const rows = body.rows as SeriesRow[];
+        const wrong = rows.find((r) => !isSymbol(body.market, r.symbol) || typeof body.files[r.symbol] !== "string" || !isDay(r.first) || !isDay(r.last) || r.sure + r.approx + r.unusable !== r.rows);
+        if (rows.length === 0 || rows.length > 200 || wrong) return bad(`장부가 이상합니다: ${wrong?.symbol ?? rows.length}`);
+        await saveSeries(body.market, body.files, rows);
+        return NextResponse.json({ ok: true, saved: rows.length });
+      }
     }
     if (typeof body?.op === "string" && body.op.startsWith("hist") && (body.market === "KR" || body.market === "US")) {
       if (body.op === "histlist") return NextResponse.json({ rows: await listHistory(body.market) });

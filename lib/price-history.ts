@@ -106,14 +106,22 @@ export async function listHistory(market: PriceMarket): Promise<(HistoryRow & { 
 /** 종목별 과거 파일(xz 로 눌러 담은 csv)을 올리고 장부에 적는다. 파일이 먼저, 장부가 나중 */
 export async function saveHistory(market: PriceMarket, files: Record<string, string>, rows: HistoryRow[]) {
   const path = (s: string) => `${market}_history/${s}.csv.xz`;
-  const todo = [...rows];
+  await uploadAll(rows.map((r) => ({ symbol: r.symbol, bytes: r.bytes, path: path(r.symbol) })), files);
+  const { error } = await requireDb()
+    .from("price_symbols")
+    .upsert(rows.map((r) => ({ ...r, market, path: path(r.symbol), updated_at: new Date().toISOString() })), { onConflict: "market,symbol" });
+  if (error) throw new Error(`과거 장부 저장 실패: ${error.message}`);
+}
+
+async function uploadAll(list: { symbol: string; bytes: number; path: string }[], files: Record<string, string>) {
+  const todo = [...list];
   await Promise.all(
     Array.from({ length: 6 }, async () => {
       for (let r = todo.pop(); r; r = todo.pop()) {
         const body = Buffer.from(files[r.symbol], "base64");
         if (body.length !== r.bytes) throw new Error(`${r.symbol} 파일 크기가 다름`);
         for (let k = 0; ; k++) {
-          const { error } = await requireDb().storage.from(BUCKET).upload(path(r.symbol), body, { contentType: "application/x-xz", upsert: true, cacheControl: "0" });
+          const { error } = await requireDb().storage.from(BUCKET).upload(r.path, body, { contentType: "application/x-xz", upsert: true, cacheControl: "0" });
           if (!error) break;
           if (k >= 3) throw new Error(`${r.symbol} 보관함 저장 실패: ${error.name} ${error.message}`);
           await new Promise((f) => setTimeout(f, 1000 * 2 ** k));
@@ -121,10 +129,43 @@ export async function saveHistory(market: PriceMarket, files: Record<string, str
       }
     })
   );
+}
+
+export interface SeriesRow {
+  symbol: string;
+  first: string;
+  last: string;
+  rows: number;
+  sure: number;
+  approx: number;
+  unusable: number;
+  bytes: number;
+  info: Record<string, unknown>;
+}
+
+export async function listSeries(market: PriceMarket): Promise<(SeriesRow & { path: string })[]> {
+  const out: (SeriesRow & { path: string })[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await requireDb().from("price_series").select("symbol,first,last,rows,sure,approx,unusable,bytes,path,info").eq("market", market).order("symbol").range(from, from + 999);
+    if (error) throw new Error(`이어 붙인 장부 읽기 실패: ${error.message}`);
+    out.push(...((data ?? []) as (SeriesRow & { path: string })[]));
+    if ((data ?? []).length < 1000) return out;
+  }
+}
+
+/** 이어 붙인 종가. 원본 파일과 다른 폴더에 둔다 */
+export async function saveSeries(market: PriceMarket, files: Record<string, string>, rows: SeriesRow[]) {
+  const path = (s: string) => `${market}_series/${s}.csv.xz`;
+  await uploadAll(rows.map((r) => ({ symbol: r.symbol, bytes: r.bytes, path: path(r.symbol) })), files);
   const { error } = await requireDb()
-    .from("price_symbols")
+    .from("price_series")
     .upsert(rows.map((r) => ({ ...r, market, path: path(r.symbol), updated_at: new Date().toISOString() })), { onConflict: "market,symbol" });
-  if (error) throw new Error(`과거 장부 저장 실패: ${error.message}`);
+  if (error) throw new Error(`이어 붙인 장부 저장 실패: ${error.message}`);
+}
+
+export async function readSeries(market: PriceMarket, symbol: string): Promise<string | null> {
+  const { data, error } = await requireDb().storage.from(BUCKET).download(`${market}_series/${symbol}.csv.xz`);
+  return error || !data ? null : Buffer.from(await data.arrayBuffer()).toString("base64");
 }
 
 export async function readHistory(market: PriceMarket, symbol: string): Promise<string | null> {
