@@ -214,7 +214,7 @@ export interface IndicatorSnapshot {
   /** 자료가 없어 확인하지 못한 갈래 이름들. 비어 있지 않으면 status 는 절대 "정상" 이 아니다 */
   missing?: string[];
   /** 과거에 자주 켜진 신호(발동 비율 15% 초과). loadSnapshots 에 firing 을 줄 때만 채운다 */
-  frequent?: { label: string | null; pct: number }[];
+  frequent?: { label: string | null; pct: number; /** 이 비율이 어느 갈래의 것인지. 없으면 지표 전체 */ components?: string[] }[];
   /** 켜진 갈래마다, 지금 상태가 언제부터 이어졌는지 (2A단계). 다시 계산하지 못하면 그 갈래는 없다 */
   since?: Record<string, SinceInfo>;
 }
@@ -753,7 +753,7 @@ export async function loadSnapshots(
           // 1층은 "지금 켜진 신호" 이야기라, 켜진 갈래의 비율만 남긴다
           .filter((f) => opts.firing === "all" || !f.components || f.components.some((id) => on.has(id)))
           .filter((f) => f.stats.pct !== null && f.stats.pct > FREQUENT_FIRING_PCT)
-          .map((f) => ({ label: f.label, pct: f.stats.pct as number }));
+          .map((f) => ({ label: f.label, pct: f.stats.pct as number, components: f.components }));
       }
       if (historyFn && opts.since) {
         try {

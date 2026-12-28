@@ -8,10 +8,11 @@ import { allIndicatorKeys, findIndicator } from "@/lib/observatory-catalog";
 import {
   buildConclusion,
   kstDay,
-  LONG_RUNNING_DAYS,
-  startText,
+  LONG_RUNNING_MONTHS,
   type ConclusionItem,
 } from "@/lib/observatory-conclusion";
+import { describeStalePart } from "@/lib/observatory-freshness";
+import { sinceText } from "@/lib/observatory-layers";
 import { isStatusLog, STATUS_LOG_KEY, type StatusLog } from "@/lib/observatory-status-log";
 import { STATUS_META } from "./status-style";
 import { shortName, type SnapshotMap } from "./summaries";
@@ -27,8 +28,24 @@ export async function loadStatusLog(): Promise<StatusLog | null> {
   }
 }
 
+/** 마지막 수집에서 받지 못한 자료가 있었는가. 실행 요약을 못 읽으면 있었다고 본다(단정하지 않기 위해) */
+export async function lastRunHadErrors(): Promise<boolean> {
+  try {
+    const runs = await redis.get<{ errors?: Record<string, string> }[]>("observatory:cron-runs");
+    const last = Array.isArray(runs) ? runs[runs.length - 1] : null;
+    return !last || Object.keys(last.errors ?? {}).length > 0;
+  } catch (e) {
+    console.error("[observatory/conclusion] 실행 요약 읽기 실패:", e);
+    return true;
+  }
+}
+
 function Item({ item }: { item: ConclusionItem }) {
-  const start = startText(item.since);
+  const facts = [
+    item.since ? sinceText(item.since, item.level) : "언제부터인지 확인하지 못함",
+    item.cadence ? `${item.cadence} 나오는 자료` : null,
+    item.frequent ? "과거에도 자주 켜지던 신호" : null,
+  ].filter((x): x is string => x !== null);
   return (
     <li className="flex items-start gap-2.5">
       <span
@@ -45,7 +62,7 @@ function Item({ item }: { item: ConclusionItem }) {
         </Link>
         <span className="block">{item.why}</span>
         <span className="block text-xs text-zinc-500">
-          {start ? `${start} 주의 이상` : "시작 시점은 확인하지 못했습니다"} · {item.cadence} 나오는 자료
+          {facts.join(" · ")}
         </span>
       </span>
     </li>
@@ -58,14 +75,16 @@ const NOTE = "mt-1 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400";
 export function ConclusionBox({
   snapshots,
   log,
+  runHadErrors,
   now,
 }: {
   snapshots: SnapshotMap;
   log: StatusLog | null;
+  runHadErrors: boolean;
   now: number;
 }) {
-  const c = buildConclusion(allIndicatorKeys(), snapshots, log, now);
-  const months = Math.round(LONG_RUNNING_DAYS / 30);
+  const c = buildConclusion(allIndicatorKeys(), snapshots, log, now, runHadErrors);
+  const months = LONG_RUNNING_MONTHS;
   const shown = c.change.changes.slice(0, 5);
   return (
     <section
@@ -87,6 +106,14 @@ export function ConclusionBox({
         ))}
       </div>
 
+      {c.stale.length > 0 && (
+        <p className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm leading-relaxed text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
+          새 자료가 늦은 지표가 있습니다:{" "}
+          {c.stale.map((x) => `${shortName(x.indicator)}(마지막 자료 ${x.parts.map(describeStalePart).join(", ")})`).join(", ")}.
+          이 지표들은 마지막 자료 시점의 판정이고, 아래에서 &ldquo;최근&rdquo;도 그때를 기준으로 한 말입니다.
+        </p>
+      )}
+
       <div className="mt-5 space-y-5">
         <div>
           <h3 className={H3}>최근 {months}개월 안에 켜진 신호</h3>
@@ -107,9 +134,21 @@ export function ConclusionBox({
           )}
         </div>
 
+        {c.unsure.length > 0 && (
+          <div>
+            <h3 className={H3}>언제부터인지 다 확인하지 못한 신호</h3>
+            <ul className="mt-2 space-y-2.5">
+              {c.unsure.map((i) => (
+                <Item key={i.id} item={i} />
+              ))}
+            </ul>
+          </div>
+        )}
+
         <div>
           <h3 className={H3}>최근 7일 동안 바뀐 것</h3>
           {c.change.text && <p className={NOTE}>{c.change.text}</p>}
+          {c.drift.length > 0 && <p className={NOTE}>마지막 점검 뒤 달라진 판정: {c.drift.join(", ")}</p>}
           {shown.length > 0 && (
             <ul className="mt-1.5 space-y-1 text-sm leading-relaxed text-zinc-700 dark:text-zinc-300">
               {shown.map((x) => (
@@ -137,7 +176,7 @@ export function ConclusionBox({
       </div>
 
       <p className="mt-5 border-t border-zinc-200 pt-3 text-xs leading-relaxed text-zinc-500 dark:border-zinc-800">
-        {c.checkedAt ? `마지막 점검은 ${kstDay(c.checkedAt)}이고, 평일 밤마다 점검합니다. ` : ""}
+        {c.checkedAt ? `마지막 점검은 ${kstDay(c.checkedAt)}입니다. 평일 밤에 한 번 점검하도록 되어 있습니다. ` : ""}
         신호가 꺼져 있어도 안전하다는 뜻은 아닙니다. 위기를 미리 알려 주는 용도로 검증된 것도 아닙니다.
       </p>
     </section>

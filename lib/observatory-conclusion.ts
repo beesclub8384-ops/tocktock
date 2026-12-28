@@ -17,7 +17,7 @@ import {
   type LayerState,
   type SinceInfo,
 } from "@/lib/observatory-layers";
-import { whenText } from "@/lib/observatory-reasons";
+import type { StalePart } from "@/lib/observatory-freshness";
 import type { StatusLog } from "@/lib/observatory-status-log";
 
 type Fired = "caution" | "warning";
@@ -41,14 +41,14 @@ export const PLAIN: Record<string, Plain> = {
   "reserves/balance": {
     name: "은행이 연준에 맡겨 둔 현금(지급준비금)",
     cadence: "매주",
-    why: ["넉넉하다고 보는 기준보다 적습니다.", "위험하다고 보는 기준보다 적습니다."],
+    why: ["넉넉하다고 보는 기준보다 적습니다.", "이 사이트가 정한 경보 기준보다 적습니다."],
   },
   "sofr-iorb/spread": {
     name: "하루짜리 돈을 빌리는 이자(SOFR−IORB)",
     cadence: "매일",
     why: [
       "최근 2주 가운데 절반 이상, 연준이 은행에 주는 이자보다 높았습니다.",
-      "최근 2주 안에, 월말이 아닌데도 연준이 은행에 주는 이자보다 크게 높아진 날이 있었습니다.",
+      "최근 2주 안에 연준이 은행에 주는 이자보다 크게 높아진 날이 있었습니다(매달 마지막 평일 3일은 빼고 봅니다).",
     ],
   },
   "srf/usage": {
@@ -67,16 +67,16 @@ export const PLAIN: Record<string, Plain> = {
     why: ["아직 팔지 않은 채권의 손실이 자기자본에 견줘 큰 편입니다.", "아직 팔지 않은 채권의 손실이 자기자본에 견줘 매우 큽니다."],
   },
   "fhlb/growth": {
-    name: "은행이 조용히 쓰는 자금줄(FHLB 차입)",
+    name: "은행·보험사 등이 연방주택대출은행에서 빌린 돈(FHLB 차입)",
     cadence: "분기마다",
     why: ["한 분기 사이 빌린 돈이 크게 늘었습니다.", "한 분기 사이 빌린 돈이 급격히 늘었습니다."],
   },
   "deposit-flight/weekly": {
-    name: "소형 은행의 예금 이탈",
+    name: "소형 은행이 차지하는 예금 몫",
     cadence: "매주",
     why: [
-      "한 주 사이 소형 은행의 예금 몫이 눈에 띄게 줄고 대형 은행 쪽이 늘었습니다.",
-      "한 주 사이 소형 은행의 예금 몫이 크게 줄고 대형 은행 쪽이 늘었습니다.",
+      "한 주 사이 소형 은행의 예금 몫이 눈에 띄게 줄고 대형 은행의 몫이 커졌습니다. 예금 금액 자체가 줄었다는 뜻은 아닐 수 있습니다.",
+      "한 주 사이 소형 은행의 예금 몫이 크게 줄고 대형 은행의 몫이 커졌습니다. 예금 금액 자체가 줄었다는 뜻은 아닐 수 있습니다.",
     ],
   },
   "deposit-flight/uninsured": {
@@ -85,14 +85,14 @@ export const PLAIN: Record<string, Plain> = {
     why: ["불안할 때 빨리 빠져나갈 수 있는 예금이 많은 편입니다.", "불안할 때 빨리 빠져나갈 수 있는 예금이 매우 많습니다."],
   },
   "cre/delinquency": {
-    name: "상업용 부동산의 부실 대출",
+    name: "임대용 상업 부동산의 부실 대출",
     cadence: "분기마다",
-    why: ["제때 못 갚는 대출의 비율이 높은 편입니다.", "제때 못 갚는 대출의 비율이 매우 높습니다."],
+    why: ["오래 갚지 못하고 있는 대출의 비율이 높은 편입니다.", "오래 갚지 못하고 있는 대출의 비율이 매우 높습니다."],
   },
   "cre/momentum": {
-    name: "상업용 부동산 부실이 늘어나는 속도",
+    name: "임대용 상업 부동산 부실이 늘어나는 속도",
     cadence: "분기마다",
-    why: ["한 해 사이 못 갚는 대출의 비율이 눈에 띄게 올랐습니다.", "한 해 사이 못 갚는 대출의 비율이 크게 올랐습니다."],
+    why: ["한 해 사이 오래 갚지 못하는 대출의 비율이 눈에 띄게 올랐습니다.", "한 해 사이 오래 갚지 못하는 대출의 비율이 크게 올랐습니다."],
   },
   "cre/concentration": {
     name: "지역은행의 상업용 부동산 쏠림",
@@ -103,9 +103,9 @@ export const PLAIN: Record<string, Plain> = {
     ],
   },
   "basis-trade/liquidation": {
-    name: "빌린 돈으로 하는 국채 거래(국채 베이시스)",
+    name: "빌린 돈으로 하는 국채 거래(국채 베이시스, 추정)",
     cadence: "매주",
-    why: ["쌓여 있던 규모가 평소보다 크게 줄었습니다.", "쌓여 있던 규모가 아주 크게 줄었거나, 많이 쌓인 상태에서 크게 줄었습니다."],
+    why: ["4주 또는 8주 사이, 쌓여 있던 규모가 평소보다 크게 줄었습니다.", "4주 또는 8주 사이, 쌓여 있던 규모가 아주 크게 줄었거나 많이 쌓인 상태에서 크게 줄었습니다."],
   },
   "nbfi-loans/growth": {
     name: "은행이 비예금 금융기관에 빌려준 돈",
@@ -115,29 +115,29 @@ export const PLAIN: Record<string, Plain> = {
   "scoos-hedge-fund/net": {
     name: "헤지펀드가 돈을 빌리는 조건",
     cadence: "분기마다",
-    why: ["조건이 까다로워졌다는 답이 과거보다 많은 편입니다.", "조건이 까다로워졌다는 답이 과거보다 매우 많습니다."],
+    why: ["까다로워졌다는 답에서 느슨해졌다는 답을 뺀 값이 과거보다 큰 편입니다.", "까다로워졌다는 답에서 느슨해졌다는 답을 뺀 값이 과거보다 매우 큽니다."],
   },
   "auction-bid-to-cover/window": {
     name: "미국 국채 입찰의 수요(응찰 배율)",
     cadence: "입찰마다",
-    why: ["최근 4주 입찰 가운데 수요가 약했던 것이 있습니다.", "최근 4주 입찰 가운데 수요가 크게 약했던 것이 있습니다."],
+    why: ["최근 4주 입찰 가운데, 같은 만기의 평소보다 수요가 약했던 것이 있습니다.", "최근 4주 입찰 가운데, 같은 만기의 평소보다 수요가 훨씬 약했던 것이 있습니다."],
   },
   "auction-dealer-share/window": {
     name: "국채 입찰에서 대형 증권사가 떠안은 몫",
     cadence: "입찰마다",
-    why: ["최근 4주 입찰 가운데 떠안은 몫이 평소보다 컸던 것이 있습니다.", "최근 4주 입찰 가운데 떠안은 몫이 평소보다 크게 컸던 것이 있습니다."],
+    why: ["최근 4주 입찰 가운데, 떠안은 몫이 같은 만기의 평소보다 컸던 것이 있습니다.", "최근 4주 입찰 가운데, 떠안은 몫이 같은 만기의 평소보다 훨씬 컸던 것이 있습니다."],
   },
   "rate-volatility/vol": {
     name: "미국 10년물 금리의 흔들림",
     cadence: "매일",
-    why: ["최근 한 달 금리가 과거보다 많이 흔들린 편입니다.", "최근 한 달 금리가 과거보다 매우 크게 흔들렸습니다."],
+    why: ["최근 한 달의 흔들림이 지난 10년 가운데 큰 편입니다.", "최근 한 달의 흔들림이 지난 10년 가운데 매우 큽니다."],
   },
   "foreign-holdings/growth": {
     name: "해외가 가진 미국 국채",
     cadence: "매월",
     why: [
-      "한 해 사이의 변화가 과거보다 나쁜 편입니다. 판 것이 아니라 국채 값이 떨어져도 이렇게 나올 수 있습니다.",
-      "한 해 사이의 변화가 과거보다 매우 나쁩니다. 판 것이 아니라 국채 값이 떨어져도 이렇게 나올 수 있습니다.",
+      "한 해 사이 줄었거나, 늘어난 정도가 과거보다 낮은 편입니다. 팔지 않았어도 국채 값이 떨어지면 이렇게 나올 수 있습니다.",
+      "한 해 사이 줄었거나, 늘어난 정도가 과거보다 매우 낮습니다. 팔지 않았어도 국채 값이 떨어지면 이렇게 나올 수 있습니다.",
     ],
   },
   "dealer-treasury-positions/change4w": {
@@ -165,8 +165,8 @@ export const PLAIN: Record<string, Plain> = {
   },
 };
 
-/** 이만큼(일) 넘게 주의 이상이 이어졌으면 "오래 켜져 있는 신호" */
-export const LONG_RUNNING_DAYS = 180;
+/** 달력으로 이만큼(개월) 넘게 주의 이상이 이어졌으면 "오래 켜져 있는 신호" */
+export const LONG_RUNNING_MONTHS = 6;
 /** 변화를 보여 주는 기간(일) */
 export const CHANGE_WINDOW_DAYS = 7;
 const DAY = 86_400_000;
@@ -178,8 +178,10 @@ export interface ConclusionItem {
   level: Fired;
   name: string;
   why: string;
-  cadence: Cadence;
+  cadence: Cadence | null;
   since: SinceInfo | null;
+  /** 과거에도 자주 켜지던 신호인가 (발동 비율 15% 초과) */
+  frequent: boolean;
 }
 
 /** 자료 시점 이름 → 그 기간의 마지막 날 (UTC ms). 알 수 없으면 null */
@@ -191,23 +193,36 @@ export function labelEnd(label: string): number | null {
   return d[3] ? Date.UTC(Number(d[1]), Number(d[2]) - 1, Number(d[3])) : Date.UTC(Number(d[1]), Number(d[2]), 0);
 }
 
-const isLong = (s: SinceInfo | null, now: number) => {
+/**
+ * 언제부터 켜졌는지로 나눈다.
+ *  - long: 주의 이상이 6개월 넘게 이어짐 (그 앞을 모르더라도 이미 넘었으면 여기)
+ *  - recent: 6개월 안에 켜진 것이 확인됨
+ *  - unsure: 시작을 모르거나, 그 앞 자료를 판정할 수 없어 더 오래됐을 수 있음 → "최근" 이라고 말하지 않는다
+ */
+export function ageOf(s: SinceInfo | null, now: number): "recent" | "long" | "unsure" {
   const t = s ? labelEnd(s.firedFrom) : null;
-  return t !== null && now - t >= LONG_RUNNING_DAYS * DAY;
-};
+  if (!s || t === null) return "unsure";
+  const d = new Date(now);
+  // 6개월 전 달에 같은 날이 없으면(8월 31일 → 2월) 그 달 마지막 날
+  const y = d.getUTCFullYear();
+  const m = d.getUTCMonth() - LONG_RUNNING_MONTHS;
+  const cut = Math.min(Date.UTC(y, m, d.getUTCDate()), Date.UTC(y, m + 1, 0));
+  if (t < cut) return "long";
+  return s.firedOpen ? "unsure" : "recent";
+}
 
 /* ── 첫 문장 ────────────────────────────────────────────────── */
 
 const HEAD: Record<Layer, Record<ObservatoryStatus, string>> = {
   pressure: {
-    normal: "지금 돈이 막히거나 시장이 흔들린다는 신호는 켜져 있지 않습니다",
-    caution: "지금 돈을 구하기가 조금 빡빡하거나 시장이 흔들린다는 신호가 있습니다",
-    warning: "지금 돈을 구하기 어렵거나 시장이 크게 흔들린다는 신호가 있습니다",
+    normal: "가장 최근 자료에서, 돈이 막히거나 시장이 흔들린다는 신호는 켜져 있지 않습니다",
+    caution: "가장 최근 자료에서, 돈을 구하기가 조금 빡빡하거나 시장이 흔들린다는 신호가 있습니다",
+    warning: "가장 최근 자료에서, 돈을 구하기 어렵거나 시장이 크게 흔들린다는 신호가 있습니다",
   },
   weakness: {
-    normal: "충격이 오면 크게 다칠 만한 곳이라는 신호는 켜져 있지 않습니다",
-    caution: "충격이 오면 다칠 수 있는 약한 곳이 있습니다",
-    warning: "충격이 오면 크게 다칠 수 있는 약한 곳이 있습니다",
+    normal: "충격이 오면 다칠 수 있거나 손실이 쌓였다는 신호는 켜져 있지 않습니다",
+    caution: "충격이 오면 다칠 수 있거나 손실이 쌓였다는 신호가 있습니다",
+    warning: "충격이 오면 크게 다칠 수 있거나 손실이 이미 많이 쌓였다는 신호가 있습니다",
   },
 };
 const LAYER_NAME: Record<Layer, string> = { pressure: "압박", weakness: "약점" };
@@ -217,7 +232,9 @@ export function headline(layer: Layer, s: LayerState): string {
     const what = layer === "pressure" ? "지금 돈이 막혔는지" : "약한 곳이 있는지";
     return `${what}는 ${s.kind === "pending" ? "아직 판정할 수 없습니다" : "자료를 다 읽지 못해 말할 수 없습니다"}(${LAYER_NAME[layer]}: ${s.label}).`;
   }
-  return `${HEAD[layer][s.status]}(${LAYER_NAME[layer]}: ${s.label}).`;
+  // 켜진 신호가 있는데 못 읽은 자료도 있으면, 실제는 더 나쁠 수 있다
+  const label = s.kind === "fired" && s.unknown.length > 0 ? `적어도 ${s.label}, 일부 확인 불가` : s.label;
+  return `${HEAD[layer][s.status]}(${LAYER_NAME[layer]}: ${label}).`;
 }
 
 /* ── 최근 변화 ──────────────────────────────────────────────── */
@@ -253,7 +270,9 @@ export interface ChangeView {
 
 const RANK: Record<ObservatoryStatus, number> = { normal: 0, caution: 1, warning: 2 };
 
-export function recentChanges(log: StatusLog | null, now: number): ChangeView {
+/** partial: 새 자료가 늦거나 못 읽은 것이 있는가 — 있으면 "바뀐 것이 없다" 를 확인한 자료로만 한정한다 */
+export function recentChanges(log: StatusLog | null, now: number, partial = false): ChangeView {
+  const scope = partial ? "새 자료를 확인한 지표에서는 " : "";
   if (!log)
     return { kind: "unreadable", text: "판정 기록을 읽지 못해, 최근에 바뀐 것이 있는지 말할 수 없습니다.", changes: [] };
   const from = now - CHANGE_WINDOW_DAYS * DAY;
@@ -275,12 +294,12 @@ export function recentChanges(log: StatusLog | null, now: number): ChangeView {
   if (Date.parse(log.baselineAt) > from)
     return {
       kind: "collecting",
-      text: `기록을 모으는 중입니다(${kstDay(log.baselineAt)} 시작). ${changes.length > 0 ? "지금까지 확인한 변화입니다." : "지금까지 바뀐 판정은 없습니다."}`,
+      text: `기록을 모으는 중입니다(${kstDay(log.baselineAt)} 시작). ${changes.length > 0 ? "지금까지 확인한 변화입니다." : `${scope ? `${scope}지금까지` : "지금까지"} 바뀐 판정은 없습니다.`}`,
       changes,
     };
   return {
     kind: "ready",
-    text: changes.length > 0 ? "" : `최근 ${CHANGE_WINDOW_DAYS}일 동안 바뀐 판정이 없습니다.`,
+    text: changes.length > 0 ? "" : `${scope}최근 ${CHANGE_WINDOW_DAYS}일 동안 바뀐 판정이 없습니다.`,
     changes,
   };
 }
@@ -293,6 +312,12 @@ export interface Conclusion {
   recent: ConclusionItem[];
   /** 오래 켜져 있는 신호 */
   long: ConclusionItem[];
+  /** 언제부터인지 다 확인하지 못한 신호 */
+  unsure: ConclusionItem[];
+  /** 새 자료가 늦은 지표 */
+  stale: { indicator: ObservatoryIndicatorKey; parts: StalePart[] }[];
+  /** 마지막 점검(기록) 뒤 화면 판정이 달라진 갈래 */
+  drift: string[];
   pending: ObservatoryIndicatorKey[];
   unknown: ObservatoryIndicatorKey[];
   change: ChangeView;
@@ -304,7 +329,9 @@ export function buildConclusion(
   keys: ObservatoryIndicatorKey[],
   snapshots: Partial<Record<ObservatoryIndicatorKey, LayerSnapshot>>,
   log: StatusLog | null,
-  now: number
+  now: number,
+  /** 마지막 수집에서 받지 못한 자료가 있었는가 */
+  runHadErrors = false
 ): Conclusion {
   const items: ConclusionItem[] = [];
   for (const k of keys)
@@ -317,10 +344,12 @@ export function buildConclusion(
         indicator: k,
         layer: componentLayer(k, c.id) ?? layersOf(k)[0],
         level: c.status,
-        name: p.name,
-        why: p.why[c.status === "warning" ? 1 : 0],
-        cadence: p.cadence,
+        // 쉬운 말을 아직 안 적은 갈래가 생겨도 첫 화면이 멈추지 않게 한다 (시험이 빠진 것을 잡는다)
+        name: p?.name ?? c.label,
+        why: p?.why[c.status === "warning" ? 1 : 0] ?? c.reason ?? "",
+        cadence: p?.cadence ?? null,
         since: snapshots[k]?.since?.[c.id] ?? null,
+        frequent: (snapshots[k]?.frequent ?? []).some((f) => !f.components || f.components.includes(c.id)),
       });
     }
   // 압박 먼저, 그 안에서 경보 먼저
@@ -335,18 +364,28 @@ export function buildConclusion(
   }));
   const uniq = (f: (s: LayerState) => ObservatoryIndicatorKey[]) =>
     keys.filter((k) => states.some(({ s }) => f(s).includes(k)));
+  const unknown = uniq((s) => s.unknown);
+  const stale = keys.flatMap((indicator) => {
+    const parts = snapshots[indicator]?.stale ?? [];
+    return parts.length > 0 ? [{ indicator, parts }] : [];
+  });
+  const drift = keys.flatMap((k) =>
+    (snapshots[k]?.components ?? []).flatMap((c) => {
+      const id = `${k}/${c.id}`;
+      if (!log || c.missing || !(id in log.current) || log.current[id] === c.status) return [];
+      return [`${PLAIN[id]?.name ?? c.label}: ${STATUS_WORD(log.current[id])} → ${STATUS_WORD(c.status)}`];
+    })
+  );
   return {
     headlines: states.map(({ layer, s }) => ({ layer, status: s.status, text: headline(layer, s) })),
-    recent: items.filter((i) => !isLong(i.since, now)),
-    long: items.filter((i) => isLong(i.since, now)),
+    recent: items.filter((i) => ageOf(i.since, now) === "recent"),
+    long: items.filter((i) => ageOf(i.since, now) === "long"),
+    unsure: items.filter((i) => ageOf(i.since, now) === "unsure"),
+    stale,
+    drift,
     pending: uniq((s) => s.pending),
-    unknown: uniq((s) => s.unknown),
-    change: recentChanges(log, now),
+    unknown,
+    change: recentChanges(log, now, stale.length > 0 || unknown.length > 0 || runHadErrors),
     checkedAt: log?.checkedAt ?? null,
   };
-}
-
-/** "2022년 1분기 자료부터" — 주의 이상이 시작된 시점. 모르면 null */
-export function startText(s: SinceInfo | null): string | null {
-  return s ? `${s.firedOpen ? "적어도 " : ""}${whenText(s.firedFrom)} 자료부터` : null;
 }

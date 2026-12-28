@@ -113,7 +113,7 @@ async function main() {
     for (const [k, v] of Object.entries(w)) store.set(k, v);
   };
   const html = (s: Awaited<ReturnType<typeof loadSnapshots>>, log: Parameters<typeof C.recentChanges>[0], now = NOW) =>
-    renderToStaticMarkup(createElement(ConclusionBox, { snapshots: s, log, now })).replace(/<[^>]+>/g, " ");
+    renderToStaticMarkup(createElement(ConclusionBox, { snapshots: s, log, now, runHadErrors: false })).replace(/<[^>]+>/g, " ");
 
   // 1. 켜진 갈래가 빠짐없이 한 번씩, 첫 문장 = 두 층 상태
   const seen = new Set<string>();
@@ -128,11 +128,12 @@ async function main() {
         ids.add(`${k}/${x.id}`);
         if (x.status === "caution" || x.status === "warning") fired.push(`${k}/${x.id}:${x.status}`);
       }
-    assert.deepEqual([...c.recent, ...c.long].map((i) => `${i.id}:${i.level}`).sort(), fired.sort());
+    assert.deepEqual([...c.recent, ...c.long, ...c.unsure].map((i) => `${i.id}:${i.level}`).sort(), fired.sort());
     for (const h of c.headlines) {
       const st = L.layerState(h.layer, keys, snaps, (k) => k);
       assert.equal(h.status, st.status);
       assert.ok(h.text.includes(st.label), h.text);
+      assert.equal(h.text.includes("적어도"), st.kind === "fired" && st.unknown.length > 0, h.text);
       seen.add(`${h.layer}/${h.status}`);
     }
     const t = html(snaps, null);
@@ -141,7 +142,7 @@ async function main() {
   }
   for (const id of ids) assert.ok(C.PLAIN[id], `${id} 쉬운 말 없음`);
   for (const id of Object.keys(C.PLAIN)) assert.ok(ids.has(id), `${id} 는 없는 갈래`);
-  for (const p of Object.values(C.PLAIN)) for (const w of p.why) assert.match(w, /니다\.$/);
+  for (const p of Object.values(C.PLAIN)) for (const w of p.why) assert.match(w, /니다\)?\.$/);
   console.log(`1. 난수 자료 150벌: 켜진 갈래가 빠짐·중복 없이 나옴, 첫 문장 = 두 층 상태 (${[...seen].sort().join(", ")})`);
 
   // 2. 오래 켜진 것 나누기
@@ -153,8 +154,14 @@ async function main() {
   });
   const split = (d: string) => C.buildConclusion(["rrp"], snap(d), null, NOW).long.length;
   assert.equal(split("2026-01-02"), 1);
-  assert.equal(split("2026-07-01"), 1); // 180일 전
-  assert.equal(split("2026-07-03"), 0);
+  assert.equal(split("2026-06-27"), 1);
+  assert.equal(split("2026-06-28"), 0);
+  assert.equal(C.ageOf(null, NOW), "unsure");
+  const si = (firedFrom: string, firedOpen: boolean) => ({ from: firedFrom, firedFrom, fromOpen: firedOpen, firedOpen, latest: "2026-12-24" });
+  assert.equal(C.ageOf(si("2026-10-07", true), NOW), "unsure"); // 그 앞을 모르면 "최근" 이라고 하지 않는다
+  assert.equal(C.ageOf(si("2026-10-07", false), NOW), "recent");
+  assert.equal(C.ageOf(si("2025-10-07", true), NOW), "long");
+  assert.equal(C.ageOf(si("2026-02-28", false), Date.parse("2026-08-31T00:00:00Z")), "recent");
 
   // 3. 최근 변화: 못 읽음 / 모으는 중 / 멈춤 / 변화 없음 / 변화 있음
   type S = "normal" | "caution" | "warning" | null;
@@ -178,11 +185,25 @@ async function main() {
   assert.doesNotMatch(v.text, /바뀐 판정이 없습니다/);
   assert.equal(C.kstDay("2026-12-28T16:00:00Z"), "12월 29일");
 
+  // 3-1. 늦은 자료·못 읽은 자료가 있으면 "없다" 를 한정하고, 화면과 기록이 다르면 밝힌다
+  assert.match(C.recentChanges(log, at("2027-01-10T12:00:00Z"), true).text, /^새 자료를 확인한 지표에서는 .*바뀐 판정이 없습니다/);
+  put(world(0));
+  const old = (store.get("observatory:srf") as { date: string }[]).slice(0, 30);
+  store.set("observatory:srf", old);
+  const late = await loadSnapshots(undefined, { since: true });
+  const lateLog = { ...log, baselineAt: "2026-12-01T13:00:00Z", checkedAt: "2026-12-28T13:05:00Z", current: { "srf/usage": "warning" as const }, changes: [] };
+  const lateText = html(late, lateLog);
+  assert.match(lateText, /새 자료가 늦은 지표가 있습니다:\s+[^.]*SRF/);
+  assert.match(lateText, /새 자료를 확인한 지표에서는 최근 7일 동안 바뀐 판정이 없습니다/);
+  assert.match(lateText, /마지막 점검 뒤 달라진 판정: 담보를 맡기고 연준에서 돈을 빌리는 창구\(SRF\): 경보 → 정상/);
+
   // 4. 기록 읽기 실패·형식 다름 → null, 자료 읽기 실패 → "없다" 고 말하지 않는다
   put(world(0));
   assert.equal(await loadStatusLog(), null);
   store.set(STATUS_LOG_KEY, { oops: 1 });
   assert.equal(await loadStatusLog(), null);
+  store.set(STATUS_LOG_KEY, { ...log, checkedAt: undefined });
+  assert.equal(await loadStatusLog(), null, "점검 시각이 없는 기록");
   store.set(STATUS_LOG_KEY, log);
   assert.equal((await loadStatusLog())!.changes.length, log.changes.length);
   broken.add(STATUS_LOG_KEY);

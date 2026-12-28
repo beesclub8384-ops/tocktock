@@ -13,6 +13,7 @@
  */
 import { worstStatus, type ObservatoryIndicatorKey } from "@/lib/observatory-catalog";
 import type { ObservatoryStatus } from "@/lib/observatory-constants";
+import type { StalePart } from "@/lib/observatory-freshness";
 import { whenText, type ReasonComponent } from "@/lib/observatory-reasons";
 
 export type Layer = "pressure" | "weakness";
@@ -144,6 +145,8 @@ export interface LayerSnapshot {
   value?: unknown;
   components?: ReasonComponent[];
   since?: Record<string, SinceInfo>;
+  stale?: StalePart[] | null;
+  frequent?: { components?: string[] }[];
 }
 
 export interface LayerState {

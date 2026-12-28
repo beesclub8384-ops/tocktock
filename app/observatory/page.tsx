@@ -8,7 +8,7 @@ import {
 } from "@/lib/observatory-catalog";
 import { sectionState, shortName, summarizeSection } from "./summaries";
 import { loadSnapshots } from "./snapshots";
-import { ConclusionBox, loadStatusLog } from "./conclusion";
+import { ConclusionBox, lastRunHadErrors, loadStatusLog } from "./conclusion";
 import { LayerGuide, LayerRows } from "./layer-rows";
 import { SectionStaleLine } from "./stale-notice";
 import { STATUS_META } from "./status-style";
@@ -34,9 +34,10 @@ export const dynamic = "force-dynamic";
 export default async function ObservatoryIndexPage() {
   // 카탈로그 전체 지표를 한 번에 읽는다 (전부 병렬)
   // 자주 켜지는 신호는 지금 켜져 있는 지표만 계산한다 (전부 계산하면 첫 화면이 느려진다)
-  const [snapshots, statusLog] = await Promise.all([
+  const [snapshots, statusLog, runHadErrors] = await Promise.all([
     loadSnapshots(undefined, { firing: "fired", since: true }),
     loadStatusLog(),
+    lastRunHadErrors(),
   ]);
   const now = new Date().getTime();
 
@@ -53,7 +54,7 @@ export default async function ObservatoryIndexPage() {
       </header>
 
       {/* 결론을 맨 먼저 (업그레이드 2B단계) */}
-      <ConclusionBox snapshots={snapshots} log={statusLog} now={now} />
+      <ConclusionBox snapshots={snapshots} log={statusLog} runHadErrors={runHadErrors} now={now} />
 
       <div className="mb-4">
         <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-100 sm:text-xl">관측소별로 보기</h2>

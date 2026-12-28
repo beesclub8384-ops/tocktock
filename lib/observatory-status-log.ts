@@ -41,9 +41,11 @@ export interface StatusObservation {
   components: ReasonComponent[];
 }
 
+const isTime = (v: unknown) => typeof v === "string" && !Number.isNaN(Date.parse(v));
+
 export function isStatusLog(v: unknown): v is StatusLog {
   const o = v as StatusLog | null;
-  return !!o && typeof o === "object" && typeof o.baselineAt === "string" && !!o.current && Array.isArray(o.changes);
+  return !!o && typeof o === "object" && isTime(o.baselineAt) && isTime(o.checkedAt) && !!o.current && Array.isArray(o.changes);
 }
 
 /** 이전 기록에 이번 관찰을 더한 새 기록을 돌려준다 (순수 함수 — 저장은 부르는 쪽) */
