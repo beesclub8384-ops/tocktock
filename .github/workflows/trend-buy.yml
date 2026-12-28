@@ -2,12 +2,17 @@ name: 추세선 매수가 갱신
 on:
   schedule:
     - cron: '17 9 * * 1-6' # 한국시간 오후 6시 17분, 월~토 (토요일은 미국 금요일 종가 반영)
+    - cron: '41 12 * * 1-6' # 오후 9시 41분. 앞의 예약이 빠졌거나 알림이 못 나갔을 때만 다시 한다
   workflow_dispatch:
     inputs:
       save:
         description: '톡톡에 저장 (끄면 계산만 해 본다)'
         type: boolean
         default: true
+      backtest:
+        description: '과거 시험만 하기 (저장 안 함, 몇 시간 걸림)'
+        type: boolean
+        default: false
   push:
     # 계산 코드를 고치면 바로 다시 계산한다
     branches: [master]
@@ -19,12 +24,13 @@ permissions:
   id-token: write # 톡톡 저장 창구에 보낼 신분 확인서 (비밀 키 불필요)
   issues: write # 실패를 알리는 글을 올린다 (GitHub 가 저장소 주인에게 메일을 보낸다)
 concurrency:
-  group: trend-buy
+  group: trend-buy${{ inputs.backtest && '-backtest' || '' }}
   cancel-in-progress: false
 jobs:
   build:
+    if: ${{ !inputs.backtest }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -34,7 +40,7 @@ jobs:
           cache-dependency-path: scripts/trend-buy/requirements.txt
       - run: pip install -r scripts/trend-buy/requirements.txt
       - run: python scripts/trend-buy/selftest.py
-      - run: python scripts/trend-buy/build.py ${{ github.event_name == 'workflow_dispatch' && !inputs.save && '--no-save' || '' }}
+      - run: python scripts/trend-buy/build.py ${{ github.event_name == 'workflow_dispatch' && !inputs.save && '--no-save' || '' }} ${{ github.event.schedule == '41 12 * * 1-6' && '--late' || '' }}
       - name: 실패 알림
         if: (failure() || cancelled()) && github.ref == 'refs/heads/master'
         env:
@@ -44,3 +50,19 @@ jobs:
           body="화면에는 앞선 날의 값이 남아 있습니다. 실행 기록: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           n=$(gh issue list -R ${{ github.repository }} --state open --search "$title in:title" --json number --jq '.[0].number')
           if [ -n "$n" ]; then gh issue comment "$n" -R ${{ github.repository }} --body "$body"; else gh issue create -R ${{ github.repository }} --title "$title" --body "$body"; fi
+  backtest:
+    if: ${{ inputs.backtest }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: scripts/trend-buy/requirements.txt
+      - run: pip install -r scripts/trend-buy/requirements.txt
+      - run: python scripts/trend-buy/build.py --no-save --dump /tmp/px.pkl
+      - run: python scripts/trend-buy/backtest.py /tmp/px.pkl
