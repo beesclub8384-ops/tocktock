@@ -75,6 +75,9 @@ export function TestResult() {
         ))}
         였습니다.
       </summary>
+      {rows.every((x) => x[1].ci[0] <= 0) && (
+        <p className="mt-2 text-[15px] font-semibold leading-relaxed">선 근처에서 산 것이 같은 날 다른 종목을 산 것보다 낫지 않았습니다. 선만 보고 사는 것은 피해 주세요.</p>
+      )}
       <p className="mt-2 text-[15px] leading-relaxed">{say(1)}</p>
       {recent && <p className="mt-1 text-[15px] leading-relaxed">2020년 이후만 보면, {say(2)}</p>}
       <p className="mt-1 text-[15px] leading-relaxed">상장폐지된 종목이 빠져 있어서 실제는 이보다 나쁠 수 있습니다.</p>
