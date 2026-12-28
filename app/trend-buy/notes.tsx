@@ -1,5 +1,5 @@
 import summary from "@/data/trend-buy/backtest-summary.json";
-import { isStale, type TrendBuyMeta } from "@/lib/trend-buy-format";
+import { HOLD_LABEL, isStale, type TrendBuyHold, type TrendBuyMeta } from "@/lib/trend-buy-format";
 
 /** 지난 값을 새 값처럼 보여 주지 않는다 */
 export function StaleNotice({ meta }: { meta: TrendBuyMeta }) {
@@ -24,47 +24,86 @@ export function StaleBox() {
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
+interface Result {
+  n: number;
+  stocks: number;
+  up: number;
+  same_day: number;
+  diff: number;
+  ci: [number, number];
+  median: number;
+  worst: number;
+}
+type Country = Partial<Record<"lower" | "low" | "lower_2020" | "low_2020", Result>>;
 /** 숫자는 scripts/trend-buy/backtest.py 가 만든 요약 파일에서만 온다 (손으로 고치지 않는다) */
+const tests = summary as unknown as Partial<Record<"kr" | "us", Country>>;
+
+/** 같은 날 전체와의 차이를 오차 범위까지 보고 말한다 */
+const verdict = (r: Result) => (r.ci[0] > 0 ? "더 높았음" : r.ci[1] < 0 ? "더 낮았음" : "우연과 구분 안 됨");
+
 export function TestResult() {
-  const { kr, us } = summary;
-  const rows = [
-    { t: "한국 1차", r: kr.buy1 },
-    { t: "한국 2차", r: kr.buy2 },
-    { t: "미국 1차", r: us.buy1 },
-    { t: "미국 2차", r: us.buy2 },
-  ];
+  const rows = (
+    [
+      ["한국 하단선", tests.kr?.lower, tests.kr?.lower_2020],
+      ["한국 저점선", tests.kr?.low, tests.kr?.low_2020],
+      ["미국 하단선", tests.us?.lower, tests.us?.lower_2020],
+      ["미국 저점선", tests.us?.low, tests.us?.low_2020],
+    ] as [string, Result | undefined, Result | undefined][]
+  ).filter((x): x is [string, Result, Result | undefined] => Boolean(x[1]));
+  if (rows.length === 0) return null;
+
+  const names = (f: (r: Result) => boolean, k: 1 | 2) => rows.filter((x) => x[k] && f(x[k]!)).map((x) => x[0]).join(", ");
+  const say = (k: 1 | 2) => {
+    const up = names((r) => r.ci[0] > 0, k);
+    const same = names((r) => r.ci[0] <= 0 && r.ci[1] >= 0, k);
+    const down = names((r) => r.ci[1] < 0, k);
+    return [up && `같은 날 전체보다 높았던 것: ${up}.`, same && `우연과 구분되지 않는 것: ${same}.`, down && `같은 날 전체보다 낮았던 것: ${down}.`].filter(Boolean).join(" ");
+  };
+  const recent = rows.some((x) => x[2]);
+  const lead = rows.filter((x) => x[0].endsWith("저점선"));
+  const first = lead.length > 0 ? lead : rows;
+
   return (
     <details className="mt-4 max-w-2xl rounded-xl border border-border px-4 py-3">
       <summary className="cursor-pointer text-[15px] leading-relaxed">
-        과거에 1차 매수선에서 샀다면 1년 뒤 오른 비율은 한국 <b>{pct(kr.buy1.up)}</b>, 미국 <b>{pct(us.buy1.up)}</b>였습니다. 같은 달 다른
-        종목은 {pct(kr.buy1.same_month)}, {pct(us.buy1.same_month)}였습니다.
+        과거에 {first === lead ? "저점선" : "하단선"} 근처에서 샀다면 1년 뒤 오른 비율은{" "}
+        {first.map((x, i) => (
+          <span key={x[0]}>
+            {i > 0 && ", "}
+            {x[0].slice(0, 2)} <b>{pct(x[1].up)}</b>(같은 날 전체 {pct(x[1].same_day)})
+          </span>
+        ))}
+        였습니다.
       </summary>
-      <p className="mt-2 text-[15px] leading-relaxed">
-        1년 뒤 오른 경우가 한국은 절반쯤, 미국은 열에 일곱쯤이었습니다. 같은 달에 산 다른 경우보다 조금 높았습니다(미국 2차는 우연일 수 있는 차이입니다). 하지만{" "}
-        <b>2020년 이후만 보면 우연과 구분되지 않습니다.</b> 상장폐지된 종목도 빠져 있어서 실제는 이보다 나쁠 수 있습니다.
-      </p>
-      <table className="mt-3 w-full text-sm tabular-nums">
+      <p className="mt-2 text-[15px] leading-relaxed">{say(1)}</p>
+      {recent && <p className="mt-1 text-[15px] leading-relaxed">2020년 이후만 보면, {say(2)}</p>}
+      <p className="mt-1 text-[15px] leading-relaxed">상장폐지된 종목이 빠져 있어서 실제는 이보다 나쁠 수 있습니다.</p>
+      <table className="mt-3 w-full text-[13px] tabular-nums sm:text-sm">
         <thead>
-          <tr className="border-b border-border text-right text-muted-foreground">
+          <tr className="border-b border-border text-right text-xs text-muted-foreground">
             <th className="py-1.5 text-left font-normal">1년 뒤 오른 비율</th>
-            <th className="py-1.5 font-normal">매수선에서</th>
-            <th className="py-1.5 font-normal">같은 달 전체</th>
+            <th className="py-1.5 font-normal">선 근처에서</th>
+            <th className="py-1.5 font-normal">같은 날 전체</th>
+            <th className="py-1.5 pl-2 font-normal">차이</th>
           </tr>
         </thead>
         <tbody>
-          {rows.map((x) => (
-            <tr key={x.t} className="border-b border-border/60 text-right last:border-0">
-              <td className="py-1.5 text-left">{x.t}</td>
-              <td className="py-1.5 font-semibold">{pct(x.r.up)}</td>
-              <td className="py-1.5">{pct(x.r.same_month)}</td>
+          {rows.map(([t, r]) => (
+            <tr key={t} className="border-b border-border/60 text-right last:border-0">
+              <td className="py-1.5 text-left">
+                {t}
+                <span className="block text-xs text-muted-foreground">{r.n.toLocaleString()}번</span>
+              </td>
+              <td className="py-1.5 font-semibold">{pct(r.up)}</td>
+              <td className="py-1.5">{pct(r.same_day)}</td>
+              <td className="py-1.5 pl-2">{verdict(r)}</td>
             </tr>
           ))}
         </tbody>
       </table>
       <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-        같은 달 전체: 같은 달, 같은 나라에서 매수선이 있던 종목 전체입니다. 매수선 아래로 내려온 다음 거래일 종가에 샀다고 보고, 사고파는
-        비용 0.3%를 뺐습니다. 이 시험은 야후 가격만으로 했습니다. 1차에서 산 뒤 1년 동안 더 떨어진 폭의 가운데 값은 한국 {pct(Math.abs(kr.buy1.worst))}, 미국{" "}
-        {pct(Math.abs(us.buy1.worst))}입니다.
+        1년마다 그때까지의 자료만으로 새로 그은 선을 썼고, 올라가는 선만 셌습니다. 선에 가까워진 다음 거래일 종가에 샀다고 보고, 사고파는 비용 0.3%를 뺐습니다. 같은 날 전체는 산 날과 같은 날짜에 같은
+        나라에서 올라가는 선이 있던 종목 전체입니다. 산 뒤 1년 동안 더 떨어진 폭의 가운데 값은 {rows.map(([t, r]) => `${t} ${pct(Math.abs(r.worst))}`).join(", ")}입니다.
       </p>
     </details>
   );
@@ -74,32 +113,39 @@ export function HowItWorks({ meta }: { meta: TrendBuyMeta }) {
   const h = meta.holds;
   return (
     <section className="mt-12 max-w-2xl">
-      <h2 className="text-xl font-bold tracking-tight">매수선은 이렇게 정합니다</h2>
+      <h2 className="text-xl font-bold tracking-tight">선은 이렇게 긋습니다</h2>
       <ol className="mt-3 list-decimal space-y-2 pl-5 text-[15px] leading-relaxed">
         <li>
-          <b>중심선</b>을 긋습니다. 지난 모든 날의 절반은 위에, 절반은 아래에 오는 선입니다.
+          한 주의 마지막 종가(주봉 종가)만 씁니다. 세로축은 같은 높이가 같은 비율인 로그 눈금입니다.
         </li>
         <li>
-          <b>과거 저점</b>이 그 당시 중심선보다 얼마나 아래였는지 봅니다. 예를 들어 저점들이 중심선의 70% 자리였다면, 지금 중심선의
-          70%가 매수선이 됩니다. 저점들이 중심선보다 높았다면 중심선까지만 올려 잡습니다.
+          주가가 10% 넘게 오르거나, 거꾸로 그만큼(약 9%) 내린 자리를 <b>꺾인 점</b>으로 봅니다. 예를 들어 1만원까지 내렸다가 1만 1천원을 넘으면 1만원이 꺾인 점입니다.
         </li>
         <li>
-          <b>하단선</b>도 긋습니다. 지난 모든 날 가운데 5%만 이 선 아래였습니다.
+          평행한 선 두 개를 여러 기울기와 높이로 그어 봅니다. 아래 선에서 반등한 횟수와 위 선에서 막혀 내려간 횟수를 더해, <b>합계가 가장 많은 두 선</b>을
+          고릅니다. 이것이 터널(하단선과 상단선)입니다. 선에서 3% 안이면 닿은 것으로 셉니다.
         </li>
-        <li>둘 중 높은 값이 1차, 낮은 값이 2차 매수선입니다.</li>
+        <li>
+          같은 기울기 그대로 아래로 내려, 반등이 가장 많았던 자리에 놓은 선이 <b>저점선</b>입니다.
+        </li>
+        <li>선은 일주일에 한 번 새로 계산하고, 종가는 매일 선과 비교합니다.</li>
+        <li>
+          종가가 하단선이나 저점선 위 5% 안으로 내려오면 <b>텔레그램으로 알립니다</b>. 한 번 알린 선은 10% 넘게 올랐다가 다시 내려와야 또 알립니다. 내려가는 선은
+          알리지 않습니다.
+        </li>
       </ol>
-      <h3 className="mt-8 text-base font-bold">매수선을 내지 않은 종목</h3>
+      <h3 className="mt-8 text-base font-bold">선을 긋지 않은 종목</h3>
       <p className="mt-2 text-[15px] leading-relaxed">
-        {meta.priced.toLocaleString()}개 가운데 장기 하락 추세 {(h.downtrend ?? 0).toLocaleString()}개, 자료 3년 미만{" "}
-        {(h.short ?? 0).toLocaleString()}개, 추세에서 벗어남 {(h.offtrend ?? 0).toLocaleString()}개, 추세선이 엇갈림 {(h.crossed ?? 0).toLocaleString()}개, 거래정지 {(h.halted ?? 0).toLocaleString()}개, 참고할 과거 저점이 적음 {(h.fewlows ?? 0).toLocaleString()}개
-        {h.mismatch ? `, 가격 확인 중 ${h.mismatch.toLocaleString()}개` : ""}입니다. 억지로 숫자를 만들지 않고 이유를 적어 두었습니다.
+        {meta.priced.toLocaleString()}개 가운데 {(Object.keys(HOLD_LABEL) as TrendBuyHold[]).filter((k) => h[k]).map((k) => `${HOLD_LABEL[k]} ${h[k]!.toLocaleString()}개`).join(", ") || "0개"}입니다. 억지로 선을 만들지 않고 이유를 적어 두었습니다.
         {meta.unpriced > 0 &&
           ` 이번에 가격을 받지 못한 종목은 ${meta.unpriced.toLocaleString()}개입니다${meta.missing?.length ? ` (${meta.missing.slice(0, 15).join(", ")}${meta.unpriced > 15 ? " 등" : ""})` : ""}.${meta.carried ? ` 그중 ${meta.carried}개는 앞선 날의 값을 날짜와 함께 남겨 두었습니다.` : ""}`}
       </p>
       <h3 className="mt-8 text-base font-bold">알아 두실 점</h3>
       <ul className="mt-2 list-disc space-y-1.5 pl-5 text-[15px] leading-relaxed">
-        <li>매수선은 바닥을 맞힌 값이 아닙니다. 닿은 뒤에도 크게 더 떨어질 수 있습니다.</li>
-        <li>추세선은 매일 다시 긋습니다. 주가가 움직이면 매수선도 바뀝니다. 차트의 과거 구간에는 그때그때 계산했을 매수선을 그렸습니다.</li>
+        <li>선은 바닥을 맞힌 값이 아닙니다. 닿은 뒤에도 크게 더 떨어질 수 있습니다.</li>
+        <li>지금까지의 자료로 가장 많이 맞은 선을 고른 것입니다. 과거에 잘 맞아 보이는 것은 당연하고, 앞으로도 지켜진다는 뜻은 아닙니다.</li>
+        <li>10%와 3%는 저희가 정한 기준입니다. 기준이나 시작 시점을 바꾸면 선도 달라질 수 있습니다.</li>
+        <li>내려가는 선도 있습니다. 이런 종목은 선에 닿아도 다음에는 더 낮은 가격에서 닿게 됩니다.</li>
         <li>회사가 바뀌었거나 앞뒤 가격이 이어지지 않는 종목은 그 뒤 자료만 씁니다. 자동으로 거르기 때문에 놓친 종목이 있을 수 있습니다.</li>
         <li>배당과 회사 분사로 떨어진 값은 가격에 그대로 남아 있습니다.</li>
         <li>실적이나 뉴스는 보지 않습니다. 가격만 봅니다.</li>

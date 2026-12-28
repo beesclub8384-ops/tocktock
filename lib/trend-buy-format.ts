@@ -1,19 +1,37 @@
 /**
- * 추세선 매수가 — 타입·라벨·선 계산 (순수 함수. 화면과 서버가 같이 쓴다)
+ * 추세선 매수가: 타입·라벨·선 계산 (순수 함수. 화면과 서버가 같이 쓴다)
  * Redis 를 읽는 쪽은 lib/trend-buy.ts. 규칙 설명은 scripts/trend-buy/core.py 맨 위.
+ *
+ * 선은 세 개이고 모두 평행하다(주봉 종가, 로그 눈금).
+ *  - 하단선·상단선(터널): 하단선 반등 + 상단선 하락 횟수가 가장 많은 평행선 두 개
+ *  - 저점선: 같은 기울기로 아래로 내려 반등이 가장 많은 자리
  * 가격 단위: 한국 = 원, 미국 = 달러 (분할 반영 종가, 배당 미반영).
  */
 export type TrendBuyMarket = "KOSPI" | "KOSDAQ" | "US";
-export type TrendBuyState = "below2" | "below1" | "near" | "wait";
-export type TrendBuyHold = "short" | "downtrend" | "fewlows" | "halted" | "mismatch" | "offtrend" | "crossed";
+/**
+ * under 저점선보다 3% 넘게 아래 / low 저점선 -3%~+5% / between 하단선보다 3% 넘게 아래(저점선 근처는 아님)
+ * lower 하단선 -3%~+5% / in 터널 안 / over 상단선 위
+ */
+export type TrendBuyState = "under" | "low" | "between" | "lower" | "in" | "over";
+export type TrendBuyHold = "short" | "halted" | "mismatch" | "nolines";
 
-/** [기호, 이름, 시장, 종가|null(두 곳 가격이 달라 확인 중), 종가 날짜, 시가총액(원)|null, 보류 이유|null, 1차|null, 2차|null, 상태|null, 영어 이름] */
+/** "근처"로 보는 범위: 선보다 3% 아래부터 5% 위까지 */
+export const NEAR_BELOW = 0.03;
+export const NEAR_ABOVE = 0.05;
+
+/**
+ * [기호, 이름, 시장, 종가|null(두 곳 가격이 달라 확인 중), 종가 날짜, 시가총액(원)|null, 보류 이유|null, 하단선|null, 저점선|null, 상태|null, 영어 이름,
+ *  상단선|null, 최근 20거래일 하루 평균 거래대금(원·달러)|null, 한 해 기울기(0.114 = 11.4%)|null, 반등+하락 횟수|null, 저점선 반등 횟수|null]
+ */
 export type TrendBuyRow = [
   string, string, TrendBuyMarket, number | null, string, number | null,
-  TrendBuyHold | null, number | null, number | null, TrendBuyState | null, string?,
+  TrendBuyHold | null, number | null, number | null, TrendBuyState | null, string,
+  number | null, number | null, number | null, number | null, number | null,
 ];
 
 export interface TrendBuyMeta {
+  /** 저장 형식 번호 */
+  v?: number;
   updatedAt: string;
   krDate: string | null;
   usDate: string | null;
@@ -43,11 +61,8 @@ export interface TrendBuyList {
   rows: TrendBuyRow[];
 }
 
-/** [저점일, 저점 종가, 확인일, 확인일 종가, 당시 중심선 대비 비율|null, 1년 결과] */
-export type TrendBuyLow = [string, number, string, number, number | null, "kept" | "broken" | "wait"];
-
-/** [산 날(닿은 다음 거래일), 그날 종가, 1년 뒤 수익률(비용 0.3% 뺌)|null, 산 뒤 1년 안에 가장 내렸을 때] */
-export type TrendBuyTouch = [string, number, number | null, number];
+/** [그 주의 마지막 거래일, 종가] */
+export type TrendBuyPoint = [string, number];
 
 export interface TrendBuyDetail {
   symbol: string;
@@ -56,56 +71,62 @@ export interface TrendBuyDetail {
   dataStart: string;
   start: string;
   trim: "jump" | "halt" | "manual" | null;
+  trimDate?: string | null;
   date: string;
   /** 두 곳에서 받은 가격이 크게 다르면 null */
   price: number | null;
   hold: TrendBuyHold | null;
-  a?: number;
-  b?: number;
-  a5?: number;
-  b5?: number;
-  /** 저점 자리 비율 (최대 1) */
-  k?: number;
-  /** 1 로 자르기 전 값 */
-  kRaw?: number;
-  nk?: number;
-  buy1?: number;
-  buy2?: number;
-  state?: TrendBuyState;
-  lows: TrendBuyLow[];
-  /** 그때의 매수선 [시작일부터 지난 날 수, 1차, 2차]. 21거래일마다 그날 전까지의 자료로 다시 그은 값 */
-  h?: [number, number | null, number | null][];
-  /** 그때의 1차·2차 매수선에 닿은 뒤 결과 */
-  t1?: TrendBuyTouch[];
-  t2?: TrendBuyTouch[];
-  /** 2차 매수선 아래로 이어진 거래일 수 */
-  under2?: number;
-  /** 중심선이 한 해에 오르는 비율 */
-  slope?: number;
   /** 잘못된 값이라 계산에서 뺀 날 */
   cut?: string[];
   /** [날짜, 비율]: 이 날 전의 가격에 비율을 곱해 이었다 (네이버 수정주가 기준) */
   fix?: [string, number][];
+  /** 주 번호 0 인 주의 월요일 */
+  w0?: string;
+  /** 한 주에 오르는 ln 값 */
+  sl?: number;
+  /** 주 번호 0 에서의 ln 값: 하단선, 상단선, 저점선 */
+  L?: number;
+  U?: number;
+  D?: number | null;
+  /** 선을 그을 때 쓴 마지막 주의 마지막 거래일 */
+  weekEnd?: string;
+  /** 반등 + 하락, 하단선 반등, 상단선 하락, 저점선 반등 횟수 */
+  count?: number;
+  nl?: number;
+  nu?: number;
+  nd?: number;
+  /** p1·p2 가 놓인 선. p3 은 반대쪽 선, p4 는 저점선 */
+  base?: "lower" | "upper";
+  /** false 면 p1~p3 은 종가가 아니라 그 주의 선 위 값이다 (종가 세 점으로는 가장 많은 합계가 나오지 않는 종목) */
+  onclose?: boolean;
+  p1?: TrendBuyPoint;
+  p2?: TrendBuyPoint;
+  p3?: TrendBuyPoint;
+  p4?: TrendBuyPoint | null;
+  /** 닿은 자리: 하단선 반등, 상단선 하락, 저점선 반등 */
+  tl?: TrendBuyPoint[];
+  tu?: TrendBuyPoint[];
+  td?: TrendBuyPoint[];
+  /** date 가 든 주의 선 값 */
+  lower?: number;
+  upper?: number;
+  low?: number | null;
+  slope?: number;
+  state?: TrendBuyState;
 }
 
 export const HOLD_LABEL: Record<TrendBuyHold, string> = {
   short: "자료 3년 미만",
-  downtrend: "장기 하락 추세",
-  fewlows: "참고할 과거 저점이 적음",
   halted: "거래정지",
   mismatch: "가격 확인 중",
-  offtrend: "추세에서 벗어남",
-  crossed: "추세선이 엇갈림",
+  nolines: "꺾인 점이 적음",
 };
 
 export const HOLD_REASON: Record<TrendBuyHold, string> = {
-  short: "이어지는 가격 자료가 3년보다 짧습니다. 추세선을 그어도 며칠 만에 크게 흔들려서 매수선을 내지 않습니다.",
-  downtrend: "계산에 쓴 기간의 중심선이 내려가고 있습니다. 계속 내려가는 선에 맞춰 사면 더 싸질 뿐이라 매수선을 내지 않습니다.",
-  fewlows: "기준으로 삼을 과거 저점이 3개보다 적습니다. 저점이 더 쌓이면 계산합니다.",
+  short: "이어지는 가격 자료가 3년보다 짧습니다. 반등하거나 꺾인 자리가 충분히 쌓이지 않아 선을 긋지 않습니다.",
   halted: "거래가 멈춰 있거나 최근 가격이 없습니다.",
   mismatch: "두 곳에서 받은 가격이 서로 다릅니다. 확인될 때까지 계산하지 않습니다.",
-  offtrend: "주가가 추세선에서 너무 멀리 떨어져 있습니다. 매수선이 종가의 두 배가 넘거나, 한 번도 가 본 적 없는 높은 가격으로 나옵니다. 싼 것이 아니라 예전 흐름이 깨진 것일 수 있어 매수선을 내지 않습니다.",
-  crossed: "오르는 속도가 크게 바뀌어 하단선이 중심선보다 위로 올라갔습니다. 곧은 선 하나로 흐름을 나타낼 수 없는 종목이라 매수선을 내지 않습니다.",
+  nolines: "주가가 10% 넘게 되돌린 자리가 적어 평행선 두 개를 그을 수 없습니다. 자료가 더 쌓이면 계산합니다.",
 };
 
 export const TRIM_REASON: Record<"jump" | "halt" | "manual", string> = {
@@ -115,10 +136,12 @@ export const TRIM_REASON: Record<"jump" | "halt" | "manual", string> = {
 };
 
 export const STATE_LABEL: Record<TrendBuyState, string> = {
-  below2: "2차보다도 아래",
-  below1: "1·2차 사이",
-  near: "1차까지 10% 이내",
-  wait: "아직 멂",
+  under: "저점선 아래",
+  low: "저점선 근처",
+  between: "하단선 아래",
+  lower: "하단선 근처",
+  in: "터널 안",
+  over: "터널 위",
 };
 
 /** 주소의 종목 기호. 잘못된 주소면 null */
@@ -131,28 +154,40 @@ export function parseTrendBuySymbol(raw: string): string | null {
   }
 }
 
-/** 그날의 1차·2차 매수선. t 는 계산에 쓴 첫날부터 지난 해 수 */
-export function linesAt(d: Pick<TrendBuyDetail, "start" | "a" | "b" | "a5" | "b5" | "k">, date: string) {
-  if (d.a === undefined || d.b === undefined || d.a5 === undefined || d.b5 === undefined) return null;
-  const t = (Date.parse(`${date}T00:00:00Z`) - Date.parse(`${d.start}T00:00:00Z`)) / 86400000 / 365.25;
-  const center = Math.exp(d.a + d.b * t);
-  const lower = Math.exp(d.a5 + d.b5 * t);
-  if (d.k === undefined) return { center, buy1: null, buy2: null };
-  const seat = center * d.k;
-  return { center, buy1: Math.max(seat, lower), buy2: Math.min(seat, lower) };
+const DAY = 86400000;
+const utc = (day: string) => Date.parse(`${day}T00:00:00Z`);
+
+/** 그날이 든 주의 월요일. HTS 가 주봉 날짜를 월요일로 적을 때 쓴다 */
+export function mondayOf(day: string): string {
+  const ms = utc(day);
+  return new Date(ms - ((new Date(ms).getUTCDay() + 6) % 7) * DAY).toISOString().slice(0, 10);
 }
 
-/** 지금 종가에서 매수선까지. 목록과 종목 화면이 같은 말을 쓴다 */
+type LineFields = Pick<TrendBuyDetail, "w0" | "sl" | "L" | "U" | "D">;
+
+/** 주 번호(소수도 된다)에서의 세 선 값 */
+function linesAtWeek(d: LineFields, week: number) {
+  if (d.w0 === undefined || d.sl === undefined || d.L === undefined || d.U === undefined) return null;
+  const at = (v: number) => Math.exp(v + d.sl! * week);
+  return { lower: at(d.L), upper: at(d.U), low: typeof d.D === "number" ? at(d.D) : null };
+}
+
+/** 그날이 든 주의 하단선·상단선·저점선. 한 주 안에서는 값이 같다 */
+export function linesAt(d: LineFields, date: string) {
+  return d.w0 === undefined ? null : linesAtWeek(d, Math.floor((utc(date) - utc(d.w0)) / DAY / 7));
+}
+
+/** 차트용: 끊기지 않는 곧은 선. 금요일에 그 주의 값과 같아진다 */
+export function linesAtMs(d: LineFields, ms: number) {
+  return d.w0 === undefined ? null : linesAtWeek(d, ((ms - utc(d.w0)) / DAY - 4) / 7);
+}
+
+/** 지금 종가에서 선까지. 목록과 종목 화면이 같은 말을 쓴다 */
 export function gapText(price: number, line: number): string {
   const g = (line / price - 1) * 100;
   if (Math.abs(g) < 0.5) return "거의 같음";
   if (g < -99) return "99% 넘게 내려야";
   return g < 0 ? `${Math.abs(g).toFixed(0)}% 더 내려야` : `종가가 ${((1 - price / line) * 100).toFixed(0)}% 낮음`;
-}
-
-export function signed(v: number): string {
-  const n = Math.round(v * 100);
-  return `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n)}%`;
 }
 
 /** 화면이 지난 값을 새 값처럼 보여 주지 않게. 계산은 월~토 매일이라 사흘 넘게 비면 멈춘 것이다 */
@@ -164,6 +199,11 @@ export function isStale(updatedAt: string, priceDate: string | null, now = Date.
 /** 좁은 화면용. 100만원부터는 만원 단위로 줄인다 */
 export function shortPrice(v: number | null | undefined, market: TrendBuyMarket): string {
   return market !== "US" && typeof v === "number" && v >= 1e6 ? `${(v / 1e4).toLocaleString("ko-KR", { maximumFractionDigits: 1 })}만원` : formatPrice(v, market);
+}
+
+/** HTS 에 옮겨 그릴 값. 미국은 100달러가 넘어도 센트까지 적는다 */
+export function exactPrice(v: number, market: TrendBuyMarket): string {
+  return market === "US" ? `$${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : formatPrice(v, market);
 }
 
 export function formatPrice(v: number | null | undefined, market: TrendBuyMarket): string {

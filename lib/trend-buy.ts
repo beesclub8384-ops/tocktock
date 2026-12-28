@@ -13,6 +13,7 @@ export const TREND_BUY_DETAIL_KEY = "trend-buy:detail";
 /** 지금 화면에 쓰는 상세 묶음(해시)의 이름. 목록과 함께 한 번에 바뀐다 */
 export const TREND_BUY_CURRENT_KEY = "trend-buy:current";
 export interface TrendBuyCurrent {
+  v?: number;
   detailKey: string;
   updatedAt: string;
   krDate: string | null;
@@ -29,10 +30,14 @@ async function localFile(): Promise<{ list: TrendBuyList; detail: Record<string,
   return JSON.parse(await readFile(path, "utf-8"));
 }
 
+/** 저장 형식 번호. 행의 칸을 바꾸면 여기와 build.py 의 VERSION 을 같이 올린다. 옛 형식은 없는 것으로 본다 */
+export const TREND_BUY_VERSION = 2;
+
 export async function getTrendBuyList(): Promise<TrendBuyList | null> {
   const f = await localFile();
   if (f) return f.list;
-  return redis.get<TrendBuyList>(TREND_BUY_LIST_KEY);
+  const list = await redis.get<TrendBuyList>(TREND_BUY_LIST_KEY);
+  return list?.meta.v === TREND_BUY_VERSION ? list : null;
 }
 
 export async function getTrendBuyDetail(symbol: string): Promise<{ detail: TrendBuyDetail; current: TrendBuyCurrent | null } | null> {
@@ -40,5 +45,5 @@ export async function getTrendBuyDetail(symbol: string): Promise<{ detail: Trend
   if (f) return f.detail[symbol] ? { detail: f.detail[symbol], current: { detailKey: "", ...f.list.meta } } : null;
   const now = await redis.get<TrendBuyCurrent>(TREND_BUY_CURRENT_KEY);
   const detail = await redis.hget<TrendBuyDetail>(now?.detailKey ?? TREND_BUY_DETAIL_KEY, symbol);
-  return detail ? { detail, current: now } : null;
+  return detail && now?.v === TREND_BUY_VERSION ? { detail, current: now } : null;
 }

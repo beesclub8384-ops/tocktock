@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """
-추세선 매수가 — 계산 규칙 (순수 함수, 네트워크·저장소 접근 없음)
+추세선 매수가 — 자료 다듬기와 한 종목 계산 (순수 함수, 네트워크·저장소 접근 없음)
 
-규칙은 모든 종목에 똑같이 적용하고 종목별로 손대지 않는다. 바꾸면 backtest.py 를 다시 돌리고 selftest.py 를 통과시킨다.
+규칙은 모든 종목에 똑같이 적용하고 종목별로 손대지 않는다. 바꾸면 과거 시험(backtest.py)을 다시 돌리고 selftest.py 를 통과시킨다.
 
  0) 자료 다듬기(trim): 아래 일이 있었으면 그 뒤 자료만 쓴다.
     - 옛 가격과 끊긴 것으로 보이는 하루 변동: 한국은 가격제한폭 초과, 미국은 +100% 또는 -60% 초과(US_REAL_CRASH 와 거래량이 터지며 오른 날 제외).
@@ -14,32 +14,17 @@
       네이버 수정주가로는 그날이 보통 변동이면 야후 옛 가격에 비율을 곱해 잇는다
     - 60거래일 이상 이어진 거래정지: 합병·감자·회사 변경이 많은 자리
     - MANUAL_START: 자동으로 못 거르는 회사 변경(근거를 옆에 적는다)
- 1) 중심선 = ln(종가)를 시간에 대해 그은 50% 분위수 직선, 하단선 = 5% 분위수 직선
- 2) 과거 저점: 1년(252거래일) 최저 종가를 새로 쓰거나 직전 확인 뒤 고점보다 40% 내려오면 후보,
-    후보 기간 최저 종가에서 ln 상승이 (최근 1년 월변동성 x 2) 이상이면 그 최저 종가를 저점으로 확인
- 3) 저점 자리 비율 k = 확인된 저점마다 (저점 종가 / 저점 날 전까지 자료로 그은 중심선)의 가운데 값. 최대 1
- 4) 저점 자리선 = 중심선 x k. 1차 매수선 = 저점 자리선과 하단선 중 높은 쪽, 2차 = 낮은 쪽
- 5) 종가가 1차 매수선의 절반보다 낮거나, 1차 매수선이 지금까지의 최고 종가보다 높으면 추세에서 벗어난 것으로 보고 매수선을 내지 않는다(offtrend)
- 6) 하단선이 중심선보다 위로 올라가면(crossed) 직선 하나로 흐름을 나타낼 수 없는 종목이라 매수선을 내지 않는다
- 7) 그때의 매수선(past_lines): 21거래일마다 그날 전까지의 자료만으로 다시 그은 1차·2차. 차트의 과거 구간과
-    "예전에 닿았을 때"(touches), 과거 시험(backtest.py)이 모두 이 선을 쓴다. 오늘 그은 선을 과거에 대지 않는다
+ 1) 터널(하단선·상단선)과 저점선: tunnel.py 맨 위 설명
+ 2) 상태(state): 저점선·하단선보다 3% 넘게 아래, 선에서 -3%~+5%(NEAR), 터널 안, 터널 위
+ 3) 선은 끝난 주까지의 주봉 종가로 긋고, 지금 종가는 그 주의 선 값과 견준다
 가격 단위는 원(한국) / 달러(미국), 분할 반영 종가, 배당 미반영.
 """
 import numpy as np
-from numba import njit
+import tunnel
 
-YEAR = 252
-MIN_DAYS = 756        # 매수선을 내는 최소 거래일(3년)
-MIN_CENTER = 504      # 저점 날 중심선을 그을 최소 거래일(2년)
-MIN_LOWS = 3
-DROP = 0.40
-K_VOL = 2.0
+MIN_DAYS = 756        # 선을 긋는 최소 거래일(3년)
 HALT_RUN = 60
-OFF = 0.5
-STEP = 21             # 그때의 매수선을 다시 긋는 간격(거래일)
-GAP = 126             # 한 번 닿은 뒤 이만큼 지나야 새로 닿은 것으로 센다
-COST = 0.003          # 사고파는 비용
-NEAR = 0.10           # 1차 매수선 위 10% 이내 = 가까움
+NEAR, BELOW = 0.05, 0.03   # 선 위 5% 부터 아래 3% 까지를 "가까움"으로 본다 (lib/trend-alert.ts 와 같은 값)
 
 # 야후 한국 자료에 통째로 없는 거래일
 KR_MISSING = ("2022-01-03", "2025-09-19")
@@ -52,33 +37,6 @@ US_REAL_CRASH = {"AIG", "HIG", "PWR"}
 MANUAL_START = {
     "035900.KQ": ("2010-12-27", "JYP가 최대주주가 된 날. 그전에는 다른 회사(제이튠엔터테인먼트, 세이텍)였습니다."),
 }
-
-
-@njit(cache=True)
-def _irls(t, y, q, a, b, iters):
-    n = len(t)
-    for _ in range(iters):
-        s0 = s1 = s2 = r0 = r1 = 0.0
-        for i in range(n):
-            r = y[i] - a - b * t[i]
-            w = (q if r > 0 else 1 - q) / max(abs(r), 1e-5)
-            s0 += w; s1 += w * t[i]; s2 += w * t[i] * t[i]; r0 += w * y[i]; r1 += w * t[i] * y[i]
-        d = s0 * s2 - s1 * s1
-        if d <= 0: break
-        na = (s2 * r0 - s1 * r1) / d; nb = (s0 * r1 - s1 * r0) / d
-        done = abs(na - a) < 1e-8 and abs(nb - b) < 1e-8
-        a, b = na, nb
-        if done: break
-    return a, b
-
-
-def qline(t, y, q, start=None, iters=3000):
-    """ln 가격의 q 분위수 직선 (a, b): ln(price) = a + b * t(년)"""
-    if start is None:
-        b, a = np.polyfit(t, y, 1)
-    else:
-        a, b = start
-    return _irls(np.asarray(t, float), np.asarray(y, float), q, float(a), float(b), iters)
 
 
 def day_limit(market, day):
@@ -180,86 +138,20 @@ def trim(symbol, market, days, close, vol, calm=frozenset()):
     return e[-1] if e else (0, None, None)
 
 
-def years(days):
-    d = np.asarray(days, dtype="datetime64[D]")
-    return (d - d[0]).astype(float) / 365.25
-
-
-@njit(cache=True)
-def _lows(v, mv, low1y):
-    ev = []
-    active = False; pk = v[0]; tr = 0
-    for i in range(len(v)):
-        if not active:
-            pk = max(pk, v[i])
-            if not np.isnan(mv[i]) and (v[i] <= low1y[i] or v[i] / pk - 1 <= -0.40):
-                active = True; tr = i
-        elif v[i] < v[tr]:
-            tr = i
-        elif np.log(v[i] / v[tr]) >= 2.0 * mv[i]:
-            ev.append((tr, i)); active = False; pk = v[i]
-    return ev
-
-
-def month_vol(y):
-    """최근 252거래일(최소 200개) 일간 로그수익률 표준편차 x sqrt(21)"""
-    r = np.r_[np.nan, np.diff(y)]; n = len(y); out = np.full(n, np.nan)
-    x = np.nan_to_num(r); c1 = np.r_[0, np.cumsum(x)]; c2 = np.r_[0, np.cumsum(x * x)]
-    for i in range(200, n):
-        a = max(1, i - YEAR + 1); m = i - a + 1
-        s = c1[i + 1] - c1[a]; q = c2[i + 1] - c2[a]
-        out[i] = np.sqrt(max(0.0, (q - s * s / m) / (m - 1)) * 21)
-    return out
-
-
-def rolling_min(v, n=YEAR):
-    from numpy.lib.stride_tricks import sliding_window_view
-    out = np.full(len(v), -np.inf)
-    if len(v) >= n: out[n - 1:] = sliding_window_view(v, n).min(1)
-    return out
-
-
-def find_lows(v):
-    if len(v) < YEAR: return []
-    return [(int(a), int(b)) for a, b in _lows(v, month_vol(np.log(v)), rolling_min(v))]
-
-
-def low_seats(y, t, lows):
-    """저점마다 (저점 종가 / 저점 날 전까지 자료로 그은 중심선). 자료가 2년 안 되면 None"""
-    out = []
-    for lo, _ in lows:
-        if lo < MIN_CENTER: out.append(None); continue
-        a, b = qline(t[:lo], y[:lo], .5); out.append(float(np.exp(y[lo] - a - b * t[lo])))
-    return out
-
-
-def past_lines(v, y, t, lows, seats):
-    """그때의 매수선. (1차, 2차) 배열 — 못 그은 날은 nan. i 일의 선은 그 칸이 시작된 날 전까지의 자료만 쓴다"""
-    n = len(v); L1 = np.full(n, np.nan); L2 = np.full(n, np.nan); sa = sb = None
-    for i in range(MIN_DAYS, n, STEP):
-        g = [k for (_, cf), k in zip(lows, seats) if k is not None and cf < i]
-        sa = qline(t[:i], y[:i], .5, sa, 400); sb = qline(t[:i], y[:i], .05, sb, 400)
-        if len(g) < MIN_LOWS or sa[1] <= 0: continue
-        x = slice(i, i + STEP); c, low = np.exp(sa[0] + sa[1] * t[x]), np.exp(sb[0] + sb[1] * t[x])
-        p = c * min(1.0, float(np.median(g))); p[(low > c) | (np.maximum(p, low) > v[:i].max())] = np.nan   # 지금 매수선을 내지 않는 경우(5·6)와 같다
-        L1[x], L2[x] = np.maximum(p, low), np.minimum(p, low)
-    L1[np.isnan(L2)] = np.nan
-    return L1, L2
-
-
-def touches(v, L):
-    """그때의 매수선 아래로 새로 내려온 날. 어제는 선 위, 오늘은 선 이하(1차의 절반 밑은 호출하는 쪽에서 nan 으로 뺀다)"""
-    out = []; last = -10 ** 9
-    for i in range(1, len(v) - 1):
-        if v[i] <= L[i] and v[i-1] > L[i-1] and i - last >= GAP: out.append(i); last = i
-    return out
+def state_of(p, lower, upper, low):
+    if low is not None and p < low * (1 - BELOW): return "under"
+    if low is not None and p <= low * (1 + NEAR): return "low"
+    if p < lower * (1 - BELOW): return "between"
+    if p <= lower * (1 + NEAR): return "lower"
+    return "in" if p <= upper else "over"
 
 
 def analyze(symbol, market, days, close, vol, today, calm=frozenset(), ref=None):
-    """한 종목 계산. 매수선을 못 내면 hold 에 이유를 넣는다."""
+    """한 종목 계산. 선을 못 내면 hold 에 이유를 넣는다."""
     days = np.asarray(days, dtype=str); close = np.asarray(close, float); vol = np.nan_to_num(np.asarray(vol, float))
     ok = close > 0; days, close, vol = days[ok], close[ok], vol[ok]
-    out = dict(symbol=symbol, market=market, dataStart=str(days[0]), date=str(days[-1]), price=float(close[-1]), days=int(len(close)))
+    out = dict(symbol=symbol, market=market, dataStart=str(days[0]), date=str(days[-1]), price=float(close[-1]), days=int(len(close)),
+               turnover=float(np.mean(close[-20:] * vol[-20:])))
     days, close, vol, cut, fix = repair(symbol, market, days, close, vol, calm, ref)
     s, why, when = trim(symbol, market, days, close, vol, calm)
     out.update(cut=[x for x in cut if x >= days[s]], fix=[x for x in fix if x[0] > days[s]])   # 차트가 같은 가격을 그리게
@@ -268,36 +160,14 @@ def analyze(symbol, market, days, close, vol, today, calm=frozenset(), ref=None)
     age = (np.datetime64(today) - np.datetime64(out["date"])).astype(int)
     if age > 10 or (len(u) >= 5 and (u[-5:] == 0).all()): return {**out, "hold": "halted"}
     if len(v) < MIN_DAYS: return {**out, "hold": "short"}
-    y, t = np.log(v), years(d)
-    a, b = qline(t, y, .5); a5, b5 = qline(t, y, .05)
-    out.update(a=a, b=b, a5=a5, b5=b5)
-    lows = []
-    L = find_lows(v); seats = low_seats(y, t, L)
-    for (lo, cf), ratio in zip(L, seats):
-        after = v[cf + 1: cf + 1 + YEAR]
-        res = "broken" if len(after) and after.min() < v[lo] else ("kept" if len(after) == YEAR else "wait")
-        lows.append(dict(d=str(d[lo]), p=float(v[lo]), cd=str(d[cf]), cp=float(v[cf]), k=ratio, r=res))
-    out["lows"] = lows
-    if b <= 0: return {**out, "hold": "downtrend"}
-    if a5 + b5 * t[-1] > a + b * t[-1]: return {**out, "hold": "crossed"}
-    ks = [x["k"] for x in lows if x["k"] is not None]
-    if len(ks) < MIN_LOWS: return {**out, "hold": "fewlows"}
-    k = min(1.0, float(np.median(ks))); T = t[-1]
-    seat, low = float(np.exp(a + b * T) * k), float(np.exp(a5 + b5 * T))
-    b1, b2 = max(seat, low), min(seat, low); p = out["price"]
-    if p < b1 * OFF or b1 > v.max(): return {**out, "hold": "offtrend"}
-    state = "below2" if p <= b2 else "below1" if p <= b1 else "near" if p <= b1 * (1 + NEAR) else "wait"
-    L1, L2 = past_lines(v, y, t, L, seats)
-    off = v < L1 * OFF; e1, e2 = np.where(off, np.nan, L1), np.where(off, np.nan, L2)
-    day = (np.asarray(d, dtype="datetime64[D]") - np.datetime64(d[0])).astype(int)
-    out["h"] = [[int(day[i]), float(L1[i]), float(L2[i])] if L1[i] == L1[i] else [int(day[i]), None, None] for i in range(MIN_DAYS, len(v), STEP)]
-    for key, line in (("t1", e1), ("t2", e2)):
-        hit = []
-        for i in touches(v, line):
-            j = i + 1; fut = v[j + 1: j + 1 + YEAR]; done = len(fut) == YEAR   # 다음 거래일 종가에 샀다고 본다
-            hit.append([str(d[j]), float(v[j]), float(fut[-1] / v[j] - 1 - COST) if done else None, float(min(0, fut.min() / v[j] - 1)) if len(fut) else 0.0])
-        out[key] = hit
-    under = v <= np.minimum(np.exp(a5 + b5 * t), np.exp(a + b * t) * k)
-    out["under2"] = int(len(v) if under.all() else np.argmin(under[::-1]))   # 2차 매수선 아래로 이어진 거래일 수 (오늘 선 기준)
-    out["slope"] = float(np.exp(b) - 1)   # 중심선이 한 해에 오르는 비율
-    return {**out, "hold": None, "k": k, "kRaw": float(np.median(ks)), "nk": len(ks), "center": float(np.exp(a + b * T)), "buy1": b1, "buy2": b2, "state": state}
+    wd, wc, wx, w0 = tunnel.weekly(d, v, today); f = tunnel.fit(np.log(wc), wx) if len(wc) else None
+    if f is None: return {**out, "hold": "nolines"}
+    pt = lambda i: [str(wd[i]), float(wc[i])]; pts = lambda a: [pt(i) for i in a]
+    on = lambda i, c: pt(i) if f["onclose"] else [str(wd[i]), float(np.exp(c + f["sl"] * wx[i]))]   # HTS 에 찍을 점
+    base, other = (f["U"], f["L"]) if f["up"] else (f["L"], f["U"])
+    w = (np.datetime64(out["date"]) - np.datetime64(w0)).astype(int) // 7; at = lambda c: None if c is None else float(np.exp(c + f["sl"] * w))
+    lower, upper, low = at(f["L"]), at(f["U"]), at(f["D"])
+    out.update(w0=w0, weekEnd=str(wd[-1]), sl=f["sl"], L=f["L"], U=f["U"], D=f["D"], top=f["top"], count=f["count"], nl=len(f["tl"]), nu=len(f["tu"]), nd=len(f["td"]),
+               base="upper" if f["up"] else "lower", p1=on(f["i"], base), p2=on(f["j"], base), p3=on(f["k"], other), onclose=f["onclose"], p4=None if f["p4"] is None else pt(f["p4"]),
+               tl=pts(f["tl"]), tu=pts(f["tu"]), td=pts(f["td"]), lower=lower, upper=upper, low=low, slope=float(np.exp(f["sl"] * 365.25 / 7) - 1))
+    return {**out, "hold": None, "state": state_of(out["price"], lower, upper, low)}
