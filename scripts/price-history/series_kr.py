@@ -58,6 +58,11 @@ def main():
         for i, r in enumerate(z.map(one, sorted(set(codes) | set(H)))):
             R += r
             if i % 500 == 499: print("증거", i + 1, len(R), round(time.time() - t0), "초", flush=True)
-    pd.DataFrame(R).to_csv("evidence.csv", index=False); print("끝", len(R))
+    import base64, lzma
+    E = pd.DataFrame(R); E["ys"] = E.ys.map(lambda v: "/".join(f"{x:.4g}" for x in v)); E["r"] = E.r.map(lambda v: f"{v:.5g}"); E["kn"] = E.kn.map(lambda v: "" if v is None or v != v else f"{v:.4g}")
+    for n, T in (("EV", E), ("JD", J.drop(columns=["name"]))):
+        b = base64.b64encode(lzma.compress(T.to_csv(index=False).encode(), preset=9)).decode()
+        for i in range(0, len(b), 6000): print(f"{n}{i // 6000:04d}|{b[i:i + 6000]}")
+    print("끝", len(R))
 
 if __name__ == "__main__": main()
