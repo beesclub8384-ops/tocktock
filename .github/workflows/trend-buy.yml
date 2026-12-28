@@ -24,7 +24,7 @@ permissions:
   id-token: write # 톡톡 저장 창구에 보낼 신분 확인서 (비밀 키 불필요)
   issues: write # 실패를 알리는 글을 올린다 (GitHub 가 저장소 주인에게 메일을 보낸다)
 concurrency:
-  group: verify-tunnel-calc${{ inputs.backtest && '-backtest' || '' }}
+  group: verify-tunnel-rw${{ inputs.backtest && '-backtest' || '' }}
   cancel-in-progress: false
 jobs:
   build:
@@ -64,5 +64,8 @@ jobs:
           cache: pip
           cache-dependency-path: scripts/trend-buy/requirements.txt
       - run: pip install -r scripts/trend-buy/requirements.txt
-      - run: python scripts/trend-buy/build.py --no-save --dump /tmp/px.pkl
-      - run: cd scripts/trend-buy && gcc -O3 -march=native -shared -fPIC own.c -o libown.so -lm && python crosscheck.py /tmp/px.pkl 90 700
+      - run: |
+          cd scripts/trend-buy
+          for s in 11 12 13; do python mk.py /tmp/b$s.pkl $s 300 .012 .018; python -W ignore backtest.py /tmp/b$s.pkl | grep 요약; done
+          python -W ignore btcmp.py .012 .018 .0002 30 60
+          python -W ignore btcmp.py 0 .022 .0002 16 60
