@@ -46,8 +46,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          title="추세선 매수가 갱신 실패"
-          body="화면에는 앞선 날의 값이 남아 있습니다. 실행 기록: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          title="추세선 매수가 갱신 또는 알림 실패"
+          body="계산이나 저장에서 멈췄으면 화면에는 앞선 날의 값이 남아 있고, 텔레그램에서 멈췄으면 새 값은 저장됐고 알림만 못 갔습니다. 실행 기록: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           n=$(gh issue list -R ${{ github.repository }} --state open --search "$title in:title" --json number --jq '.[0].number')
           if [ -n "$n" ]; then gh issue comment "$n" -R ${{ github.repository }} --body "$body"; else gh issue create -R ${{ github.repository }} --title "$title" --body "$body"; fi
   backtest:

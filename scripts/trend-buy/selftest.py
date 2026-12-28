@@ -20,7 +20,7 @@ def check(name, ok):
     print("통과", name)
 
 check("선이 나오고 순서가 맞음", full["hold"] is None and full["upper"] > full["lower"] > (full["low"] or 0) > 0)
-check("반등+하락 합계", full["count"] == full["nl"] + full["nu"] == len(full["tl"]) + len(full["tu"]) <= full["top"])
+check("반등+하락 합계", full["count"] == full["nl"] + full["nu"] == len(full["tl"]) + len(full["tu"]) == full["top"])
 
 def brute(y, x):
     """다른 방법(기울기를 촘촘히 훑고 높이를 모두 대 봄)으로 센 최댓값. 답이 이보다 작으면 틀린 것이다"""
@@ -31,11 +31,11 @@ def brute(y, x):
         best = max([best] + [m + k for v, m in A for u, k in B if u - v > 2 * tunnel.TOL])
     return best
 
-for seed in range(3):
+for seed in range(12):
     q = np.cumsum(np.random.default_rng(seed).normal(.002, .05, 260)) + 3; x = np.arange(260.); f = tunnel.fit(q, x); m = brute(q, x)
     r = q - f["sl"] * x
-    check(f"다른 방법보다 적게 세지 않음 ({m} <= {f['top']})", m <= f["top"] and f["count"] <= f["top"])
-    check("닿은 점이 모두 3% 안, 두 점이 선 위에 있음", all(abs(r[f["tl"]] - f["L"]) <= .0301) and all(abs(r[f["tu"]] - f["U"]) <= .0301) and abs(r[f["i"]] - r[f["j"]]) < 1e-9)
+    check(f"다른 방법보다 적게 세지 않음 ({m} <= {f['top']})", m <= f["top"] == f["count"] == len(f["tl"]) + len(f["tu"]))
+    check("닿은 점이 모두 3% 안, 두 점이 선 위에 있음", all(abs(r[f["tl"]] - f["L"]) <= .0301) and all(abs(r[f["tu"]] - f["U"]) <= .0301) and (abs(r[f["i"]] - r[f["j"]]) < 1e-9 or not f["onclose"]) and f["U"] - f["L"] > .06)
 wk = tunnel.weekly(["2026-12-23", "2026-12-24", "2026-12-28"], [1, 2, 3], "2026-12-28")
 check("진행 중인 주는 쓰지 않음", list(wk[0]) == ["2026-12-24"] and wk[3] == "2026-12-21")
 check("금요일 종가는 토요일부터 씀", len(tunnel.weekly(["2026-12-18"], [1], "2026-12-18")[0]) == 0 and len(tunnel.weekly(["2026-12-18"], [1], "2026-12-19")[0]) == 1)

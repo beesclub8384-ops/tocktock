@@ -163,9 +163,11 @@ def analyze(symbol, market, days, close, vol, today, calm=frozenset(), ref=None)
     wd, wc, wx, w0 = tunnel.weekly(d, v, today); f = tunnel.fit(np.log(wc), wx) if len(wc) else None
     if f is None: return {**out, "hold": "nolines"}
     pt = lambda i: [str(wd[i]), float(wc[i])]; pts = lambda a: [pt(i) for i in a]
+    on = lambda i, c: pt(i) if f["onclose"] else [str(wd[i]), float(np.exp(c + f["sl"] * wx[i]))]   # HTS 에 찍을 점
+    base, other = (f["U"], f["L"]) if f["up"] else (f["L"], f["U"])
     w = (np.datetime64(out["date"]) - np.datetime64(w0)).astype(int) // 7; at = lambda c: None if c is None else float(np.exp(c + f["sl"] * w))
     lower, upper, low = at(f["L"]), at(f["U"]), at(f["D"])
     out.update(w0=w0, weekEnd=str(wd[-1]), sl=f["sl"], L=f["L"], U=f["U"], D=f["D"], top=f["top"], count=f["count"], nl=len(f["tl"]), nu=len(f["tu"]), nd=len(f["td"]),
-               base="upper" if f["up"] else "lower", p1=pt(f["i"]), p2=pt(f["j"]), p3=pt(f["k"]), p4=None if f["p4"] is None else pt(f["p4"]),
+               base="upper" if f["up"] else "lower", p1=on(f["i"], base), p2=on(f["j"], base), p3=on(f["k"], other), onclose=f["onclose"], p4=None if f["p4"] is None else pt(f["p4"]),
                tl=pts(f["tl"]), tu=pts(f["tu"]), td=pts(f["td"]), lower=lower, upper=upper, low=low, slope=float(np.exp(f["sl"] * 365.25 / 7) - 1))
     return {**out, "hold": None, "state": state_of(out["price"], lower, upper, low)}

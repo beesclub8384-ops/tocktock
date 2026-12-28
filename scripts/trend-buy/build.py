@@ -134,7 +134,7 @@ def send(body):
     raise RuntimeError(f"저장 실패: {why}")
 
 VERSION = 2   # lib/trend-buy.ts 의 TREND_BUY_VERSION 과 같아야 한다
-LINE_KEYS = "w0 weekEnd sl L U D top count nl nu nd base p1 p2 p3 p4 tl tu td lower upper low slope state".split()
+LINE_KEYS = "onclose w0 weekEnd sl L U D top count nl nu nd base p1 p2 p3 p4 tl tu td lower upper low slope state".split()
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--out"); ap.add_argument("--dump"); ap.add_argument("--late", action="store_true"); ap.add_argument("--no-save", action="store_true"); A = ap.parse_args()
@@ -166,6 +166,7 @@ def main():
     print("자료를 자른 종목", Counter(r.get("trim") for r in R), "튀는 값을 뺀 종목", sum(bool(r.get("cut")) for r in R))
     for r in R:
         if r["symbol"] in ("005930.KS", "000660.KS", "TSLA"): print("확인용", json.dumps(r, ensure_ascii=False))
+    print("종가 세 점으로 안 되는 종목", sum(r.get("onclose") is False for r in R), "합계가 최댓값보다 적은 종목", sum(r.get("count", 0) < r.get("top", 0) for r in R))
     rows, detail, err, checked, bad, lagged, exact, off, far = [], {}, [], 0, [], 0, 0, [], []
     for (u, p), r in zip(got, R):
         if "error" in r: err.append((u["symbol"], r["error"])); continue

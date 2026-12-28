@@ -19,15 +19,16 @@ YEAR, STEP, COST, REARM = 252, 26, .003, .10
 
 
 def signals(v, line, on):
-    """알림이 나갈 날들. line = 날마다의 선 값(nan = 선 없음)"""
+    """알림이 나갈 날들. line = 날마다의 선 값(nan = 선 없음), on = 올라가는 선인가. lib/trend-alert.ts 의 step 과 같은 규칙"""
     out, st = [], ""                # "" = 처음, A = 멀리 위(기다림), N = 이미 알렸거나 아래
     for i in range(len(v)):
-        if not on[i] or np.isnan(line[i]): st = ""; continue
+        if np.isnan(line[i]): st = ""; continue
         g = v[i] / line[i] - 1
         if st == "N": st = "A" if g > REARM else "N"
         elif g > core.NEAR: st = "A"
         else:
-            if st == "A" or g >= -core.BELOW: out.append(i)
+            came = st == "A" and v[i - 1] / line[i] - 1 > core.NEAR   # 어제 종가도 오늘 선에서는 멀리 위였다 = 주가가 내려온 것
+            if on[i] and (came or g >= -core.BELOW): out.append(i)
             st = "N"
     return out
 

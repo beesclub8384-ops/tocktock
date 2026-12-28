@@ -97,6 +97,8 @@ export interface TrendBuyDetail {
   nd?: number;
   /** p1·p2 가 놓인 선. p3 은 반대쪽 선, p4 는 저점선 */
   base?: "lower" | "upper";
+  /** false 면 p1~p3 은 종가가 아니라 그 주의 선 위 값이다 (종가 세 점으로는 가장 많은 합계가 나오지 않는 종목) */
+  onclose?: boolean;
   p1?: TrendBuyPoint;
   p2?: TrendBuyPoint;
   p3?: TrendBuyPoint;

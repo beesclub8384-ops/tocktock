@@ -24,7 +24,7 @@ export const maxDuration = 60;
  * 상세는 실행 번호가 붙은 새 해시에 담고, 목록이 오면 목록과 "지금 쓰는 해시"를 한 번에 바꾼다.
  * 중간에 끊기면 화면은 목록도 상세도 앞선 날 값 그대로다.
  * 목록이 바뀐 뒤 { run, alert: true } 가 오면 선에 새로 가까워진 종목을 텔레그램으로 알린다(lib/trend-alert.ts).
- * { run, check: true } 는 오늘(한국 시간) 갱신과 알림이 끝났는지만 답한다. 예비 실행이 쓴다.
+ * { run, check: true } 는 오늘 한국 종가까지 반영한 갱신과 알림이 끝났는지만 답한다. 예비 실행이 쓴다.
  */
 const REPO = "beesclub8384-ops/tocktock";
 const CALLER = {
@@ -70,8 +70,9 @@ export async function POST(request: Request) {
   const now = await redis.get<TrendBuyCurrent>(TREND_BUY_CURRENT_KEY);
 
   if (body.check) {
-    const kst = (ms: number) => new Date(ms + 9 * 3_600_000).toISOString().slice(0, 10);
-    const today = now?.v === TREND_BUY_VERSION && kst(Date.parse(now.updatedAt)) === kst(Date.now());
+    // 오늘 오후 5시 30분(한국 종가를 쓰기 시작하는 때) 뒤에 계산한 것만 "오늘 것"이다. 낮이나 새벽에 돈 것은 치지 않는다
+    const day = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+    const today = now?.v === TREND_BUY_VERSION && Date.parse(now.updatedAt) >= Date.parse(`${day}T17:30:00+09:00`);
     return NextResponse.json({ ok: true, fresh: today && (await alertDoneFor(now!.updatedAt)) });
   }
 
