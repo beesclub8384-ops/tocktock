@@ -11,6 +11,10 @@ on:
         description: '받지 않고 저장분 전체만 검사한다'
         type: boolean
         default: false
+      series:
+        description: '끊긴 가격 이어 붙이기 (KR 또는 US)'
+        type: string
+        default: ''
       history:
         description: '종목별 과거를 받아 대조한다 (KR 또는 US, 이미 있는 종목은 건너뜀)'
         type: string
@@ -26,7 +30,7 @@ permissions:
   actions: write # 60일 활동이 없으면 GitHub 가 예약을 끄는 것을 막는다
   issues: write # 문제를 알리는 글 (GitHub 가 저장소 주인에게 메일을 보낸다)
 concurrency:
-  group: price-history${{ inputs.history }}
+  group: price-history${{ inputs.history }}${{ inputs.series && 'series' }}${{ inputs.series }}
   cancel-in-progress: false
 jobs:
   collect:
@@ -38,6 +42,19 @@ jobs:
         with:
           python-version: '3.13'
       - run: pip install -q requests==2.34.2
+      - name: 이어 붙이기
+        if: inputs.series != ''
+        env:
+          MARKET: ${{ inputs.series }}
+        run: |
+          pip install -q numpy==2.3.5 pandas==2.3.3
+          [ "$MARKET" = KR ] && python scripts/price-history/series_kr.py || python scripts/price-history/series_us.py
+      - uses: actions/upload-artifact@v4
+        if: inputs.series != ''
+        with:
+          name: evidence
+          path: '*.csv'
+          retention-days: 1
       - name: 과거 받기
         if: inputs.history != ''
         env:
@@ -46,7 +63,7 @@ jobs:
           python scripts/price-history/history.py "$MARKET"
           python scripts/price-history/history_audit.py "$MARKET"
       - run: python scripts/price-history/collect.py
-        if: inputs.history == ''
+        if: inputs.history == '' && inputs.series == ''
         env:
           AUDIT: ${{ (github.event.schedule == '23 3 * * 0' || inputs.audit) && '1' || '' }}
       - name: 예약이 꺼지지 않게
@@ -55,7 +72,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh api -X PUT repos/${{ github.repository }}/actions/workflows/price-history.yml/enable
       - name: 해결되면 알림 닫기
-        if: success() && inputs.history == '' && github.ref == 'refs/heads/master'
+        if: success() && inputs.history == '' && inputs.series == '' && github.ref == 'refs/heads/master'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
