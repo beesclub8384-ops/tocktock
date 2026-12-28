@@ -8,6 +8,7 @@ import {
 } from "@/lib/observatory-catalog";
 import { sectionState, shortName, summarizeSection } from "./summaries";
 import { loadSnapshots } from "./snapshots";
+import { ConclusionBox, loadStatusLog } from "./conclusion";
 import { LayerGuide, LayerRows } from "./layer-rows";
 import { SectionStaleLine } from "./stale-notice";
 import { STATUS_META } from "./status-style";
@@ -33,23 +34,34 @@ export const dynamic = "force-dynamic";
 export default async function ObservatoryIndexPage() {
   // 카탈로그 전체 지표를 한 번에 읽는다 (전부 병렬)
   // 자주 켜지는 신호는 지금 켜져 있는 지표만 계산한다 (전부 계산하면 첫 화면이 느려진다)
-  const snapshots = await loadSnapshots(undefined, { firing: "fired", since: true });
+  const [snapshots, statusLog] = await Promise.all([
+    loadSnapshots(undefined, { firing: "fired", since: true }),
+    loadStatusLog(),
+  ]);
+  const now = new Date().getTime();
 
   return (
     <div className="container mx-auto max-w-5xl px-4 sm:px-6 py-6 sm:py-8">
-      <header className="mb-8">
+      <header className="mb-5">
         <h1 className="text-2xl sm:text-3xl font-bold text-zinc-900 dark:text-zinc-100">
           관측소
         </h1>
         <p className="text-sm text-zinc-500 mt-2">
-          금융 시스템에 금이 가는지 지켜보는 곳입니다. 관측소별로 보는 대상이
-          다릅니다. 출처는 관측소마다 다르며 각 페이지에 적어 두었습니다.
+          금융 시스템에 금이 가는지 지켜보는 곳입니다. 지금은 미국 금융 시스템만 봅니다.
+          한국에서 시작되는 문제는 여기에 나타나지 않습니다.
         </p>
-        <p className="text-sm text-zinc-500 mt-1">
-          지금은 미국 금융 시스템만 봅니다. 한국에서 시작되는 문제는 여기에 나타나지 않습니다.
-        </p>
-        <LayerGuide className="mt-3" />
       </header>
+
+      {/* 결론을 맨 먼저 (업그레이드 2B단계) */}
+      <ConclusionBox snapshots={snapshots} log={statusLog} now={now} />
+
+      <div className="mb-4">
+        <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-100 sm:text-xl">관측소별로 보기</h2>
+        <p className="mt-1 text-sm text-zinc-500">
+          관측소마다 보는 대상이 다릅니다. 출처는 각 페이지에 적어 두었습니다.
+        </p>
+        <LayerGuide className="mt-2" />
+      </div>
 
       <div className="grid grid-cols-1 gap-4">
         {OBSERVATORY_SECTIONS.map((section) => {
