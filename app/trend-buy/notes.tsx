@@ -28,7 +28,7 @@ interface Result {
   n: number;
   stocks: number;
   up: number;
-  same_month: number;
+  same_day: number;
   diff: number;
   ci: [number, number];
   median: number;
@@ -38,7 +38,7 @@ type Country = Partial<Record<"lower" | "low" | "lower_2020" | "low_2020", Resul
 /** 숫자는 scripts/trend-buy/backtest.py 가 만든 요약 파일에서만 온다 (손으로 고치지 않는다) */
 const tests = summary as unknown as Partial<Record<"kr" | "us", Country>>;
 
-/** 같은 달 전체와의 차이를 오차 범위까지 보고 말한다 */
+/** 같은 날 전체와의 차이를 오차 범위까지 보고 말한다 */
 const verdict = (r: Result) => (r.ci[0] > 0 ? "더 높았음" : r.ci[1] < 0 ? "더 낮았음" : "우연과 구분 안 됨");
 
 export function TestResult() {
@@ -57,7 +57,7 @@ export function TestResult() {
     const up = names((r) => r.ci[0] > 0, k);
     const same = names((r) => r.ci[0] <= 0 && r.ci[1] >= 0, k);
     const down = names((r) => r.ci[1] < 0, k);
-    return [up && `같은 달 전체보다 높았던 것: ${up}.`, same && `우연과 구분되지 않는 것: ${same}.`, down && `같은 달 전체보다 낮았던 것: ${down}.`].filter(Boolean).join(" ");
+    return [up && `같은 날 전체보다 높았던 것: ${up}.`, same && `우연과 구분되지 않는 것: ${same}.`, down && `같은 날 전체보다 낮았던 것: ${down}.`].filter(Boolean).join(" ");
   };
   const recent = rows.some((x) => x[2]);
   const lead = rows.filter((x) => x[0].endsWith("저점선"));
@@ -70,7 +70,7 @@ export function TestResult() {
         {first.map((x, i) => (
           <span key={x[0]}>
             {i > 0 && ", "}
-            {x[0].slice(0, 2)} <b>{pct(x[1].up)}</b>(같은 달 전체 {pct(x[1].same_month)})
+            {x[0].slice(0, 2)} <b>{pct(x[1].up)}</b>(같은 날 전체 {pct(x[1].same_day)})
           </span>
         ))}
         였습니다.
@@ -83,7 +83,7 @@ export function TestResult() {
           <tr className="border-b border-border text-right text-xs text-muted-foreground">
             <th className="py-1.5 text-left font-normal">1년 뒤 오른 비율</th>
             <th className="py-1.5 font-normal">선 근처에서</th>
-            <th className="py-1.5 font-normal">같은 달 전체</th>
+            <th className="py-1.5 font-normal">같은 날 전체</th>
             <th className="py-1.5 pl-2 font-normal">차이</th>
           </tr>
         </thead>
@@ -95,14 +95,14 @@ export function TestResult() {
                 <span className="block text-xs text-muted-foreground">{r.n.toLocaleString()}번</span>
               </td>
               <td className="py-1.5 font-semibold">{pct(r.up)}</td>
-              <td className="py-1.5">{pct(r.same_month)}</td>
+              <td className="py-1.5">{pct(r.same_day)}</td>
               <td className="py-1.5 pl-2">{verdict(r)}</td>
             </tr>
           ))}
         </tbody>
       </table>
       <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-        1년마다 그때까지의 자료만으로 새로 그은 선을 썼고, 올라가는 선만 셌습니다. 선에 가까워진 다음 거래일 종가에 샀다고 보고, 사고파는 비용 0.3%를 뺐습니다. 같은 달 전체는 같은 달, 같은
+        1년마다 그때까지의 자료만으로 새로 그은 선을 썼고, 올라가는 선만 셌습니다. 선에 가까워진 다음 거래일 종가에 샀다고 보고, 사고파는 비용 0.3%를 뺐습니다. 같은 날 전체는 산 날과 같은 날짜에 같은
         나라에서 올라가는 선이 있던 종목 전체입니다. 산 뒤 1년 동안 더 떨어진 폭의 가운데 값은 {rows.map(([t, r]) => `${t} ${pct(Math.abs(r.worst))}`).join(", ")}입니다.
       </p>
     </details>

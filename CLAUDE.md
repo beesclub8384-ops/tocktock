@@ -421,7 +421,7 @@ Cron(8개): refresh-credit(평일 01:00 UTC), virtual-trading-scan(평일 07:00)
 - 텔레그램 알림(`lib/trend-alert.ts`): 목록을 저장한 바로 뒤, 종가가 하단선·저점선 위 5% 안으로 새로 내려온 종목을 나라별로 한 통씩 보낸다. 한 번 알린 선은 10% 넘게 올랐다 와야 다시 알린다. 내려가는 선은 뺀다. 기억은 Redis `trend-buy:alert:state`, 상태는 `trend-buy:alert:status`. 환경변수 `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`(Vercel Production). 규칙을 바꾸면 `npx tsx scripts/verify-trend-alert.ts` 를 돌리고 `backtest.py` 의 signals 도 같이 바꾼다.
 - 저장 방식: 상세는 실행마다 새 해시 `trend-buy:detail:{실행번호}` 에 담고, 목록이 오면 `trend-buy:list` 와 `trend-buy:current`(지금 쓰는 해시 이름)를 한 번에 바꾼다. 옛 해시는 이틀 뒤 만료. 이 순서를 깨지 말 것. 행의 칸을 바꾸면 `TREND_BUY_VERSION`(lib/trend-buy.ts)과 `VERSION`(build.py)을 같이 올린다.
 - ⚠ 야후 한국 자료는 시장 전체가 멈추거나(거래량 0) 빠진 날(2022-01-03, 2025-09-19)이 있다. 이것을 감자로 오해하면 과거가 잘린다(`core.calm_days`, `KR_MISSING`). 끊겨 보이는 종목은 네이버 수정주가로 잇는다(`core.repair`). 차트도 같은 보정(`cut`, `fix`)을 쓴다.
-- 화면의 선은 지금까지의 자료로 그은 것이라 과거에 잘 맞아 보이는 것이 당연하다. 이 말을 화면에서 빼지 말 것. 과거 성적은 그때까지의 자료로만 다시 그은 `backtest.py` 결과(`data/trend-buy/backtest-summary.json`)만 쓴다. 비교 기준은 "같은 달 같은 나라 종목"이다. "같은 종목 아무 날"과 비교하면 가짜 주가에서도 우위가 나온다.
+- 화면의 선은 지금까지의 자료로 그은 것이라 과거에 잘 맞아 보이는 것이 당연하다. 이 말을 화면에서 빼지 말 것. 과거 성적은 그때까지의 자료로만 다시 그은 `backtest.py` 결과(`data/trend-buy/backtest-summary.json`)만 쓴다. 비교 기준은 "산 날과 같은 날짜의 같은 나라 종목"이다. "같은 종목 아무 날"이나 "같은 달 첫날"과 비교하면 가짜 주가에서도 우위가 나온다.
 - 저장 없이 시험: `gh workflow run trend-buy.yml --ref <브랜치> -f save=false`. 과거 시험: 거기에 `-f backtest=true`(결과는 기록의 "요약" 줄). 계산 규칙 점검은 `scripts/trend-buy/selftest.py`(매일 갱신 전에도 돈다).
 - 종목별 매수 가격이라 `/reports` 와 같은 비밀번호로 막아 둔다(proxy.ts). 일반 공개는 법률 확인 뒤 태양님이 결정한다. 임의로 풀지 말 것.
 - 화면 확인용: `TREND_BUY_LOCAL_FILE=결과.json npm run dev` (build.py --no-save --out 결과.json). Vercel 에서는 무시된다.
