@@ -134,6 +134,12 @@ def main():
                     cut = max(cut or "", b[0]) or None
                     for w in S[:q]: w[2] = 0
                     break
+            for w in S:                              # 네이버 자료는 1990-03-02 에 눈금이 통째로 바뀐다
+                if w[0] < "1990-03-05": w[2] = 0
+            for q in range(len(S) - 1, 0, -1):       # 2020년 전 하루 2배·반토막은 상하한가로 나올 수 없다: 빠뜨린 사건일 수 있어 그 앞은 추정
+                if S[q][0] < "2020" and not .5 <= S[q][1] / S[q - 1][1] <= 2:
+                    for w in S[:q]: w[2] = min(w[2], 1) * 2
+                    break
             # 채점: 2020년 이후 사건을 옛 규칙으로 다시 판정했을 때 2020-01 가격이 정답과 얼마나 다른가
             old = [(e["date"], *rule({**e, "date": e["date"]})) for e in E if e["date"] >= "2020-01-03"]; new = [x for x in NEW.get(c, []) if x[0] >= "2020-01-03"]
             z = lambda q: (math.prod(x[1] for x in q), min([x[3] or 0 for x in q] or [1]) if all(x[3] for x in q) else 0)
