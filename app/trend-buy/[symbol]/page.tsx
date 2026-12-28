@@ -114,7 +114,7 @@ function Points({ d }: { d: Lined }) {
   return (
     <section className="mt-10 max-w-2xl">
       <h2 className="text-xl font-bold tracking-tight">HTS에 그리는 점</h2>
-      <p className="mt-2 text-sm leading-relaxed text-muted-foreground">주봉, 종가선, 로그 눈금, 수정주가로 맞춘 뒤 그려 주세요. 점은 모두 그 주의 종가입니다.</p>
+      <p className="mt-2 text-sm leading-relaxed text-muted-foreground">주봉, 종가선, 로그 눈금, 수정주가로 맞춘 뒤 그려 주세요. {d.onclose === false ? "이 종목은 종가 세 개를 이어서는 합계가 가장 많은 터널이 나오지 않습니다. ①②③은 종가가 아니라 그 주에 선이 지나는 가격입니다." : "점은 모두 그 주의 종가입니다."}</p>
       <table className="mt-3 w-full text-[13px] tabular-nums sm:text-[15px]">
         <thead>
           <tr className="border-b border-border text-right text-xs text-muted-foreground">

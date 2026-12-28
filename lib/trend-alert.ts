@@ -9,6 +9,7 @@ import { formatPrice, NEAR_ABOVE, NEAR_BELOW, type TrendBuyList, type TrendBuyRo
  * 조건(종목마다, 선마다 따로 기억한다):
  *   - 선 위 5%(NEAR_ABOVE)보다 높이 있던 종가가 5% 안으로 내려오면 한 번 알린다. 하루에 선을 뚫고 내려가도 알린다.
  *   - 알린 뒤에는 선 위 10%(REARM)를 넘겨 올라갔다가 다시 와야 또 알린다. 선 근처에서 오르내릴 때 날마다 울리지 않게.
+ *   - 주가는 그대로인데 선이 새로 그어져 가까워진 것은, -3%~+5% 안에 있을 때만 "선이 바뀜"이라고 적어 알린다.
  *   - 처음 보는 종목은 -3%~+5% 안에 있을 때만 알린다. 이미 한참 아래인 종목은 "가까워진" 것이 아니다.
  *   - 두 선에 함께 걸리면 더 아래인 저점선으로 한 번만 알린다.
  *   - 내려가는 선(기울기 0 이하)은 알리지 않고 수만 적는다.
@@ -22,13 +23,15 @@ const REARM = 0.1;
 const MAX_LINES = 15;
 const PAGE = "https://tocktock.vercel.app/trend-buy";
 
-/** 선마다 한 글자: A = 멀리 위(기다림), N = 이미 알렸거나 아래, - = 선 없음. [하단선][저점선] */
+/** [하단선 한 글자][저점선 한 글자][그때 종가]. A = 멀리 위(기다림), N = 이미 알렸거나 아래, - = 선 없음. 예: "NA75200" */
 export type AlertState = Record<string, string>;
 export interface AlertHit {
   row: TrendBuyRow;
   line: "lower" | "low";
   /** 종가가 선보다 몇 배 위(+)·아래(-)인지 */
   gap: number;
+  /** 주가가 내려온 것이 아니라 선이 새로 그어져 가까워졌는지 */
+  moved: boolean;
 }
 export interface AlertStatus {
   connected: boolean;
@@ -39,11 +42,12 @@ export interface AlertStatus {
 }
 type SavedStatus = Omit<AlertStatus, "connected"> & { listUpdatedAt: string | null };
 
-/** 선 하나의 다음 상태와 알릴지 여부 */
-export function step(prev: string | undefined, gap: number): [string, boolean] {
-  if (prev === "N") return [gap > REARM ? "A" : "N", false];
-  if (gap > NEAR_ABOVE) return ["A", false];
-  return ["N", prev === "A" || gap >= -NEAR_BELOW];
+/** 선 하나의 [다음 상태, 알릴지, 선이 바뀌어서인지]. before = 지난번 종가가 오늘 선보다 얼마나 위였는지 */
+export function step(prev: string | undefined, gap: number, before: number | null): [string, boolean, boolean] {
+  if (prev === "N") return [gap > REARM ? "A" : "N", false, false];
+  if (gap > NEAR_ABOVE) return ["A", false, false];
+  const came = prev === "A" && (before === null || before > NEAR_ABOVE);
+  return ["N", came || gap >= -NEAR_BELOW, prev === "A" && !came];
 }
 
 /** 오늘 목록과 어제까지의 기억으로 알릴 종목을 고른다 (순수 함수) */
@@ -63,12 +67,13 @@ export function pickHits(list: TrendBuyList, state: AlertState): { hits: AlertHi
     const known = (c: string | undefined) => (c === "A" || c === "N" ? c : undefined);
     const g1 = price / lower - 1;
     const g2 = low === null ? null : price / low - 1;
-    const [s1, hit1] = step(known(prev[0]), g1);
-    const [s2, hit2] = g2 === null ? ["-", false] : step(known(prev[1]), g2);
-    next[symbol] = s1 + s2;
+    const last = Number(prev.slice(2)) || null; // 지난번 종가
+    const [s1, hit1, moved1] = step(known(prev[0]), g1, last && last / lower - 1);
+    const [s2, hit2, moved2] = low === null || g2 === null ? ["-", false, false] : step(known(prev[1]), g2, last && last / low - 1);
+    next[symbol] = `${s1}${s2}${price}`;
     if (!hit1 && !hit2) continue;
     if (!((slope ?? 0) > 0)) falling[market === "US" ? "us" : "kr"] += 1;
-    else hits.push(hit2 ? { row, line: "low", gap: g2! } : { row, line: "lower", gap: g1 });
+    else hits.push(hit2 ? { row, line: "low", gap: g2!, moved: moved2 } : { row, line: "lower", gap: g1, moved: moved1 });
   }
   return { hits, falling, next };
 }
@@ -76,8 +81,8 @@ export function pickHits(list: TrendBuyList, state: AlertState): { hits: AlertHi
 const day = (d: string | null) => (d ? `${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일` : "–");
 
 /** 보낼 글. 나라별로 하나씩, 알릴 것이 없는 나라는 보내지 않는다 */
-export function messages(list: TrendBuyList, hits: AlertHit[], falling: { kr: number; us: number }): string[] {
-  const out: string[] = [];
+export function messages(list: TrendBuyList, hits: AlertHit[], falling: { kr: number; us: number }): { us: boolean; text: string }[] {
+  const out: { us: boolean; text: string }[] = [];
   for (const [country, us] of [["한국", false], ["미국", true]] as const) {
     const mine = hits.filter((h) => (h.row[2] === "US") === us);
     if (mine.length === 0) continue;
@@ -94,7 +99,7 @@ export function messages(list: TrendBuyList, hits: AlertHit[], falling: { kr: nu
         const r = h.row;
         const p = Math.abs(h.gap * 100).toFixed(1);
         const where = p === "0.0" ? "선과 같음" : h.gap > 0 ? `선까지 ${p}%` : `선보다 ${p}% 아래`;
-        text.push(`· ${r[1]} ${formatPrice(r[3], r[2])} (${name} ${formatPrice(line === "low" ? r[8] : r[7], r[2])}, ${where}, ${note} ${line === "low" ? r[15] : r[14]}번)`);
+        text.push(`· ${r[1]} ${formatPrice(r[3], r[2])} (${name} ${formatPrice(line === "low" ? r[8] : r[7], r[2])}, ${where}, ${note} ${line === "low" ? r[15] : r[14]}번${h.moved ? ", 선이 바뀜" : ""})`);
       }
       if (part.length > MAX_LINES) text.push(`· 그 밖에 ${part.length - MAX_LINES}개`);
       text.push(`${PAGE}?m=${us ? "US" : "KR"}&f=${filter}`);
@@ -102,7 +107,7 @@ export function messages(list: TrendBuyList, hits: AlertHit[], falling: { kr: nu
     const down = us ? falling.us : falling.kr;
     if (down > 0) text.push("", `내려가는 선에 가까워진 ${down}개는 뺐습니다.`);
     text.push("", "종가 기준입니다. 선에 닿아도 더 내려갈 수 있습니다.");
-    out.push(text.join("\n"));
+    out.push({ us, text: text.join("\n") });
   }
   return out;
 }
@@ -114,8 +119,9 @@ export function isConnected(): boolean {
 /** 실패하면 이유를 던진다. 토큰이 든 주소는 오류 글에 넣지 않는다 */
 export async function sendTelegram(text: string): Promise<void> {
   let why = "";
-  for (let k = 0; k < 3; k++) {
-    if (k > 0) await new Promise((r) => setTimeout(r, 1500 * k));
+  // 두 통을 다 보내도 창구 제한 60초 안에 끝나게 한다 (한 통 최대 18초)
+  for (let k = 0; k < 2; k++) {
+    if (k > 0) await new Promise((r) => setTimeout(r, 2000));
     let res: Response;
     try {
       res = await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN!.trim()}/sendMessage`, {
@@ -123,7 +129,7 @@ export async function sendTelegram(text: string): Promise<void> {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ chat_id: process.env.TELEGRAM_CHAT_ID!.trim(), text, disable_web_page_preview: true }),
         cache: "no-store",
-        signal: AbortSignal.timeout(10_000),
+        signal: AbortSignal.timeout(8_000),
       });
     } catch (e) {
       why = `텔레그램에 닿지 못함 (${e instanceof Error ? e.name : "?"})`;
@@ -131,7 +137,16 @@ export async function sendTelegram(text: string): Promise<void> {
     }
     const body = (await res.json().catch(() => null)) as { ok?: boolean; description?: string } | null;
     if (res.ok && body?.ok) return;
-    why = `텔레그램 응답 ${res.status}${body?.description ? ` ${body.description}` : ""}`;
+    const said = body?.description ?? "";
+    const hint =
+      res.status === 401 || res.status === 404
+        ? "봇 토큰이 맞지 않습니다"
+        : res.status === 403
+          ? "봇이 차단돼 있습니다"
+          : /chat not found/i.test(said)
+            ? "대화방 번호가 틀렸거나, 봇에게 먼저 말을 걸지 않았습니다"
+            : "텔레그램이 받지 않았습니다";
+    why = `${hint} (${res.status}${said && ` ${said}`})`;
     if (res.status >= 400 && res.status < 500 && res.status !== 429) break; // 토큰·대화방 번호가 틀리면 다시 해도 같다
   }
   throw new Error(why);
@@ -148,10 +163,10 @@ export async function alertDoneFor(updatedAt: string): Promise<boolean> {
   return s?.listUpdatedAt === updatedAt && (s.lastError === null || !isConnected());
 }
 
-export async function runAlerts(): Promise<{ connected: boolean; hits: number; falling: { kr: number; us: number }; sent: number; skipped?: string }> {
+export async function runAlerts(): Promise<{ connected: boolean; hits: number; falling: { kr: number; us: number }; sent: number }> {
   // 같은 때 두 번 불려도 한 번만 보낸다
   const mine = `${Date.now()}-${Math.random()}`;
-  if (!(await redis.set(LOCK_KEY, mine, { nx: true, ex: 120 }))) return { connected: isConnected(), hits: 0, falling: { kr: 0, us: 0 }, sent: 0, skipped: "다른 실행이 보내는 중" };
+  if (!(await redis.set(LOCK_KEY, mine, { nx: true, ex: 70 }))) throw new Error("다른 실행이 보내는 중");
   try {
     const list = await getTrendBuyList();
     if (!list) throw new Error(`${TREND_BUY_LIST_KEY} 가 비어 있음`);
@@ -167,21 +182,18 @@ export async function runAlerts(): Promise<{ connected: boolean; hits: number; f
       return { connected: false, hits: hits.length, falling, sent: 0 };
     }
     let sent = 0;
+    const part = { ...state };
     try {
       for (const t of texts) {
-        await sendTelegram(t);
+        await sendTelegram(t.text);
         sent += 1;
+        // 나라마다 보낸 직후 기억한다. 다음 글에서 막히거나 멈춰도 같은 글이 두 번 가지 않는다
+        for (const r of list.rows) if ((r[2] === "US") === t.us && next[r[0]]) part[r[0]] = next[r[0]];
+        await redis.set(STATE_KEY, part);
       }
     } catch (e) {
       const why = e instanceof Error ? e.message : "보내지 못함";
-      // 한국은 보냈는데 미국에서 막히면, 보낸 나라의 기억만 남겨 다음에 두 번 울리지 않게 한다
-      if (sent > 0) {
-        const doneUS = texts[0].includes("] 미국");
-        const part = { ...state };
-        for (const r of list.rows) if ((r[2] === "US") === doneUS && next[r[0]]) part[r[0]] = next[r[0]];
-        await redis.set(STATE_KEY, part);
-      }
-      await redis.set(STATUS_KEY, { ...base, ...old, lastError: why } satisfies SavedStatus);
+      await redis.set(STATUS_KEY, { ...base, lastSentAt: sent > 0 ? now : old.lastSentAt, lastCount: old.lastCount, lastError: why } satisfies SavedStatus);
       throw new Error(why);
     }
     await redis.set(STATE_KEY, next);

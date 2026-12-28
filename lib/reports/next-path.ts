@@ -3,7 +3,7 @@
  */
 export function safeNextPath(path: string | null | undefined): string | null {
   return path &&
-    /^(\/trend-buy(\/[A-Za-z0-9][A-Za-z0-9.%\-]{0,23})?|\/ant-trend\/(review|label|status))$/.test(path)
+    /^(\/trend-buy(\/[A-Za-z0-9][A-Za-z0-9.%\-]{0,23})?|\/trend-buy\?m=(KR|US)&f=[a-z]{2,7}|\/ant-trend\/(review|label|status))$/.test(path)
     ? path
     : null;
 }

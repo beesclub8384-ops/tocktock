@@ -8,7 +8,8 @@
     꺾인 점이 선에서 3%(로그 0.03) 안이면 닿은 것으로 센다. 두께·기울기 방향 같은 다른 조건은 두지 않는다
     (태양님이 여러 번 바로잡은 기준이다. 조건을 더하지 말 것)
  4) 가장 많은 터널이 여럿이면 손으로 그릴 수 있게 실제 주봉 종가 세 점을 지나는 것 가운데 닿은 점들과의 거리 합이
-    가장 작은 것을 고른다. 꺾인 점 셋으로 되면 그것이 먼저다
+    가장 작은 것을 고른다. 꺾인 점 셋으로 되면 그것이 먼저다. 종가 세 점으로는 가장 많은 합계가 안 나오는 종목은 합계를
+    줄이지 않고, 가장 많은 터널을 그대로 쓴 뒤 선 위의 값으로 점을 준다(onclose = False)
  5) 저점선: 같은 기울기로 아래로 내려, 꺾인 저점의 종가에 놓았을 때 반등한 저점이 가장 많은 자리
 x 축은 달력의 주 번호다(거래가 없던 주도 한 칸).
 """
@@ -120,22 +121,39 @@ def _anchor(x, y, lo, hi, cand_lo, cand_hi, cuts, ok, want):
     return best
 
 
+def _free(x, y, lo, hi, S, top):
+    """종가를 지나지 않아도 되는 가장 많은 터널 가운데 닿은 점들과의 거리 합이 가장 작은 것 (기울기, 하단, 상단)"""
+    best = None
+    for s in S:
+        a, b = np.sort(y[lo] - s * x[lo]), np.sort(y[hi] - s * x[hi])
+        ea, eb = np.searchsorted(a, a + 2 * TOL + EPS, "right"), np.searchsorted(b, b + 2 * TOL + EPS, "right"); ca, cb = ea - np.arange(len(a)), eb - np.arange(len(b))
+        for p in range(len(a)):
+            for q in np.flatnonzero((cb == top - ca[p]) & (b - a[p] > 2 * TOL)):
+                A, B = a[p:ea[p]], b[q:eb[q]]; L = (A[0] + A[-1]) / 2; U = max((B[0] + B[-1]) / 2, L + 2 * TOL + 1e-9)
+                d = np.abs(A - L).sum() + np.abs(B - U).sum()
+                if best is None or d < best[0] - 1e-9: best = (d, float(s), float(L), float(U))
+    return best[1:]
+
+
 def fit(y, x):
     """터널과 저점선. 못 그으면 None"""
     x, y = np.asarray(x, float), np.asarray(y, float); lo, hi = turns(y)
     if len(lo) < 1 or len(hi) < 1 or len(lo) + len(hi) < 3: return None
     C = np.unique(np.r_[SL_LO, _critical(x[lo], y[lo], TOL), _critical(x[hi], y[hi], TOL), SL_HI]); C = C[(C >= SL_LO) & (C <= SL_HI)]
     M = _sweep(x[lo], y[lo], x[hi], y[hi], (C[1:] + C[:-1]) / 2, TOL)
-    top = int(M.max()); every = np.arange(len(y)); got = None
+    top = int(M.max()); every = np.arange(len(y))
     if top < 3: return None
-    for want in range(top, 2, -1):    # 세 점을 지나는 선으로 안 되면 하나 적은 것으로 내려간다
-        ok = np.r_[False, M >= want, False]      # cuts 의 q 번째 경계 바로 왼쪽 구간이 ok[q]
-        got = _anchor(x, y, lo, hi, lo, hi, C, ok, want) or _anchor(x, y, lo, hi, every, every, C, ok, want)
-        if got: break
-    if not got: return None
-    n, _, up, i, j, k = got; s = (y[j] - y[i]) / (x[j] - x[i]); r = y - s * x
-    L, U = (r[k], r[i]) if up else (r[i], r[k]); touch = lambda P, v: P[np.abs(r[P] - v) <= TOL + EPS]
-    out = dict(top=top, count=n, up=up, i=i, j=j, k=k, sl=float(s), L=float(L), U=float(U), tl=touch(lo, L), tu=touch(hi, U), D=None, p4=None, td=np.array([], np.int64), lows=lo, highs=hi)
+    ok = np.r_[False, M == top, False]           # cuts 의 q 번째 경계 바로 왼쪽 구간이 ok[q]
+    got = _anchor(x, y, lo, hi, lo, hi, C, ok, top) or _anchor(x, y, lo, hi, every, every, C, ok, top)
+    if got:
+        n, _, up, i, j, k = got; s = (y[j] - y[i]) / (x[j] - x[i]); r = y - s * x
+        L, U = (r[k], r[i]) if up else (r[i], r[k])
+    else:
+        s, L, U = _free(x, y, lo, hi, ((C[1:] + C[:-1]) / 2)[M == top], top); r = y - s * x; n = top
+    touch = lambda P, v: P[np.abs(r[P] - v) <= TOL + EPS]
+    if not got:                                  # 닿은 점이 더 길게 퍼진 선에 두 점, 다른 선에 한 점
+        a, b = touch(lo, L), touch(hi, U); up = int(x[b[-1]] - x[b[0]] > x[a[-1]] - x[a[0]]); e, o = (b, a) if up else (a, b); i, j, k = int(e[0]), int(e[-1]), int(o[0])
+    out = dict(top=top, count=n, onclose=bool(got), up=up, i=i, j=j, k=k, sl=float(s), L=float(L), U=float(U), tl=touch(lo, L), tu=touch(hi, U), D=None, p4=None, td=np.array([], np.int64), lows=lo, highs=hi)
     best = None
     for p in lo[r[lo] < L - 2 * TOL]:
         t = touch(lo, r[p]); key = (-len(t), float(np.abs(r[t] - r[p]).sum()), int(p))

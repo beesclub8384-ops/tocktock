@@ -49,7 +49,8 @@ export function proxy(request: NextRequest) {
     return NextResponse.json({ error: "인증이 필요합니다" }, { status: 401 });
   }
   const login = new URL(LOGIN_PAGE, request.url);
-  if (safeNextPath(pathname)) login.searchParams.set("next", pathname);
+  const next = safeNextPath(pathname + request.nextUrl.search) ?? safeNextPath(pathname); // 텔레그램 알림 링크의 나라·필터까지
+  if (next) login.searchParams.set("next", next);
   return NextResponse.redirect(login);
 }
 

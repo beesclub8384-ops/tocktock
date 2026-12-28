@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-과거 시험: 반년(26주)마다 그때까지의 주봉만으로 터널과 저점선을 다시 긋고, 매일의 종가가 알림 조건(lib/trend-alert.ts 와 같음)에
+과거 시험: 1년(52주)마다 그때까지의 주봉만으로 터널과 저점선을 다시 긋고, 매일의 종가가 알림 조건(lib/trend-alert.ts 와 같음)에
 걸린 다음 거래일 종가에 샀다고 본다.
 사용: python build.py --no-save --dump px.pkl  →  python backtest.py px.pkl [요약.json]
 
@@ -15,19 +15,20 @@ import numpy as np
 from multiprocessing import Pool
 import core, tunnel
 
-YEAR, STEP, COST, REARM = 252, 26, .003, .10
+YEAR, STEP, COST, REARM = 252, 52, .003, .10
 
 
 def signals(v, line, on):
-    """알림이 나갈 날들. line = 날마다의 선 값(nan = 선 없음)"""
+    """알림이 나갈 날들. line = 날마다의 선 값(nan = 선 없음), on = 올라가는 선인가. lib/trend-alert.ts 의 step 과 같은 규칙"""
     out, st = [], ""                # "" = 처음, A = 멀리 위(기다림), N = 이미 알렸거나 아래
     for i in range(len(v)):
-        if not on[i] or np.isnan(line[i]): st = ""; continue
+        if np.isnan(line[i]): st = ""; continue
         g = v[i] / line[i] - 1
         if st == "N": st = "A" if g > REARM else "N"
         elif g > core.NEAR: st = "A"
         else:
-            if st == "A" or g >= -core.BELOW: out.append(i)
+            came = st == "A" and v[i - 1] / line[i] - 1 > core.NEAR   # 어제 종가도 오늘 선에서는 멀리 위였다 = 주가가 내려온 것
+            if on[i] and (came or g >= -core.BELOW): out.append(i)
             st = "N"
     return out
 
