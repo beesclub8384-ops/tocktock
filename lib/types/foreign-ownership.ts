@@ -37,6 +37,8 @@ export interface ForeignStockSummary {
   date: string;
   /** 외국인 지분율 (%) */
   ratio: number;
+  /** 거래가 멈춘 첫날 (거래정지 등). 거래 중이면 없음 */
+  idleSince?: string | null;
   /** 이력이 모자라면 null */
   changes: Record<PeriodKey, PeriodChange | null>;
   /** 최근 1년 흐름 (주 단위로 솎은 지분율) */

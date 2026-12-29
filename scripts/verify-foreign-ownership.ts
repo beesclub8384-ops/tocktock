@@ -1,6 +1,6 @@
 /** 외국인 지분율 계산 규칙 점검: npx tsx scripts/verify-foreign-ownership.ts (외부 접속 없음) */
 import assert from "node:assert/strict";
-import { backDate, cleanSeries, parseSiseJson, periodChange, unsettledDates, type FlowRow, type RatioRow } from "../lib/foreign-ownership-core.ts";
+import { backDate, cleanSeries, idleSince, parseSiseJson, periodChange, unsettledDates, type FlowRow, type RatioRow } from "../lib/foreign-ownership-core.ts";
 
 const day = (i: number) => new Date(Date.UTC(2025, 0, 1 + i)).toISOString().slice(0, 10);
 /** 주식 100만 주인 회사. 순매수 q 주면 지분율이 q/10000 %p 움직인다 */
@@ -93,5 +93,11 @@ assert.ok(Math.abs(seen.other! - 5) < 0.3);
 // 9. 한 종목만 새 날짜를 먼저 받아도 기준일은 대다수를 따른다
 const ahead = many.map((x, i) => (i === 0 ? x.slice(0, 8).concat({ date: day(8), ratio: 99 }) : x.slice(0, 8)));
 assert.deepEqual(unsettledDates(ahead), [day(8)]);
+
+// 10. 끝에서 이틀 이상 거래가 없을 때만 "거래 없음"
+const f10 = (idle: boolean[]) => idle.map((v, i) => ({ date: day(i), qty: 0, amt: 0, idle: v }));
+assert.equal(idleSince(f10([false, true, true, true])), day(1));
+assert.equal(idleSince(f10([true, true, false, true])), null);
+assert.equal(idleSince([]), null);
 
 console.log("외국인 지분율 규칙 점검 통과");
