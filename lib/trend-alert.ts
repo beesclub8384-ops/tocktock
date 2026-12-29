@@ -21,6 +21,8 @@ const LOCK_KEY = "trend-buy:alert:lock";
 const REARM = 0.1;
 const MAX_LINES = 15;
 const KEEP_DAYS = 20;
+/** 기억한 날과 받은 첫날 사이가 이보다 벌어지면 이어지지 않는 것으로 본다. 보통은 기억한 날부터 받으므로 0일이다 */
+const GAP_DAYS = 5;
 const PAGE = "https://tocktock.vercel.app/trend-buy";
 
 /** [날짜, 시가|null, 저가, 종가, 앞 거래일 종가, 그날 유효했던 저점선, 올라가는 선 1·내려가는 선 0, 확정 1·잠정 0] 날짜 순 */
@@ -69,7 +71,9 @@ export function pickHits(rows: TrendBuyRow[], days: TouchDays, state: AlertState
     const symbol = row[0];
     const list = days[symbol];
     if (row[6] || !list?.length) continue; // 계산을 보류한 종목은 기억만 이어 간다
-    const old = next.s[symbol];
+    // 오래 보류됐다 돌아온 종목은 그사이를 모른다. 옛 기억으로 알리면 이미 닿았던 것을 새로 닿은 것으로 볼 수 있어 처음 보는 종목처럼 다시 시작한다
+    const kept = next.s[symbol];
+    const old = kept && Date.parse(list[0][0]) - Date.parse(kept.slice(1)) > GAP_DAYS * 86400000 ? undefined : kept;
     let armed = old?.[0] === "A";
     let from = old?.slice(1) ?? "";
     if (!old) {

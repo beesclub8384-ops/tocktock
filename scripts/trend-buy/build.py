@@ -65,7 +65,7 @@ def naver_close(sym, start="20260831"):
     except Exception: return None
 
 ALERT_DAYS = 6   # 알림이 되짚어 보는 거래일 수. 며칠 빠지고 돌아도 그사이 닿은 날을 찾는다
-JUMP = {"KR": .31, "US": .5}   # 확정 전 하루 변동이 이보다 크면 아직 모르는 분할·권리락으로 보고 확정될 때까지 보류한다 (한국의 하루 한도는 30%)
+JUMP = {"KR": .31, "US": .3}   # 확정 전 하루 변동이 이보다 크면 아직 모르는 분할·권리락으로 보고 확정될 때까지 보류한다 (한국의 하루 한도는 30%)
 
 def calc(a):
     u, px, today, calm, ref, sv, cal, since = a; s, m = u["symbol"], u["market"]
@@ -112,10 +112,7 @@ def load_base(m):
     for p in ix["parts"]: E.update(get(p) or sys.exit(f"추세선 묶음 {p} 이 없습니다"))
     if len(E) != ix["count"]: sys.exit(f"추세선 묶음 {m}: {ix['count']}개여야 하는데 {len(E)}개")
     if m == "KR": E = {c: stored.clip(e, c) for c, e in E.items()}
-    G = send(dict(run="0-0", op="days", market=m)); days = [d for d in G["days"] if d >= ix["asof"]]; O = {}; prev = {}
-    if m == "KR" and days:   # 장부에 아예 없는 평일이 있으면 그 앞까지만 쓴다. 하루가 비면 다음 날의 기준가를 엉뚱한 날의 종가와 견주게 된다
-        a = datetime.fromisoformat(ix["asof"]); known = set(G["days"]) | set(G["closed"]); hole = next((x for i in range(1, 60) if (d := a + timedelta(i)).weekday() < 5 and (x := d.strftime("%Y-%m-%d")) < days[-1] and x not in known), None)
-        if hole: print("::warning::한국 확정 자료에 빠진 날", hole); days = [d for d in days if d < hole]
+    days = [d for d in send(dict(run="0-0", op="days", market=m))["days"] if d >= ix["asof"]]; O = {}; prev = {}
     for d in days:
         L = [l.split(",") for l in send(dict(run="0-0", op="day", market=m, date=d))["csv"].strip().split("\n")[1:]]; now = {}
         for x in L:

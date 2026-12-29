@@ -78,7 +78,7 @@ drop = [(*r[:6], 1.0) for r in rows[-9:-4]] + [(r[0], *(x * .9 for x in r[1:5]),
 stale = {r[0]: r[1:6] for r in rows[-40:-4]} | {r[0]: (*(x * .9 for x in r[1:5]), r[5]) for r in rows[-4:]}; good = {d: v[3] * (.9 if d < rows[-4][0] else 1) for d, v in stale.items()}
 for nm, nav in (("네이버가 맞을 때", good), ("네이버가 없을 때", None)):
     J7 = stored.join(E, drop, stale, nav, .31); check("확정된 권리락을 옛 값에 머문 야후가 되돌리지 못함: " + nm, J7["why"] is None and abs(J7["k"] - .9) < 1e-9 and abs(J7["r"][-1][4] - T1[4] * .9) < 1e-6)
-check("야후 혼자 다르다고 하면 곱하지 않음", (lambda j: j["why"] == "event" or j["k"] == 1)(stored.join(E, off, ya5, {r[0]: r[4] for r in rows[-40:]}, .31)))
+check("야후 혼자 다르다고 하면 곱하지 않음", stored.join(E, off, {r[0]: half5(r, 1.25)[1:6] for r in rows[-40:]}, {r[0]: r[4] for r in rows[-40:]}, .31)["why"] == "event")
 check("쉬던 종목이 주중에 다시 열리며 기준가가 바뀌면 보류", stored.join(E, [("2099-01-02", *(x * .6 for x in rows[-1][1:5]), 9, .6)], {}, None, .31, "2098-12-31")["why"] == "event" and stored.join(E, [(*rows[-9][:6], .6)], {}, None, .31, E["r"][-1][0])["why"] is None)
 check("미국 분할 당일 야후가 아직 옛 값이면 보류", stored.join(E, off, {**ya, rows[-1][0]: half5(rows[-1], 4)[1:6]}, None, .5)["why"] == "event")
 fri = str(np.busday_offset(D[-1], 0, roll="backward", weekmask="Fri")); sat = str(np.datetime64(fri) + 1); q = [r for r in rows if r[0] <= fri]

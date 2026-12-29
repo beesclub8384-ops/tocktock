@@ -74,11 +74,7 @@ export async function POST(request: Request) {
     try {
       if (body.op === "base" && new RegExp(`^(index_${m}|base_${m}_\\d{1,20}_\\d{1,3})$`).test(body.name ?? "")) return NextResponse.json({ file: await readBarsBase(body.name!) });
       if (body.op === "since") return NextResponse.json({ dates: await judgedUntil(m === "US") });
-      if (body.op === "days") {
-        const ledger = await listPriceDays(m, new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10));
-        const pick = (s: string) => ledger.filter((d) => d.status === s).map((d) => d.date);
-        return NextResponse.json({ days: pick("ok"), closed: pick("holiday") });
-      }
+      if (body.op === "days") return NextResponse.json({ days: (await listPriceDays(m, new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10))).filter((d) => d.status === "ok").map((d) => d.date) });
       if (body.op === "day" && isDay(body.date)) {
         const csv = await readPriceDay(m, body.date!);
         return csv ? NextResponse.json({ csv }) : bad("그날 자료가 없습니다", 404);

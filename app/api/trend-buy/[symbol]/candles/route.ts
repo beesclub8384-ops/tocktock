@@ -33,10 +33,13 @@ async function stored(d: TrendBuyDetail): Promise<DayRow[]> {
     // 계산한 뒤에 보관함이 새로 만들어졌다. 그사이의 분할이 파일에 들어가 있을 수 있어, 둘 다 가진 가장 늦은 날의 종가로 눈금을 맞춘다
     days = decodeBars(file, 1, d.start);
     const by = new Map(days.map((x) => [x[0], x[4]]));
-    const same = [[d.date, d.price] as const, ...[...tail].reverse().map((t) => [t[0], t[4]] as const)].find(([x, p]) => p && by.has(x));
+    const both = [...tail].reverse().filter((t) => by.has(t[0]));
+    // 확정된 날을 먼저 쓴다. 잠정값밖에 없으면 확정값과 조금 다른 것은 분할이 아니므로 넉넉히 본다
+    const sure = both.find((t) => t[6] === 1);
+    const same = sure ?? both[0] ?? (d.price && by.has(d.date) ? ([d.date, 0, 0, 0, d.price] as const) : undefined);
     if (!same) throw new Error("보관함과 계산에 겹치는 날이 없음");
-    const more = same[1]! / by.get(same[0])!;
-    if (Math.abs(more - 1) > 0.002) days = decodeBars(file, more, d.start);
+    const more = same[4] / by.get(same[0])!;
+    if (Math.abs(more - 1) > (sure ? 0.002 : 0.015)) days = decodeBars(file, more, d.start);
   }
   return [...days, ...tail.filter((t) => t[0] > last[0])];
 }

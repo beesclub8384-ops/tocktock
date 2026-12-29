@@ -70,7 +70,8 @@ def join(e, official, yahoo, naver=None, limit=None, asof=None):
     ys = shift({d: v[3] for d, v in yahoo.items()}); ns = shift(naver or {})
     if new:
         if ys is None and ns is None: return dict(why="compare")
-        # 네이버 수정주가가 있으면 그쪽을 믿는다. 야후 혼자 다르다고 하면 곱하지 않는다(정말 큰 분할이면 아래 limit 에서 걸려 보류된다)
+        # 네이버 수정주가가 있으면 그쪽을 믿는다. 네이버는 그대로인데 야후만 바뀌었으면 어느 쪽이 맞는지 모르므로 확정될 때까지 보류한다
+        if ns is not None and ys is not None and abs(ns - 1) <= NOISE < abs(ys - 1): return dict(why="event")
         g = ns if ns is not None else ys
         if abs(g - 1) > NOISE:
             if ns is not None and ys is not None and abs(ys - 1) > NOISE and abs(ys / ns - 1) > .03: return dict(why="event")

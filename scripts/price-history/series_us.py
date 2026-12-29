@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from collect import datetime, get, load, server
 from history_audit import read
-from series_common import Saver, finish, long_breaks, spikes
+from series_common import Saver, finish, long_breaks, ordered, spikes
 import bars
 
 def split_list():
@@ -112,7 +112,7 @@ def main():
         for r in S: y = years.setdefault(r[0][:4], [0, 0, 0]); y[r[2]] += 1
     with ThreadPoolExecutor(8) as z:                 # 한 번에 다 들고 있으면 메모리가 모자라므로, 연초 고장이 없는 종목은 바로 끝내고 의심 종목만 남긴다
         seams = ()
-        for i, (b, R, f) in enumerate(z.map(first, B)):
+        for i, (b, R, f) in enumerate(ordered(z, first, B)):
             if R is None: st["오류"] += 1; print("오류", b["symbol"], f); continue
             if f: held.append((b, R)); seam.update({x[1][:4] for x in f})
             else: second(b, R)

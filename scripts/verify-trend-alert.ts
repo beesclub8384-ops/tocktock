@@ -41,6 +41,7 @@ async function main() {
   assert.equal(n([day(2, 10300, 9990, 10250)], none.next), "02", "확정값에서 닿은 것으로 바뀌면 그때 알림");
   assert.equal(none.next.s.X, "A" + d(1), "잠정값으로는 기억을 옮기지 않음");
   assert.deepEqual(pickHits([row("X", { hold: true })], { X: [day(2, 10300, 9000, 9000)] }, A).next.s, A!.s, "보류 종목은 기억만");
+  assert.equal(n([day(20, 10300, 9980, 10250), day(21, 10250, 9900, 10100)]), "-", "오래 보류됐다 돌아오면 기억만 새로");
   // 분할 50:1: 값은 매번 같은 눈금으로 다시 계산해 오므로 기억에 가격이 없다
   assert.equal(n([[d(2), 206, 199.6, 205, 206, 200, 1, 1]]), "02", "분할 뒤의 눈금");
 
