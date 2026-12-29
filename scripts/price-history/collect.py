@@ -118,7 +118,7 @@ def us_universe():
 
 def settled(day):
     now = datetime.now(NY)
-    return day < now.strftime("%Y-%m-%d") or (now.hour, now.minute) >= (16, 45)
+    return day < now.strftime("%Y-%m-%d") or (now.hour, now.minute) >= (20, 30)   # 마감 직후에는 출처마다 값이 덜 굳어 있다(2026-12-28 에서 확인). 시간외 거래까지 끝난 뒤에 저장한다
 
 def yahoo(s):
     """{날짜: (시, 고, 저, 종, 거래량, 그날 분할)} 최근 한 달. 없는 종목은 {}, 받기 실패는 None"""
@@ -295,6 +295,10 @@ def us_day(i, d, days, U, ALL, Y, N, H, old, prev, before):
         if b and b[4] and x[4] and x[6] == 2 and x[5] == 1 and abs(math.log(x[3] / b[3])) > .4:
             y = Yd.get(s)
             rows[s] = (y if y and abs(math.log(y[3] / b[3])) < .4 else x)[:6] + (1,)
+    if old and old.get("updated_at") and datetime.fromisoformat(old["updated_at"].replace("Z", "+00:00")) < datetime.strptime(d + " 20:30", "%Y-%m-%d %H:%M").replace(tzinfo=NY):
+        diff = [f"{s} {prev[s][3]}→{rows[s][3]}" for s in rows if s in prev and abs(rows[s][3] / prev[s][3] - 1) > 1e-6]
+        print(d, "값이 굳기 전에 저장한 날이라 통째로 다시 저장. 종가가 바뀐 종목", len(diff), diff[:30])
+        rows = {**{s: x[:6] + (min(x[6], 1),) for s, x in prev.items()}, **rows}; old = None
     info = (old or {}).get("info", {})
     if old:
         add = [s for s in rows if s not in prev]
