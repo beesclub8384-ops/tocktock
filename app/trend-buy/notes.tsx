@@ -34,7 +34,7 @@ interface Result {
   median: number;
   worst: number;
 }
-type Country = Partial<Record<"lower" | "low" | "lower_2020" | "low_2020", Result>>;
+type Country = Partial<Record<"low" | "low_2020", Result>>;
 /** 숫자는 scripts/trend-buy/backtest.py 가 만든 요약 파일에서만 온다 (손으로 고치지 않는다) */
 const tests = summary as unknown as Partial<Record<"kr" | "us", Country>>;
 
@@ -44,9 +44,7 @@ const verdict = (r: Result) => (r.ci[0] > 0 ? "더 높았음" : r.ci[1] < 0 ? "�
 export function TestResult() {
   const rows = (
     [
-      ["한국 하단선", tests.kr?.lower, tests.kr?.lower_2020],
       ["한국 저점선", tests.kr?.low, tests.kr?.low_2020],
-      ["미국 하단선", tests.us?.lower, tests.us?.lower_2020],
       ["미국 저점선", tests.us?.low, tests.us?.low_2020],
     ] as [string, Result | undefined, Result | undefined][]
   ).filter((x): x is [string, Result, Result | undefined] => Boolean(x[1]));
@@ -60,14 +58,12 @@ export function TestResult() {
     return [up && `같은 날 전체보다 높았던 것: ${up}.`, same && `우연과 구분되지 않는 것: ${same}.`, down && `같은 날 전체보다 낮았던 것: ${down}.`].filter(Boolean).join(" ");
   };
   const recent = rows.some((x) => x[2]);
-  const lead = rows.filter((x) => x[0].endsWith("저점선"));
-  const first = lead.length > 0 ? lead : rows;
 
   return (
     <details className="mt-4 max-w-2xl rounded-xl border border-border px-4 py-3">
       <summary className="cursor-pointer text-[15px] leading-relaxed">
-        과거에 {first === lead ? "저점선" : "하단선"} 근처에서 샀다면 1년 뒤 오른 비율은{" "}
-        {first.map((x, i) => (
+        과거에 저점선에 닿은 다음 날 샀다면 1년 뒤 오른 비율은{" "}
+        {rows.map((x, i) => (
           <span key={x[0]}>
             {i > 0 && ", "}
             {x[0].slice(0, 2)} <b>{pct(x[1].up)}</b>(같은 날 전체 {pct(x[1].same_day)})
@@ -76,7 +72,7 @@ export function TestResult() {
         였습니다.
       </summary>
       {rows.every((x) => x[1].ci[0] <= 0) && (
-        <p className="mt-2 text-[15px] font-semibold leading-relaxed">선 근처에서 산 것이 같은 날 다른 종목을 산 것보다 낫지 않았습니다. 선만 보고 사는 것은 피해 주세요.</p>
+        <p className="mt-2 text-[15px] font-semibold leading-relaxed">저점선에 닿은 뒤 산 것이 같은 날 다른 종목을 산 것보다 낫지 않았습니다. 선만 보고 사는 것은 피해 주세요.</p>
       )}
       <p className="mt-2 text-[15px] leading-relaxed">{say(1)}</p>
       {recent && <p className="mt-1 text-[15px] leading-relaxed">2020년 이후만 보면, {say(2)}</p>}
@@ -85,7 +81,7 @@ export function TestResult() {
         <thead>
           <tr className="border-b border-border text-right text-xs text-muted-foreground">
             <th className="py-1.5 text-left font-normal">1년 뒤 오른 비율</th>
-            <th className="py-1.5 font-normal">선 근처에서</th>
+            <th className="py-1.5 font-normal">선에 닿은 뒤</th>
             <th className="py-1.5 font-normal">같은 날 전체</th>
             <th className="py-1.5 pl-2 font-normal">차이</th>
           </tr>
@@ -105,7 +101,7 @@ export function TestResult() {
         </tbody>
       </table>
       <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-        1년마다 그때까지의 자료만으로 새로 그은 선을 썼고, 올라가는 선만 셌습니다. 선에 가까워진 다음 거래일 종가에 샀다고 보고, 사고파는 비용 0.3%를 뺐습니다. 같은 날 전체는 산 날과 같은 날짜에 같은
+        1년마다 그때까지의 자료만으로 새로 그은 선을 썼고, 올라가는 선만 셌습니다. 저가가 선에 닿은 다음 거래일 종가에 샀다고 보고, 사고파는 비용 0.3%를 뺐습니다. 같은 날 전체는 산 날과 같은 날짜에 같은
         나라에서 올라가는 선이 있던 종목 전체입니다. 산 뒤 1년 동안 더 떨어진 폭의 가운데 값은 {rows.map(([t, r]) => `${t} ${pct(Math.abs(r.worst))}`).join(", ")}입니다.
       </p>
     </details>
