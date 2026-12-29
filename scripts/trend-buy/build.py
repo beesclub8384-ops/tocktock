@@ -68,7 +68,7 @@ ALERT_DAYS = 6   # 알림이 되짚어 보는 거래일 수. 며칠 빠지고 �
 DROP = .31       # 한국 하루 하락 한도(30%)를 넘으면 아직 모르는 권리락·분할로 본다
 
 def calc(a):
-    u, px, today, calm, ref, sv, cal = a; s, m = u["symbol"], u["market"]
+    u, px, today, calm, ref, sv, cal, since = a; s, m = u["symbol"], u["market"]
     try:
         if sv:
             J = stored.join(*sv, None if m == "US" else DROP)
@@ -77,7 +77,7 @@ def calc(a):
         else:
             D = list(px); r = core.analyze(s, m, D, [px[d][3] for d in D], [px[d][4] for d in D], today, calm, ref)
             rows = [[d, *(x if x and x > 0 else None for x in px[d][:4]), px[d][4], 1] for d in D[-40:] if px[d][4]]
-        r["touch"] = core.touch_days(r, rows, cal[-ALERT_DAYS:]); r.pop("_dv", None); return r
+        r["touch"] = core.touch_days(r, rows, [x for x in cal[-ALERT_DAYS:] if x >= since]); r.pop("_dv", None); return r
     except Exception as e: return dict(symbol=s, error=repr(e)[:200])
 
 def sig(x, n=7): return None if x is None else float(f"{x:.{n}g}")
@@ -168,6 +168,8 @@ def main():
     cal = {}
     for m in ("KR", "US"):
         n = Counter(d for u, p in got if side(u) == m for d in list(p)[-15:] if p[d][4]); cal[m] = sorted({d for d, c in n.items() if c > .5 * sum(side(u) == m for u, _ in got)} | set((B[m] or {"days": []})["days"]))
+    # 알림이 아직 판단하지 않은 날부터만 그때의 선을 되짚는다(주가 바뀌면 선을 한 번 더 그어야 해서 오래 걸린다). 기억이 없으면 마지막 이틀
+    SINCE = {m: (send(dict(run="0-0", op="since", market=m)).get("date") if B[m] else None) or (cal[m][-2:] or [""])[0] for m in cal}; print("알림이 판단할 날", SINCE)
     print("최근 거래일", {m: v[-7:] for m, v in cal.items()})
     # 야후로만 계산하는 종목: 가격이 끊겨 보이면 네이버 수정주가를 상장일부터 받아 이을 수 있는지 본다
     arr = lambda p: (np.array(list(p)), np.array([v[3] for v in p.values()], float), np.array([v[4] for v in p.values()], float))
@@ -179,7 +181,7 @@ def main():
     if A.dump: pickle.dump(dict(got=[(u, (list(p), [v[3] for v in p.values()], [v[4] for v in p.values()], [v[2] for v in p.values()])) for u, p in got], calm=calm, ref=ref, today=today), open(A.dump, "wb"))
     def job(u, p, st):
         e = ent(u) if st else None
-        return (u, p, us_today if u["market"] == "US" else today, calm if u["market"] != "US" else none, ref.get(u["symbol"]), e and (e, B[side(u)]["O"].get(code(u), []), {d: v for d, v in p.items() if None not in v[:4]}, nv.get(u["symbol"])), cal[side(u)])
+        return (u, p, us_today if u["market"] == "US" else today, calm if u["market"] != "US" else none, ref.get(u["symbol"]), e and (e, B[side(u)]["O"].get(code(u), []), {d: v for d, v in p.items() if None not in v[:4]}, nv.get(u["symbol"])), cal[side(u)], SINCE[side(u)])
     # 끝난 주인지는 그 나라 날짜로 본다. 한국은 토요일이어도 미국은 금요일 장중일 수 있다
     with ProcessPoolExecutor() as z:
         R = list(z.map(calc, [job(u, p, True) for u, p in got], chunksize=8))

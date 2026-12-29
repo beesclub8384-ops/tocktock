@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { rejectReason } from "@/lib/github-oidc";
 import { IS_PRODUCTION_REDIS, redis } from "@/lib/redis";
 import { listPriceDays, readBarsBase, readPriceDay } from "@/lib/price-history";
-import { alertDoneFor, runAlerts, type TouchDays } from "@/lib/trend-alert";
+import { alertDoneFor, judgedUntil, runAlerts, type TouchDays } from "@/lib/trend-alert";
 import {
   parseTrendBuySymbol,
   TREND_BUY_CURRENT_KEY,
@@ -25,7 +25,7 @@ export const maxDuration = 60;
  * 상세는 실행 번호가 붙은 새 해시에 담고, 목록이 오면 목록과 "지금 쓰는 해시"를 한 번에 바꾼다.
  * 중간에 끊기면 화면은 목록도 상세도 앞선 날 값 그대로다.
  * 목록이 바뀐 뒤 { run, alert: true, days } 가 오면 저점선에 닿은 종목을 텔레그램으로 알린다(lib/trend-alert.ts).
- * { run, op: "base" | "days" | "day", market } 은 계산에 쓸 보관함 자료를 읽어 준다(price-history 의 추세선 묶음, 장이 열린 날, 하루치).
+ * { run, op: "base" | "days" | "day" | "since", market } 은 계산에 쓸 보관함 자료를 읽어 준다(price-history 의 추세선 묶음, 장이 열린 날, 하루치).
  * { run, check: true } 는 오늘 한국 종가까지 반영한 갱신과 알림이 끝났는지만 답한다. 예비 실행이 쓴다.
  */
 const REPO = "beesclub8384-ops/tocktock";
@@ -73,6 +73,7 @@ export async function POST(request: Request) {
     if (m !== "KR" && m !== "US") return bad("나라가 필요합니다");
     try {
       if (body.op === "base" && new RegExp(`^(index_${m}|base_${m}_\\d{1,20}_\\d{1,3})$`).test(body.name ?? "")) return NextResponse.json({ file: await readBarsBase(body.name!) });
+      if (body.op === "since") return NextResponse.json({ date: await judgedUntil(m === "US") });
       if (body.op === "days") return NextResponse.json({ days: (await listPriceDays(m, new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10))).filter((d) => d.status === "ok").map((d) => d.date) });
       if (body.op === "day" && isDay(body.date)) {
         const csv = await readPriceDay(m, body.date!);
