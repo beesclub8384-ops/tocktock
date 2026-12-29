@@ -133,8 +133,7 @@ export function HowItWorks({ meta }: { meta: TrendBuyMeta }) {
         </li>
         <li>선은 일주일에 한 번 새로 계산하고, 종가는 매일 선과 비교합니다.</li>
         <li>
-          종가가 하단선이나 저점선 위 5% 안으로 내려오면 <b>텔레그램으로 알립니다</b>. 한 번 알린 선은 10% 넘게 올랐다가 다시 내려와야 또 알립니다. 내려가는 선은
-          알리지 않습니다.
+          그날 저가가 저점선에 닿으면 장이 끝난 뒤 <b>텔레그램으로 알립니다</b>. 예를 들어 저점선이 1만원인데 저가가 9,980원이면, 종가가 다시 올라왔더라도 알립니다. 한 번 알린 종목은 선보다 10% 넘게 올랐다가 다시 닿아야 또 알립니다. 내려가는 선은 알리지 않습니다.
         </li>
       </ol>
       <h3 className="mt-8 text-base font-bold">선을 긋지 않은 종목</h3>
@@ -154,7 +153,7 @@ export function HowItWorks({ meta }: { meta: TrendBuyMeta }) {
         <li>실적이나 뉴스는 보지 않습니다. 가격만 봅니다.</li>
       </ul>
       <p className="mt-8 text-xs leading-relaxed text-muted-foreground">
-        가격 출처: Yahoo Finance 분할 반영 종가(배당 미반영).
+        가격 출처: 한국은 금융위원회 주식시세정보(한국거래소)와 여러 곳을 대조한 과거 가격, 미국은 Yahoo Finance와 네이버 증권을 대조한 가격입니다. 보관된 자료가 없는 종목과 당일 값은 Yahoo Finance에서 받습니다. 분할은 반영하고 배당은 반영하지 않았습니다.
         {meta.checked >= meta.krPriced * 0.8
           ? ` 한국 ${meta.checked.toLocaleString()}개 종목은 네이버 증권 가격과 견주어 크게 다르지 않은지 확인했습니다. 네이버 종가는 저녁 거래까지 반영돼 이 화면의 정규장 종가와 조금 다를 수 있습니다.`
           : " 이번에는 한국 종목 가격을 다른 곳과 대조하지 못했습니다."}{" "}

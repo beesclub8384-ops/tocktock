@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import {
   ColorType,
   createChart,
+  LineSeries,
   type IChartApi,
   type ISeriesApi,
   type MouseEventParams,
@@ -81,7 +82,7 @@ export function CreditChart({
 
     let first: ISeriesApi<"Line"> | null = null;
     for (const line of lines) {
-      const series = chart.addLineSeries({
+      const series = chart.addSeries(LineSeries, {
         color: line.colors[dark ? 1 : 0],
         lineWidth: line.width,
         priceScaleId: line.axis,

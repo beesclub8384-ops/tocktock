@@ -4,7 +4,7 @@
 사용: python selftest.py
 """
 import numpy as np
-import core, tunnel
+import core, stored, tunnel
 
 g = np.random.default_rng(3)
 N = 3000
@@ -59,4 +59,23 @@ spike = K.copy(); spike[i] /= 5
 check("하루 튀는 값은 그날만 뺌", core.repair("T", "KOSPI", D, spike, U)[3] == [D[i]] )
 check("오래된 가격은 보류", core.analyze("T", "US", D, V, U, str(np.datetime64(D[-1]) + np.timedelta64(30, "D")))["hold"] == "halted")
 check("자료 3년 미만은 보류", core.analyze("T", "US", D[-700:], V[-700:], U[-700:], TODAY)["hold"] == "short")
+# 보관함 일봉을 잇는 쪽: 한 번에 계산한 것과 나눠 잇고 계산한 것이 같아야 한다
+rows = [(str(d), float(v) * .999, float(v) * 1.01, float(v) * .98, float(v), 1000., 1) for d, v in zip(D, K)]
+E = stored.entry(rows[:-9], []); cal = [r[0] for r in rows[-15:]]
+off = [(*r[:6], 1.0) for r in rows[-9:-2]]; ya = {r[0]: r[1:6] for r in rows[-40:]}
+J = stored.join(E, off, ya, {r[0]: r[4] for r in rows[-40:]}, .31); got = core.analyze_stored("T", "KOSPI", E, J, TODAY, cal); one = core.analyze("T", "KOSPI", D, K, U, TODAY)
+check("이어서 계산해도 같은 선", all(abs(got[k] / one[k] - 1) < 1e-6 for k in ("lower", "upper", "low", "price")) and got["count"] == one["count"] and got["td"][0][0] == one["td"][0][0] and got["date"] == D[-1])
+check("잠정·확정 표시", [t[6] for t in got["bars"]["tail"]] == [1] * 7 + [0] * 2)
+half5 = lambda r, k: (r[0], *(x / k for x in r[1:5]), r[5] * k)
+off5 = [(*r[:6], 1.0) for r in rows[-9:-5]] + [(*half5(r, 5), 1 / 5 if i == 0 else 1.0) for i, r in enumerate(rows[-5:-2])]; ya5 = {r[0]: half5(r, 5)[1:6] for r in rows[-40:]}
+J5 = stored.join(E, off5, ya5, None, .31); g5 = core.analyze_stored("T", "KOSPI", E, J5, TODAY, cal)
+check("주중에 액면분할해도 이어짐(확정 자료의 기준가)", J5["why"] is None and abs(J5["k"] * 5 - 1) < 1e-9 and abs(g5["low"] * 5 / one["low"] - 1) < 1e-6 and g5["count"] == one["count"])
+J6 = stored.join(E, off, ya5, None, .31)
+check("오늘 분할했고 확정 자료가 아직 없어도 이어짐", J6["why"] is None and abs(J6["k"] * 5 - 1) < 1e-6 and len(J6["event"]) == 1)
+check("앞뒤가 안 맞으면 보류", stored.join(E, off, {**ya, rows[-1][0]: half5(rows[-1], 3)[1:6]}, None, .31)["why"] == "event" and stored.join(E, off, {rows[-1][0]: rows[-1][1:6]}, None, .31)["why"] == "compare")
+check("오래 쉰 뒤 기준가가 바뀌면 보류", stored.join(E, [(d, 0, 0, 0, 5, 0, 1.0) for d in cal[-9:-3]] + [(*rows[-3][:6], 3.0)], {}, None, .31)["why"] == "event")
+fri = str(np.busday_offset(D[-1], 0, roll="backward", weekmask="Fri")); sat = str(np.datetime64(fri) + 1); q = [r for r in rows if r[0] <= fri]
+A1 = core.analyze("T", "KOSPI", [r[0] for r in q], [r[4] for r in q], [r[5] for r in q], sat); A0 = core.analyze("T", "KOSPI", [r[0] for r in q], [r[4] for r in q], [r[5] for r in q], fri)
+t1 = core.touch_days(A1, [[*r[:6], 1] for r in q[-40:]], [r[0] for r in q[-6:]]); wk0 = str(np.datetime64(fri) - 4)
+check("금요일 저가는 토요일에 새로 그은 선이 아니라 그 주에 있던 선과 견줌", t1[-1][0] <= fri and A1["weekEnd"] == t1[-1][0] and abs(t1[-1][5] / A0["low"] - 1) < 1e-6 and all(x[0] < wk0 or abs(np.log(x[5]) - (A0["D"] + A0["sl"] * core.at_ms(x[0], A0["w0"]))) < 1e-6 for x in t1))
 print("모두 통과")

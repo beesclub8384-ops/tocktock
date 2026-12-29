@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { rejectReason } from "@/lib/github-oidc";
 import { IS_PRODUCTION_REDIS } from "@/lib/redis";
-import { closeHashOf, collectKr, listHistory, listPriceDays, listSeries, readHistory, readPriceDay, readSeries, saveHistory, savePriceDay, saveSeries, type HistoryRow, type SeriesRow } from "@/lib/price-history";
+import { cleanBarsBase, closeHashOf, collectKr, listHistory, listPriceDays, listSeries, readHistory, readPriceDay, readBars, readBarsBase, readSeries, saveBars, saveBarsBase, saveHistory, savePriceDay, saveSeries, type HistoryRow, type SeriesRow } from "@/lib/price-history";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -16,6 +16,8 @@ export const maxDuration = 300;
  *  { op: "histget", market, symbol } 종목별 과거 파일(base64)
  *  { op: "hist", market, files, rows } 종목별 과거 저장
  *  { op: "serieslist" | "seriesget" | "series" }  이어 붙인 종가 (위와 같은 방식)
+ *  { op: "bars", market, files }     차트용 보정 일봉 저장, { op: "barsget", market, symbol } 읽기
+ *  { op: "barsbase", market, name, file } 추세선 계산용 묶음과 목차 저장, { op: "barsbaseget", market, name } 읽기
  */
 const REPO = "beesclub8384-ops/tocktock";
 const CALLER = {
@@ -28,6 +30,7 @@ const CALLER = {
 const US_HEAD = "symbol,open,high,low,close,volume,split,check";
 const US_MIN_ROWS = 4500;
 const isSymbol = (m: string, v: unknown): v is string => typeof v === "string" && (m === "KR" ? /^[0-9A-Z]{6}$/ : /^[A-Z]+(-[A-Z]+)?$/).test(v);
+const isBase = (m: string, v: unknown): v is string => typeof v === "string" && new RegExp(`^(index_${m}|base_${m}_\\d{1,20}_\\d{1,3})$`).test(v);
 const isDay = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
@@ -70,6 +73,21 @@ export async function POST(request: Request) {
         if (rows.length === 0 || rows.length > 100 || wrong) return bad(`과거 장부가 이상합니다: ${wrong?.symbol ?? rows.length}`);
         await saveHistory(body.market, body.files, rows);
         return NextResponse.json({ ok: true, saved: rows.length });
+      }
+    }
+    if (typeof body?.op === "string" && body.op.startsWith("bars") && (body.market === "KR" || body.market === "US")) {
+      if (body.op === "barsget" && isSymbol(body.market, body.symbol)) return NextResponse.json({ file: (await readBars(body.market, body.symbol))?.toString("base64") ?? null });
+      if (body.op === "barsbaseget" && isBase(body.market, body.name)) return NextResponse.json({ file: await readBarsBase(body.name) });
+      if (body.op === "bars" && body.files && typeof body.files === "object") {
+        const names = Object.keys(body.files);
+        if (names.length === 0 || names.length > 200 || names.some((n) => !isSymbol(body.market, n) || typeof body.files[n] !== "string")) return bad("일봉 묶음이 이상합니다");
+        await saveBars(body.market, body.files);
+        return NextResponse.json({ ok: true, saved: names.length });
+      }
+      if (body.op === "barsbase" && isBase(body.market, body.name) && typeof body.file === "string") {
+        await saveBarsBase(body.name, body.file);
+        if (body.name.startsWith("index_") && Array.isArray(body.keep)) await cleanBarsBase(body.market, body.keep);
+        return NextResponse.json({ ok: true });
       }
     }
     if (body?.op === "put" && isDay(body.date) && typeof body.csv === "string") {

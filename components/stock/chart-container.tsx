@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState, useCallback } from "react";
 import {
+  CandlestickSeries,
   createChart,
+  HistogramSeries,
   ColorType,
   type IChartApi,
   type ISeriesApi,
@@ -67,7 +69,7 @@ export function ChartContainer({ data, symbol }: ChartContainerProps) {
     seriesRefs.current = [];
 
     // 1) 캔들
-    const candles = chart.addCandlestickSeries({
+    const candles = chart.addSeries(CandlestickSeries, {
       upColor: "#22c55e", downColor: "#ef4444",
       borderDownColor: "#ef4444", borderUpColor: "#22c55e",
       wickDownColor: "#ef4444", wickUpColor: "#22c55e",
@@ -78,7 +80,7 @@ export function ChartContainer({ data, symbol }: ChartContainerProps) {
     seriesRefs.current.push(candles);
 
     // 2) 거래량
-    const volume = chart.addHistogramSeries({
+    const volume = chart.addSeries(HistogramSeries, {
       priceFormat: { type: "volume" }, priceScaleId: "volume",
     });
     chart.priceScale("volume").applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });

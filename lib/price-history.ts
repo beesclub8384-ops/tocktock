@@ -168,6 +168,49 @@ export async function readSeries(market: PriceMarket, symbol: string): Promise<s
   return error || !data ? null : Buffer.from(await data.arrayBuffer()).toString("base64");
 }
 
+/** 차트용 보정 일봉(scripts/price-history/bars.py). 파일 안의 형식 설명도 거기 있다 */
+export async function saveBars(market: PriceMarket, files: Record<string, string>) {
+  const todo = Object.keys(files);
+  await Promise.all(
+    Array.from({ length: 6 }, async () => {
+      for (let s = todo.pop(); s; s = todo.pop()) await uploadGz(`${market}_bars/${s}.json.gz`, files[s]);
+    })
+  );
+}
+
+/** 추세선 계산이 읽는 묶음과 목차 */
+export const saveBarsBase = (name: string, file: string) => uploadGz(`bars/${name}.json.gz`, file);
+
+async function uploadGz(path: string, base64: string) {
+  const body = Buffer.from(base64, "base64");
+  JSON.parse(gunzipSync(body).toString("utf-8")); // 깨진 파일은 저장하지 않는다
+  for (let k = 0; ; k++) {
+    const { error } = await requireDb().storage.from(BUCKET).upload(path, body, { contentType: "application/gzip", upsert: true, cacheControl: "0" });
+    if (!error) return;
+    if (k >= 3) throw new Error(`${path} 보관함 저장 실패: ${error.name} ${error.message}`);
+    await new Promise((f) => setTimeout(f, 1000 * 2 ** k));
+  }
+}
+
+/** 지금 쓰는 묶음이 아닌 옛 묶음을 치운다 (목차를 바꾼 뒤에 부른다. 바로 앞 것은 읽는 중일 수 있어 하루 남긴다) */
+export async function cleanBarsBase(market: PriceMarket, keep: string[]) {
+  const { data } = await requireDb().storage.from(BUCKET).list("bars", { limit: 1000 });
+  const old = (data ?? []).filter((f) => f.name.startsWith(`base_${market}_`) && !keep.includes(f.name.replace(".json.gz", "")) && Date.now() - Date.parse(f.created_at ?? "") > DAY);
+  if (old.length > 0) await requireDb().storage.from(BUCKET).remove(old.map((f) => `bars/${f.name}`));
+}
+
+export async function readBars(market: PriceMarket, symbol: string): Promise<Buffer | null> {
+  const { data, error } = await requireDb().storage.from(BUCKET).download(`${market}_bars/${symbol}.json.gz`);
+  return error || !data ? null : Buffer.from(await data.arrayBuffer());
+}
+
+export async function readBarsBase(name: string): Promise<string | null> {
+  const { data, error } = await requireDb().storage.from(BUCKET).download(`bars/${name}.json.gz`);
+  // 없는 파일(아직 만든 적 없음)만 null. 다른 오류를 "없음"으로 여기면 계산이 조용히 다른 자료로 바뀐다
+  if (error && !/not.?found/i.test(error.message) && (error as { status?: number }).status !== 404) throw new Error(`${name} 읽기 실패: ${error.message}`);
+  return !data ? null : Buffer.from(await data.arrayBuffer()).toString("base64");
+}
+
 export async function readHistory(market: PriceMarket, symbol: string): Promise<string | null> {
   const { data, error } = await requireDb().storage.from(BUCKET).download(`${market}_history/${symbol}.csv.xz`);
   return error || !data ? null : Buffer.from(await data.arrayBuffer()).toString("base64");

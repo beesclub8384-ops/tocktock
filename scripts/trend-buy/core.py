@@ -16,7 +16,7 @@
     - MANUAL_START: 자동으로 못 거르는 회사 변경(근거를 옆에 적는다)
  1) 터널(하단선·상단선)과 저점선: tunnel.py 맨 위 설명
  2) 상태(state): 저점선·하단선보다 3% 넘게 아래, 선에서 -3%~+5%(NEAR), 터널 안, 터널 위
- 3) 선은 끝난 주까지의 주봉 종가로 긋고, 지금 종가는 그 주의 선 값과 견준다
+ 3) 선은 끝난 주까지의 주봉 종가로 긋고, 지금 종가는 그날 자리의 선 값과 견준다 (at_ms: 날마다 조금씩 움직이는 곧은 선)
 가격 단위는 원(한국) / 달러(미국), 분할 반영 종가, 배당 미반영.
 """
 import numpy as np
@@ -160,14 +160,61 @@ def analyze(symbol, market, days, close, vol, today, calm=frozenset(), ref=None)
     age = (np.datetime64(today) - np.datetime64(out["date"])).astype(int)
     if age > 10 or (len(u) >= 5 and (u[-5:] == 0).all()): return {**out, "hold": "halted"}
     if len(v) < MIN_DAYS: return {**out, "hold": "short"}
+    return {**lines(out, d, v, today), "_dv": (d, v)}
+
+
+def at_ms(day, w0):
+    """날짜의 주 번호(소수). 금요일이 정수다. 화면의 lib/trend-buy-format.ts linesAt 과 같은 식이라 차트·목록·알림의 선 값이 모두 같다"""
+    return ((np.datetime64(day) - np.datetime64(w0)).astype(int) - 4) / 7
+
+
+def lines(out, d, v, today):
+    """out 에 터널·저점선을 더한다. d, v = 선을 긋는 자료의 날짜와 종가(하루치든 주마다 마지막 값이든 된다)"""
     wd, wc, wx, w0 = tunnel.weekly(d, v, today); f = tunnel.fit(np.log(wc), wx) if len(wc) else None
     if f is None: return {**out, "hold": "nolines"}
     pt = lambda i: [str(wd[i]), float(wc[i])]; pts = lambda a: [pt(i) for i in a]
     on = lambda i, c: pt(i) if f["onclose"] else [str(wd[i]), float(np.exp(c + f["sl"] * wx[i]))]   # HTS 에 찍을 점
     base, other = (f["U"], f["L"]) if f["up"] else (f["L"], f["U"])
-    w = (np.datetime64(out["date"]) - np.datetime64(w0)).astype(int) // 7; at = lambda c: None if c is None else float(np.exp(c + f["sl"] * w))
+    w = at_ms(out["date"], w0); at = lambda c: None if c is None else float(np.exp(c + f["sl"] * w))
     lower, upper, low = at(f["L"]), at(f["U"]), at(f["D"])
     out.update(w0=w0, weekEnd=str(wd[-1]), sl=f["sl"], L=f["L"], U=f["U"], D=f["D"], top=f["top"], count=f["count"], nl=len(f["tl"]), nu=len(f["tu"]), nd=len(f["td"]),
                base="upper" if f["up"] else "lower", p1=on(f["i"], base), p2=on(f["j"], base), p3=on(f["k"], other), onclose=f["onclose"], p4=None if f["p4"] is None else pt(f["p4"]),
                tl=pts(f["tl"]), tu=pts(f["tu"]), td=pts(f["td"]), lower=lower, upper=upper, low=low, slope=float(np.exp(f["sl"] * 365.25 / 7) - 1))
     return {**out, "hold": None, "state": state_of(out["price"], lower, upper, low)}
+
+
+def low_by_day(out, d, v, days):
+    """days 의 날마다 "그 주가 시작하기 전에 이미 그어져 있던" 저점선 값과 그 선의 기울기 {날짜: (값, 주당 기울기)}. 저점선이 없으면 뺀다.
+    토요일 계산은 막 끝난 주까지 넣어 선을 다시 긋는다. 금요일 저가를 그 새 선과 견주면 그날에는 없던 선에 닿았다고 하게 된다"""
+    got = {}; res = {}
+    for x in days:
+        mon = np.datetime64(x) - (np.datetime64(x).astype(int) + 3) % 7; key = str(mon)
+        if key not in got:
+            if out.get("weekEnd") and np.datetime64(out["weekEnd"]) >= mon - 7 and np.datetime64(out["weekEnd"]) < mon: got[key] = (out["w0"], out["sl"], out["D"])
+            else:
+                wd, wc, wx, w0 = tunnel.weekly(d, v, key); f = tunnel.fit(np.log(wc), wx) if len(wc) else None
+                got[key] = (w0, f["sl"], f["D"]) if f else None
+        g = got[key]
+        if g and g[2] is not None: res[x] = (float(np.exp(g[2] + g[1] * at_ms(x, g[0]))), g[1])
+    return res
+
+
+def analyze_stored(symbol, market, e, J, today, cal):
+    """보관함 일봉(stored.py)으로 계산한다. cal = 그 시장이 열린 최근 날들"""
+    import stored
+    R = J["r"]; W = stored.weeks(e, J); last = R[-1]
+    out = dict(symbol=symbol, market=market, src="stored", dataStart=e["first"], date=J["date"], price=float(last[4]), days=e["n"], turnover=float(np.mean([r[4] * r[5] for r in R[-20:]])), cut=[], fix=[],
+               start=e["start"], trim=e["trim"], trimDate=e["when"], n=e["n"] + sum(r[0] > e["r"][-1][0] for r in R),
+               bars=dict(k=J["k"], asof=e["r"][-1][0], tail=[[r[0], *(float(f"{x:.8g}") for x in r[1:5]), round(r[5]), r[6]] for r in R if r[0] > e["r"][-1][0]]))
+    if (np.datetime64(today) - np.datetime64(last[0])).astype(int) > 10 or (len(cal) >= 5 and last[0] < cal[-5]): return {**out, "hold": "halted"}
+    if out["n"] < MIN_DAYS: return {**out, "hold": "short"}
+    d = np.array([x[0] for x in W]); v = np.array([x[1] for x in W], float)
+    return {**lines(out, d, v, today), "_dv": (d, v)}
+
+
+def touch_days(r, rows, cal):
+    """알림이 판단할 최근 날들 [날짜, 시가|None, 저가, 종가, 앞 거래일 종가, 그날 유효했던 저점선, 올라가는 선 1·내려가는 선 0, 확정 1·잠정 0]. rows: [날짜,시,고,저,종,거래량,확정]"""
+    if r.get("hold") or r.get("_dv") is None: return []
+    at = {x[0]: i for i, x in enumerate(rows)}; days = [x for x in cal if at.get(x, 0) > 0 and rows[at[x]][3]]
+    line = low_by_day(r, *r["_dv"], days); g = lambda x: None if x is None else float(f"{x:.8g}")
+    return [[x, g(rows[at[x]][1]), g(rows[at[x]][3]), g(rows[at[x]][4]), g(rows[at[x] - 1][4]), g(line[x][0]), int(line[x][1] > 0), rows[at[x]][6]] for x in days if x in line]

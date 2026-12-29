@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { rejectReason } from "@/lib/github-oidc";
 import { IS_PRODUCTION_REDIS, redis } from "@/lib/redis";
-import { alertDoneFor, runAlerts } from "@/lib/trend-alert";
+import { listPriceDays, readBarsBase, readPriceDay } from "@/lib/price-history";
+import { alertDoneFor, runAlerts, type TouchDays } from "@/lib/trend-alert";
 import {
   parseTrendBuySymbol,
   TREND_BUY_CURRENT_KEY,
@@ -23,7 +24,8 @@ export const maxDuration = 60;
  * 순서: 상세 묶음 여러 번({ run, detail }) → 마지막에 목록({ run, keep, list }).
  * 상세는 실행 번호가 붙은 새 해시에 담고, 목록이 오면 목록과 "지금 쓰는 해시"를 한 번에 바꾼다.
  * 중간에 끊기면 화면은 목록도 상세도 앞선 날 값 그대로다.
- * 목록이 바뀐 뒤 { run, alert: true } 가 오면 선에 새로 가까워진 종목을 텔레그램으로 알린다(lib/trend-alert.ts).
+ * 목록이 바뀐 뒤 { run, alert: true, days } 가 오면 저점선에 닿은 종목을 텔레그램으로 알린다(lib/trend-alert.ts).
+ * { run, op: "base" | "days" | "day", market } 은 계산에 쓸 보관함 자료를 읽어 준다(price-history 의 추세선 묶음, 장이 열린 날, 하루치).
  * { run, check: true } 는 오늘 한국 종가까지 반영한 갱신과 알림이 끝났는지만 답한다. 예비 실행이 쓴다.
  */
 const REPO = "beesclub8384-ops/tocktock";
@@ -59,13 +61,29 @@ export async function POST(request: Request) {
     return bad("인증에 실패했습니다", 401);
   }
 
-  let body: { run?: string; keep?: string[]; detail?: Record<string, TrendBuyDetail>; list?: TrendBuyList; alert?: boolean; check?: boolean };
+  let body: { run?: string; keep?: string[]; detail?: Record<string, TrendBuyDetail>; list?: TrendBuyList; alert?: boolean; days?: TouchDays; check?: boolean; op?: string; market?: string; name?: string; date?: string };
   try {
     body = await request.json();
   } catch {
     return bad("JSON 본문이 필요합니다");
   }
   if (typeof body.run !== "string" || !/^\d{1,20}-\d{1,4}$/.test(body.run)) return bad("실행 번호가 필요합니다");
+  if (body.op) {
+    const m = body.market;
+    if (m !== "KR" && m !== "US") return bad("나라가 필요합니다");
+    try {
+      if (body.op === "base" && new RegExp(`^(index_${m}|base_${m}_\\d{1,20}_\\d{1,3})$`).test(body.name ?? "")) return NextResponse.json({ file: await readBarsBase(body.name!) });
+      if (body.op === "days") return NextResponse.json({ days: (await listPriceDays(m, new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10))).filter((d) => d.status === "ok").map((d) => d.date) });
+      if (body.op === "day" && isDay(body.date)) {
+        const csv = await readPriceDay(m, body.date!);
+        return csv ? NextResponse.json({ csv }) : bad("그날 자료가 없습니다", 404);
+      }
+    } catch (e) {
+      console.error("trend-buy 보관함:", e instanceof Error ? e.message : e);
+      return bad("보관함을 읽지 못했습니다", 502);
+    }
+    return bad("요청 형식이 다릅니다");
+  }
   const key = `${TREND_BUY_DETAIL_KEY}:${body.run}`;
   const now = await redis.get<TrendBuyCurrent>(TREND_BUY_CURRENT_KEY);
 
@@ -79,7 +97,7 @@ export async function POST(request: Request) {
   if (body.alert) {
     if (now?.detailKey !== key) return bad("이 실행의 목록이 화면에 나가 있지 않아 알리지 않았습니다", 409);
     try {
-      const r = await runAlerts();
+      const r = await runAlerts(body.days && typeof body.days === "object" ? body.days : {});
       console.log("trend-buy 알림", JSON.stringify(r));
       return NextResponse.json({ ok: true, ...r });
     } catch (e) {

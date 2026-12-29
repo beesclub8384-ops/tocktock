@@ -78,6 +78,38 @@ function Where({ d }: { d: Lined }) {
   );
 }
 
+/** 맨 위 한 줄: 종가, 저점선, 저점선까지 남은 폭 */
+function Summary({ d }: { d: Lined }) {
+  const low = d.low;
+  const left = typeof low === "number" ? (1 - low / d.price) * 100 : null;
+  return (
+    <p className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1 text-[15px] tabular-nums">
+      <span>
+        종가 <b className="text-xl">{formatPrice(d.price, d.market)}</b>
+      </span>
+      {left === null ? (
+        <span className="text-muted-foreground">저점선이 없는 종목입니다</span>
+      ) : (
+        <>
+          <span>
+            저점선 <b className="text-xl" style={{ color: COLOR.low }}>{formatPrice(low, d.market)}</b>
+          </span>
+          <span>{left > 0 ? `저점선까지 ${left.toFixed(1)}% 남았습니다` : `저점선보다 ${((low! / d.price - 1) * 100).toFixed(1)}% 올라야 선에 닿습니다`}</span>
+        </>
+      )}
+      {left !== null && (
+        <span className="w-full text-sm text-muted-foreground">
+          {d.slope <= 0
+            ? "내려가는 선이라 닿아도 텔레그램으로 알리지 않습니다."
+            : left > 0
+              ? "주가가 저점선에 닿으면 장이 끝난 뒤 텔레그램으로 알립니다. 최근에 이미 알렸다면 선보다 10% 넘게 올랐다가 다시 닿을 때 알립니다."
+              : "이미 저점선 아래라 알림이 쉬고 있습니다. 종가가 선보다 10% 넘게 오른 뒤 다시 닿으면 알립니다."}
+        </span>
+      )}
+    </p>
+  );
+}
+
 /** 종가와 세 선을 높은 가격부터 차례로. 지금 자리가 순서로 보인다 */
 function Ladder({ d }: { d: Lined }) {
   const rows = [
@@ -87,7 +119,7 @@ function Ladder({ d }: { d: Lined }) {
     ...(typeof d.low === "number" ? [{ t: "저점선", v: d.low, c: COLOR.low, now: false }] : []),
   ].sort((a, b) => b.v - a.v);
   return (
-    <ul className="mt-5 max-w-2xl divide-y divide-border/60 rounded-xl border border-border">
+    <ul className="mt-2 max-w-2xl divide-y divide-border/60 rounded-xl border border-border">
       {rows.map((r) => (
         <li key={r.t} className={`flex items-center gap-2 px-3 py-2.5 sm:gap-3 sm:px-4 ${r.now ? "bg-muted/60" : ""}`}>
           <span className="h-7 w-1.5 shrink-0 rounded-full" style={{ background: r.c }} />
@@ -112,8 +144,7 @@ function Points({ d }: { d: Lined }) {
   const now = linesAt(d, d.date)!;
   const check: [string, number][] = [["상단선", now.upper], ["하단선", now.lower], ...(now.low !== null ? [["저점선", now.low] as [string, number]] : [])];
   return (
-    <section className="mt-10 max-w-2xl">
-      <h2 className="text-xl font-bold tracking-tight">HTS에 그리는 점</h2>
+    <section>
       <p className="mt-2 text-sm leading-relaxed text-muted-foreground">주봉, 종가선, 로그 눈금, 수정주가로 맞춘 뒤 그려 주세요. {d.onclose === false ? "이 종목은 종가 세 개를 이어서는 합계가 가장 많은 터널이 나오지 않습니다. ①②③은 종가가 아니라 그 주에 선이 지나는 가격입니다." : "점은 모두 그 주의 종가입니다."}</p>
       <table className="mt-3 w-full text-[13px] tabular-nums sm:text-[15px]">
         <thead>
@@ -160,7 +191,7 @@ function Touches({ d }: { d: Lined }) {
     ["upper", "상단선에서 하락", d.tu ?? []],
   ];
   return (
-    <div className="mt-8 max-w-2xl space-y-2">
+    <div className="mt-2 max-w-2xl space-y-2">
       {groups
         .filter((g) => g[2].length > 0)
         .map(([k, t, list]) => (
@@ -173,7 +204,7 @@ function Touches({ d }: { d: Lined }) {
                 <tr className="border-b border-border text-right text-xs text-muted-foreground">
                   <th className="py-2 text-left font-normal">날짜</th>
                   <th className="py-2 font-normal">종가</th>
-                  <th className="py-2 font-normal">그 주의 {NAME[k]}</th>
+                  <th className="py-2 font-normal">그날의 {NAME[k]}</th>
                 </tr>
               </thead>
               <tbody>
@@ -215,12 +246,7 @@ export default async function TrendBuyDetailPage({ params }: Props) {
       )}
 
       {lined ? (
-        <div className="lg:grid lg:grid-cols-2 lg:gap-4">
-          <Ladder d={lined} />
-          <div className="lg:mt-2">
-            <Where d={lined} />
-          </div>
-        </div>
+        <Summary d={lined} />
       ) : (
         <p className="mt-5 max-w-2xl rounded-xl border border-border p-4 text-[15px] leading-relaxed">
           <b>선을 긋지 않았습니다.</b> {d.hold ? (HOLD_REASON[d.hold] ?? "새 방식으로 다시 계산하고 있습니다.") : "새 방식으로 다시 계산하고 있습니다."}
@@ -231,24 +257,37 @@ export default async function TrendBuyDetailPage({ params }: Props) {
 
       {lined && (
         <>
-          <Points d={lined} />
+          <div className="mt-6 lg:grid lg:grid-cols-2 lg:gap-4">
+            <Ladder d={lined} />
+            <div className="lg:mt-2">
+              <Where d={lined} />
+            </div>
+          </div>
+          <details className="mt-8 max-w-2xl rounded-xl border border-border px-4 py-3">
+            <summary className="cursor-pointer font-bold">선을 그리는 점 (HTS에 옮겨 그리기)</summary>
+            <Points d={lined} />
+          </details>
           <Touches d={lined} />
-          <section className="mt-10 max-w-2xl">
-            <h2 className="text-xl font-bold tracking-tight">알아 두실 점</h2>
+          <details className="mt-2 max-w-2xl rounded-xl border border-border px-4 py-3">
+            <summary className="cursor-pointer font-bold">알아 두실 점</summary>
             <ul className="mt-2 list-disc space-y-1.5 pl-5 text-[15px] leading-relaxed">
               <li>지금까지의 자료로 그은 선입니다. 과거의 그날에 이 자리에 있던 선이 아니라서, 실제보다 잘 맞아 보입니다.</li>
               <li>선에 닿아도 더 떨어질 수 있습니다. 앞으로의 주가를 예상한 값이 아닙니다.</li>
+              <li>선은 주봉 종가로 그립니다. 그래서 캔들의 꼬리(장중 가격)는 선을 지나갔다가 돌아온 자리가 있을 수 있습니다.</li>
               <li>10% 넘게 되돌린 자리만 꺾인 점으로 보고, 선에서 3% 안이면 닿은 것으로 셌습니다. 기준을 바꾸면 선이 달라질 수 있습니다.</li>
               <li>선은 일주일에 한 번 새로 계산합니다. 새로 꺾인 점이 생기면 점과 선이 바뀔 수 있습니다.</li>
+              {d.src === "stored" && d.market !== "US" && <li>2020년부터는 한국거래소가 공식으로 낸 시가·고가·저가·종가입니다. 그 전은 종가만 여러 곳과 대조했고, 시가·고가·저가는 대조하지 못했습니다. 당일 값은 다음 영업일에 확정됩니다.</li>}
+              {d.src === "stored" && d.market === "US" && <li>종가는 여러 곳과 대조했지만, 과거의 시가·고가·저가는 대조하지 못했습니다.</li>}
+              {d.src !== "stored" && <li>이 종목의 가격은 한 곳(Yahoo Finance)에서만 받은 값입니다.</li>}
             </ul>
-          </section>
+          </details>
         </>
       )}
 
       <p className="mt-8 max-w-2xl text-xs leading-relaxed text-muted-foreground">
         {d.trim ? `계산에 쓴 자료: ${dot(d.start)}부터. ${TRIM_REASON[d.trim]}` : `계산에 쓴 자료: ${dot(d.start)}부터 (받을 수 있는 가장 오래된 가격).`}{" "}
         {d.fix?.length ? `가격이 이어지지 않던 ${d.fix.length}곳은 네이버 수정주가에 맞춰 이었습니다. ` : ""}
-        가격 출처: Yahoo Finance 분할 반영 종가(배당 미반영). 이 화면은 투자 권유가 아닙니다. 모든 투자 판단은 본인의 책임입니다.
+        가격 출처: {d.src === "stored" ? (d.market === "US" ? "Yahoo Finance, 네이버 증권(서로 대조)" : "금융위원회 주식시세정보(한국거래소), 2020년 전은 다음 금융·네이버 증권·Yahoo Finance(서로 대조)") : "Yahoo Finance"}. 분할과 권리락은 반영하고 배당은 반영하지 않았습니다. 이 화면은 투자 권유가 아닙니다. 모든 투자 판단은 본인의 책임입니다.
       </p>
     </div>
   );

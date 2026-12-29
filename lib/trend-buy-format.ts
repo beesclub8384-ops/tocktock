@@ -107,12 +107,16 @@ export interface TrendBuyDetail {
   tl?: TrendBuyPoint[];
   tu?: TrendBuyPoint[];
   td?: TrendBuyPoint[];
-  /** date 가 든 주의 선 값 */
+  /** date 의 선 값 */
   lower?: number;
   upper?: number;
   low?: number | null;
   slope?: number;
   state?: TrendBuyState;
+  /** stored = 거래소·대조 자료로 만든 보관함 일봉으로 계산함. 없으면 야후 일봉 */
+  src?: "stored";
+  /** 보관함 일봉 뒤에 이을 것: k = 보관함 값에 곱할 배율(그사이 분할), asof = 보관함의 마지막 날, tail = 그 뒤 [날짜, 시, 고, 저, 종, 거래량, 확정 1·잠정 0] */
+  bars?: { k: number; asof: string; tail: [string, number, number, number, number, number, 0 | 1][] };
 }
 
 export const HOLD_LABEL: Record<TrendBuyHold, string> = {
@@ -172,14 +176,12 @@ function linesAtWeek(d: LineFields, week: number) {
   return { lower: at(d.L), upper: at(d.U), low: typeof d.D === "number" ? at(d.D) : null };
 }
 
-/** 그날이 든 주의 하단선·상단선·저점선. 한 주 안에서는 값이 같다 */
+/**
+ * 그날의 하단선·상단선·저점선. 날마다 조금씩 움직이는 곧은 선이고 금요일이 주 번호의 정수 자리다.
+ * 차트(일·주·월봉)·목록·알림이 모두 이 식을 쓴다. scripts/trend-buy/core.py 의 at_ms 와 같아야 한다.
+ */
 export function linesAt(d: LineFields, date: string) {
-  return d.w0 === undefined ? null : linesAtWeek(d, Math.floor((utc(date) - utc(d.w0)) / DAY / 7));
-}
-
-/** 차트용: 끊기지 않는 곧은 선. 금요일에 그 주의 값과 같아진다 */
-export function linesAtMs(d: LineFields, ms: number) {
-  return d.w0 === undefined ? null : linesAtWeek(d, ((ms - utc(d.w0)) / DAY - 4) / 7);
+  return d.w0 === undefined ? null : linesAtWeek(d, ((utc(date) - utc(d.w0)) / DAY - 4) / 7);
 }
 
 /** 지금 종가에서 선까지. 목록과 종목 화면이 같은 말을 쓴다 */

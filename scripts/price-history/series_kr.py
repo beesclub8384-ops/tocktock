@@ -14,7 +14,8 @@ from collect import server
 from history import KST, naver_kr, yahoo_all
 from history_audit import read
 import kr_events
-from series_common import Saver, finish, spikes
+from series_common import Saver, finish, long_breaks, spikes
+import bars
 
 def official():
     days = [d["date"] for d in server(dict(op="days", market="KR"))["days"] if d["status"] == "ok"]; R = []
@@ -23,9 +24,9 @@ def official():
         for i, (d, L) in enumerate(z.map(one, days)):
             for l in L:
                 c, nm, mk, o, h, lo, cl, v, val, base, sh = l.split(",")
-                R.append((d, c, nm, mk, float(cl), int(v), int(sh), float(base), int(int(v) > 0 and float(o) > 0)))
+                R.append((d, c, nm, mk, float(cl), int(v), int(sh), float(base), int(int(v) > 0 and float(o) > 0), float(o), float(h), float(lo)))
             if i % 300 == 299: print("공식", i + 1, flush=True)
-    return pd.DataFrame(R, columns="date code name market close volume shares base traded".split())
+    return pd.DataFrame(R, columns="date code name market close volume shares base traded open high low".split())
 
 def old_events(T, N, Y, lo, hi):
     """T: [(날짜, 종가, 거래여부, 기준가)] 실제 가격. 주식수 없이 볼 수 있는 증거를 모은다: 기준가 비율 r, 쉰 날 수, 네이버 수정주가의 배율 변화 kn, 야후 분할 ys"""
@@ -112,6 +113,7 @@ def main():
     G, F, cal = kr_events.gaps(o, {c: sorted(v.items()) for c, v in SP.items()}); J = kr_events.judge(G, F, cal); NEW = new_events(J)
     print("2020년 이후 판정", len(J), J.verdict.value_counts().to_dict(), round(time.time() - t0), "초", flush=True)
     by = {c: list(zip(g.date, g.close, g.traded, g.base)) for c, g in o.groupby("code")}
+    px = {c: (g.date.tolist(), g[["open", "high", "low", "close", "volume"]].to_numpy(float), g.traded.to_numpy()) for c, g in o.groupby("code")}; BR = bars.Bars("KR", os.environ.get("SAVE") == "1")
     def one(c):
         try:
             h = H.get(c); N = naver_kr(c) or {}; P = read("KR", c) if h else []; off = by.get(c, []); sp = SP.get(c, {})
@@ -143,7 +145,10 @@ def main():
             # 채점: 2020년 이후 사건을 옛 규칙으로 다시 판정했을 때 2020-01 가격이 정답과 얼마나 다른가
             old = [(e["date"], *rule({**e, "date": e["date"]})) for e in E if e["date"] >= "2020-01-03"]; new = [x for x in NEW.get(c, []) if x[0] >= "2020-01-03"]
             z = lambda q: (math.prod(x[1] for x in q), min([x[3] or 0 for x in q] or [1]) if all(x[3] for x in q) else 0)
-            return c, dict(S=S, sure=[q for q, w in enumerate(S) if w[0] >= "2020" or chk.get(w[0]) == 2], ev=sorted([e for e in allev if e[1] != 1 or e[3] == 0]), cut=cut, score=(z(old), z(new), bool(new or any(x[1] != 1 for x in old))))
+            raw = {x["date"]: (float(x["open"] or 0) or None, float(x["high"] or 0), float(x["low"] or 0), float(x["close"]), int(x["volume"])) for x in P if int(x["volume"]) > 0}
+            if c in px: raw.update({d: tuple(v) for d, v, t in zip(px[c][0], px[c][1].tolist(), px[c][2]) if t})
+            idle = [x["date"] for x in P if int(x["volume"]) <= 0] + ([d for d, t in zip(px[c][0], px[c][2]) if not t] if c in px else [])
+            return c, dict(raw=raw if c in BR.want else None, breaks=long_breaks([w[0] for w in S], idle), S=S, sure=[q for q, w in enumerate(S) if w[0] >= "2020" or chk.get(w[0]) == 2], ev=sorted([e for e in allev if e[1] != 1 or e[3] == 0]), cut=cut, score=(z(old), z(new), bool(new or any(x[1] != 1 for x in old))))
         except Exception as e: return c, repr(e)
     sv = Saver("KR", os.environ.get("SAVE") == "1"); st = Counter(); kinds = Counter(); sc = Counter(); leap = []; bad = []; years = {}
     with ThreadPoolExecutor(8) as z:
@@ -155,6 +160,7 @@ def main():
             for a, b in zip(S, S[1:]):               # 이어 붙인 뒤에도 하루에 2배 넘게 움직인 날
                 if a[2] and b[2] and not .5 <= b[1] / a[1] <= 2: leap.append((c, b[0], float(f"{a[1]:.6g}"), float(f"{b[1]:.6g}")))
             k = sv.add(c, S, dict(events=[[d, float(f"{f:.8g}"), n, s] for d, f, n, s in x["ev"]], cut=x["cut"], market=mk.get(c)))
+            if x["raw"] and sum(k): BR.add(c, S, x["raw"], x["breaks"])
             st["종목"] += 1; st["못 씀"] += k[0]; st["확실"] += k[1]; st["추정"] += k[2]; st["끊긴 종목"] += bool(x["cut"])
             for e in x["ev"]: kinds[e[2] + ("" if e[3] == 1 else "(추정)" if e[3] == 2 else "")] += 1
             for r in S: y = years.setdefault(r[0][:4], [0, 0, 0]); y[r[2]] += 1
@@ -165,6 +171,6 @@ def main():
             if i % 500 == 499: print("한국", i + 1, dict(st), round(time.time() - t0), "초", flush=True)
     print("끝 한국", dict(st), "바이트", sv.total, round(time.time() - t0), "초"); print("사건", dict(kinds))
     print("옛 규칙 채점(정답 = 주식수 판정, 사건이 있던 종목)", dict(sc), bad[:40])
-    print("연도별 확실%", {y: round(100 * v[1] / sum(v)) for y, v in sorted(years.items())}); print("이은 뒤에도 하루 2배 넘게", len(leap), leap[:80]); finish(sv, st)
+    print("연도별 확실%", {y: round(100 * v[1] / sum(v)) for y, v in sorted(years.items())}); print("이은 뒤에도 하루 2배 넘게", len(leap), leap[:80]); sv.flush(); BR.finish(o.date.max()); finish(sv, st)
 
 if __name__ == "__main__": main()

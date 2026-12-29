@@ -6,7 +6,7 @@ use: 1 = 확정된 값이고 지금까지 확실하게 이어짐, 2 = 이어지�
      0 = 쓰지 말 것(출처가 서로 다름, 튀는 값, 가릴 수 없는 사건 앞)
 장부 info.events = [적용일, 곱한 비율, 종류, 추정 여부], info.cut = 가릴 수 없는 사건 때문에 그 앞을 못 쓰는 날짜.
 """
-import base64, lzma
+import base64, bisect, lzma
 from collect import server
 
 class Saver:
@@ -37,6 +37,12 @@ def finish(sv, st):
 def read_series(m, s):
     f = server(dict(op="seriesget", market=m, symbol=s)).get("file")
     return [(d, float(c), int(u)) for d, c, u in (l.split(",") for l in lzma.decompress(base64.b64decode(f)).decode().strip().split("\n")[1:])] if f else None
+
+def long_breaks(days, idle, run=60):
+    """거래가 있던 날들(days) 사이에 거래 없는 날(idle)이 run 일 넘게 이어진 뒤 다시 거래된 날들. 합병·감자로 회사가 달라졌을 수 있는 자리"""
+    n = [0] * (len(days) + 1)
+    for d in set(idle) - set(days): n[bisect.bisect(days, d)] += 1
+    return [days[i] for i in range(1, len(days)) if n[i] >= run]
 
 def spikes(R, sure=()):
     """sure: 두 곳 이상(또는 거래소)이 확인한 자리. 진짜 급락 저점일 수 있어 지우지 않는다.

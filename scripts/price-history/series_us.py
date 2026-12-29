@@ -10,7 +10,8 @@ from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from collect import datetime, get, load, server
 from history_audit import read
-from series_common import Saver, finish, spikes
+from series_common import Saver, finish, long_breaks, spikes
+import bars
 
 def split_list():
     """stockanalysis.com 의 연도별 전체 분할 목록 {종목: {날짜: 1주가 몇 주로}}"""
@@ -80,20 +81,20 @@ def main():
     t0 = time.time(); A = split_list(); B = server(dict(op="histlist", market="US"))["rows"]; end = max(b["last"] for b in B)
     tail = {d: load(d) for d in (x["date"] for x in server(dict(op="days", market="US"))["days"] if x["status"] == "ok") if d > end}
     def rows(b):
-        s = b["symbol"]; R = [[r["date"], float(r["close"]), int(r["volume"]), int(r["check"])] for r in read("US", s)]
+        s = b["symbol"]; R = [[r["date"], float(r["close"]), int(r["volume"]), int(r["check"]), (float(r["open"] or 0) or None, float(r["high"] or 0), float(r["low"] or 0), float(r["close"]))] for r in read("US", s)]
         for d in sorted(tail):                       # 매일 자료를 잇는다. 그날 분할이 있으면 그 앞을 모두 나눈다
             x = tail[d].get(s)
             if not x or d <= R[-1][0]: continue
             if x[5] != 1:
                 for r in R: r[1] /= x[5]
-            R.append([d, x[3], x[4], x[6]])
+            R.append([d, x[3], x[4], x[6], x[:4]])
         return R
     # 1) 어느 해에 "연초까지만 반영" 고장이 있었는지: 다섯 종목 넘게 겹쳐야 인정한다 (한두 개는 진짜 급등일 수 있다)
     st = Counter(); seam = Counter(); keep = {}; M = {b["symbol"]: merge(b["info"].get("splits") or {}, A.get(b["symbol"], {})) for b in B}
     def first(b):
         try: R = rows(b); return b, R, [f for f in stitch([list(r) for r in R], M[b["symbol"]], "모두")[1] if f[3] == "연초"]
         except Exception as e: return b, None, repr(e)
-    sv = Saver("US", os.environ.get("SAVE") == "1"); ex, un, held, years = [], [], [], {}
+    sv = Saver("US", os.environ.get("SAVE") == "1"); ex, un, held, years = [], [], [], {}; BR = bars.Bars("US", os.environ.get("SAVE") == "1")
     def second(b, R):
         nonlocal ex, un
         s = b["symbol"]; R, fx, lp = stitch(R, M[s], seams); T = [r for r in R if r[2] > 0]
@@ -106,6 +107,7 @@ def main():
             amb = amb or T[q][0]                     # 두 곳이 확인했지만 두 곳 다 분할을 빠뜨렸을 수 있다: 그 앞은 추정으로 낮춘다
         S = [[r[0], r[1], 0 if q in sp or r[3] == 0 or (cut and r[0] < cut) else 1 if r[3] == 2 and not (amb and r[0] < amb) else 2] for q, r in enumerate(T)]
         k = sv.add(s, S, dict(events=ev, cut=cut, leaps=[u[1] for u in un if u[0] == s and u[4] == 2][:30])); st["종목"] += 1; st["고친 종목"] += bool(fx); st["튀는 값"] += len(sp); st["끊긴 종목"] += bool(cut); st["4배 넘는 움직임 앞을 추정으로 낮춘 종목"] += bool(amb)
+        if sum(k): BR.add(s, S, {r[0]: (*r[4], r[2]) for r in T}, long_breaks([r[0] for r in T], [r[0] for r in R if r[2] <= 0]))
         st["못 씀"] += k[0]; st["확실"] += k[1]; st["추정"] += k[2]; ex += [(s, *f) for f in fx]
         for r in S: y = years.setdefault(r[0][:4], [0, 0, 0]); y[r[2]] += 1
     with ThreadPoolExecutor(8) as z:                 # 한 번에 다 들고 있으면 메모리가 모자라므로, 연초 고장이 없는 종목은 바로 끝내고 의심 종목만 남긴다
@@ -119,6 +121,6 @@ def main():
     for b, R in held: second(b, R)
     print("끝 미국", dict(st), "바이트", sv.total, round(time.time() - t0), "초"); print("연도별 확실·추정%", {y: (round(100 * v[1] / sum(v)), round(100 * v[2] / sum(v))) for y, v in sorted(years.items())})
     for i in range(0, len(ex), 20): print("F", ex[i:i + 20])
-    print("남은 4배 움직임", Counter(u[4] for u in un)); print("인정 안 한 연초 의심", [(b["symbol"]) for b, R in held][:80]); finish(sv, st)
+    print("남은 4배 움직임", Counter(u[4] for u in un)); print("인정 안 한 연초 의심", [(b["symbol"]) for b, R in held][:80]); sv.flush(); BR.finish(max([end, *tail])); finish(sv, st)
 
 if __name__ == "__main__": main()
