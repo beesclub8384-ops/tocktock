@@ -257,7 +257,7 @@ def us_day(i, d, days, U, ALL, Y, N, H, old, prev, before):
     fine = set()   # 소수 넷째 자리까지 있는 값으로 대조하는 종목
     for s, h in H.items():
         if d in h and (h[d][4] > 0 or s not in ref): ref[s] = (h[d][3], 2, h[d]); fine.add(s)
-    rows, idle, unresolved, fix, Yd = {}, [], [], [], {}
+    rows, idle, unresolved, nodata, fix, Yd = {}, [], [], [], [], {}
     for s in ALL:
         y = (Y[s] or {}).get(d); r = ref.get(s); full = r and r[2] and okshape(r[2]) and r[2][4] > 0
         # 자투리(100주 미만) 거래만 있으면 공식 종가가 새로 생기지 않는다. 네이버·CNBC 는 자투리 가격을 보여 줘서 서로 다르다
@@ -274,6 +274,7 @@ def us_day(i, d, days, U, ALL, Y, N, H, old, prev, before):
         elif y or full: fix.append(s)
         elif s in N and N[s]["date"] < d: idle.append(s)       # 마지막 거래가 그 전날들 (거래정지)
         elif Y[s] and min(Y[s]) > d: idle.append(s)            # 아직 상장 전
+        elif s in U and Y[s] == {} and s not in N: nodata.append(s)   # 상장 목록에는 있지만 아직 거래가 없어 어느 곳에도 가격이 없음
         elif s in U: unresolved.append(s)
         else: idle.append(s)                                   # 상장 목록에서 빠짐
     # 다르거나 야후에 없는 종목은 세 번째 출처로 가린다
@@ -295,7 +296,14 @@ def us_day(i, d, days, U, ALL, Y, N, H, old, prev, before):
         if b and b[4] and x[4] and x[6] == 2 and x[5] == 1 and abs(math.log(x[3] / b[3])) > .4:
             y = Yd.get(s)
             rows[s] = (y if y and abs(math.log(y[3] / b[3])) < .4 else x)[:6] + (1,)
-    if old and old.get("updated_at") and datetime.fromisoformat(old["updated_at"].replace("Z", "+00:00")) < datetime.strptime(d + " 20:30", "%Y-%m-%d %H:%M").replace(tzinfo=NY):
+    early = old and (len(old["info"].get("voted") or []) > 1000 or old.get("updated_at") and datetime.fromisoformat(old["updated_at"].replace("Z", "+00:00")) < datetime.strptime(d + " 20:30", "%Y-%m-%d %H:%M").replace(tzinfo=NY))
+    if early:
+        for s in [s for s in rows if s in prev and abs(math.log(rows[s][3] / prev[s][3])) > .25]:
+            # 다음 날 분할을 야후가 미리 과거까지 반영한 종목: 전날의 배율로 되돌려 그날 실제 가격으로 적는다
+            b = (before or {}).get(s); y = (Y[s] or {}).get(days[i - 1]); k = b and y and y[3] / b[3]
+            k = k and (round(k) if k >= 1.5 else 1 / round(1 / k) if k < .67 else None)
+            if k and abs(math.log(rows[s][3] / k / prev[s][3])) < .15: rows[s] = tuple(v / k for v in rows[s][:4]) + (rows[s][4] * k,) + prev[s][5:6] + rows[s][6:]
+            else: rows[s] = prev[s][:6] + (min(prev[s][6], 1),)
         diff = [f"{s} {prev[s][3]}→{rows[s][3]}" for s in rows if s in prev and abs(rows[s][3] / prev[s][3] - 1) > 1e-6]
         print(d, "값이 굳기 전에 저장한 날이라 통째로 다시 저장. 종가가 바뀐 종목", len(diff), diff[:30])
         rows = {**{s: x[:6] + (min(x[6], 1),) for s, x in prev.items()}, **rows}; old = None
@@ -313,12 +321,12 @@ def us_day(i, d, days, U, ALL, Y, N, H, old, prev, before):
         late = [s for s in rows if s in prev and s not in up and prev[s][5] == 1 and rows[s][5] != 1]   # 분할 표시가 뒤늦게 온 종목: 가격은 두고 표시만 더한다
         for s in late: rows[s] = prev[s][:5] + (rows[s][5], prev[s][6])
         up += late
-        if not add and not up: return
+        if not add and not up and sorted(info.get("unresolved") or []) == sorted(unresolved): return
         print(d, "채움", len(add), add[:20], "확정", len(up))
         rows = {**prev, **{s: rows[s] for s in add + up}}
         unresolved = [s for s in unresolved if s not in rows]
     lv = Counter(r[6] for r in rows.values()); untraded = sum(1 for r in rows.values() if r[4] == 0); differ = [s for s, r in rows.items() if r[6] == 0]
-    info = dict(universe=len(U), verified=lv[2], single=lv[1], differ=differ, voted=(info.get("voted") or []) + voted, untraded=untraded, unresolved=unresolved, idle=[s for s in idle if s not in rows][:500], source="야후, 네이버 해외주식, CNBC")
+    info = dict(universe=len(U), verified=lv[2], single=lv[1], differ=differ, voted=(info.get("voted") or []) + voted, untraded=untraded, unresolved=unresolved, nodata=[s for s in nodata if s not in rows], idle=[s for s in idle if s not in rows][:500], source="야후, 네이버 해외주식, CNBC")
     csv = HEAD + "\n" + "".join(",".join([s] + [f"{x:.12g}" for x in rows[s]]) + "\n" for s in sorted(rows))
     server(dict(op="put", date=d, csv=csv, info=info))
     print("미국 저장", d, len(rows), {k: (v if not isinstance(v, list) else (len(v), v[:15])) for k, v in info.items()}, flush=True)
@@ -327,6 +335,7 @@ def us_gaps():
     # 이번에 새로 저장한 날만이 아니라 최근 한 달을 장부에서 매번 다시 본다. 문제가 남아 있으면 계속 알린다
     for x in server(dict(op="days", market="US"))["days"][-20:]:
         n = x["info"]; d = x["date"]
+        if len(n.get("nodata") or []) > 50: problems.append(f"미국 {d}: 어느 곳에도 가격이 없는 종목 {len(n['nodata'])}개 {n['nodata'][:10]}")
         if len(n["unresolved"]) > 5: problems.append(f"미국 {d}: 이유를 모르고 빠진 종목 {len(n['unresolved'])}개 {n['unresolved'][:10]}")
         if len(n["differ"]) > 20: problems.append(f"미국 {d}: 출처끼리 종가가 다른 종목 {len(n['differ'])}개 {n['differ'][:10]}")
         if n["verified"] < .95 * (x["rows"] - n["untraded"]): problems.append(f"미국 {d}: 두 곳에서 확인된 종목이 {n['verified']}/{x['rows'] - n['untraded']}개뿐")
