@@ -7,6 +7,7 @@ use: 1 = 확정된 값이고 지금까지 확실하게 이어짐, 2 = 이어지�
 장부 info.events = [적용일, 곱한 비율, 종류, 추정 여부], info.cut = 가릴 수 없는 사건 때문에 그 앞을 못 쓰는 날짜.
 """
 import base64, bisect, lzma
+from collections import deque
 from collect import server
 
 class Saver:
@@ -37,6 +38,14 @@ def finish(sv, st):
 def read_series(m, s):
     f = server(dict(op="seriesget", market=m, symbol=s)).get("file")
     return [(d, float(c), int(u)) for d, c, u in (l.split(",") for l in lzma.decompress(base64.b64decode(f)).decode().strip().split("\n")[1:])] if f else None
+
+def ordered(pool, f, items, ahead=48):
+    """pool.map 과 같지만 앞서 계산해 두는 수를 묶어 둔다. 저장이 계산보다 느려도 결과가 메모리에 끝없이 쌓이지 않는다"""
+    q = deque()
+    for x in items:
+        q.append(pool.submit(f, x))
+        if len(q) >= ahead: yield q.popleft().result()
+    while q: yield q.popleft().result()
 
 def long_breaks(days, idle, run=60):
     """거래가 있던 날들(days) 사이에 거래 없는 날(idle)이 run 일 넘게 이어진 뒤 다시 거래된 날들. 합병·감자로 회사가 달라졌을 수 있는 자리"""

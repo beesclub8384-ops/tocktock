@@ -65,13 +65,13 @@ def naver_close(sym, start="20260831"):
     except Exception: return None
 
 ALERT_DAYS = 6   # 알림이 되짚어 보는 거래일 수. 며칠 빠지고 돌아도 그사이 닿은 날을 찾는다
-DROP = .31       # 한국 하루 하락 한도(30%)를 넘으면 아직 모르는 권리락·분할로 본다
+JUMP = {"KR": .31, "US": .5}   # 확정 전 하루 변동이 이보다 크면 아직 모르는 분할·권리락으로 보고 확정될 때까지 보류한다 (한국의 하루 한도는 30%)
 
 def calc(a):
     u, px, today, calm, ref, sv, cal, since = a; s, m = u["symbol"], u["market"]
     try:
         if sv:
-            J = stored.join(*sv, None if m == "US" else DROP)
+            J = stored.join(*sv[:4], JUMP["US" if m == "US" else "KR"], sv[4])
             if J["why"]: return dict(symbol=s, market=m, src="stored", dataStart=sv[0]["first"], start=sv[0]["start"], trim=sv[0]["trim"], date=max(px) if px else sv[0]["r"][-1][0], price=None, days=sv[0]["n"], n=sv[0]["n"], turnover=0., cut=[], fix=[], hold="mismatch", why=J["why"])
             r = core.analyze_stored(s, m, sv[0], J, today, cal); r["event"] = J["event"]; rows = J["r"]
         else:
@@ -112,7 +112,10 @@ def load_base(m):
     for p in ix["parts"]: E.update(get(p) or sys.exit(f"추세선 묶음 {p} 이 없습니다"))
     if len(E) != ix["count"]: sys.exit(f"추세선 묶음 {m}: {ix['count']}개여야 하는데 {len(E)}개")
     if m == "KR": E = {c: stored.clip(e, c) for c, e in E.items()}
-    days = [d for d in send(dict(run="0-0", op="days", market=m))["days"] if d >= ix["asof"]]; O = {}; prev = {}
+    G = send(dict(run="0-0", op="days", market=m)); days = [d for d in G["days"] if d >= ix["asof"]]; O = {}; prev = {}
+    if m == "KR" and days:   # 장부에 아예 없는 평일이 있으면 그 앞까지만 쓴다. 하루가 비면 다음 날의 기준가를 엉뚱한 날의 종가와 견주게 된다
+        a = datetime.fromisoformat(ix["asof"]); known = set(G["days"]) | set(G["closed"]); hole = next((x for i in range(1, 60) if (d := a + timedelta(i)).weekday() < 5 and (x := d.strftime("%Y-%m-%d")) < days[-1] and x not in known), None)
+        if hole: print("::warning::한국 확정 자료에 빠진 날", hole); days = [d for d in days if d < hole]
     for d in days:
         L = [l.split(",") for l in send(dict(run="0-0", op="day", market=m, date=d))["csv"].strip().split("\n")[1:]]; now = {}
         for x in L:
@@ -167,9 +170,13 @@ def main():
     # 장이 열린 최근 날: 절반 넘는 종목에 값이 있는 날 + 확정 자료가 있는 날
     cal = {}
     for m in ("KR", "US"):
-        n = Counter(d for u, p in got if side(u) == m for d in list(p)[-15:] if p[d][4]); cal[m] = sorted({d for d, c in n.items() if c > .5 * sum(side(u) == m for u, _ in got)} | set((B[m] or {"days": []})["days"]))
+        n = Counter(d for u, p in got if side(u) == m for d in list(p)[-15:] if p[d][4]); seen = {d for d, c in n.items() if c > .5 * sum(side(u) == m for u, _ in got)}
+        hole = min((d for d in seen if B[m] and B[m]["asof"] < d < B[m]["last"] and d not in B[m]["days"]), default=None)
+        if hole: print("::warning::확정 자료에 빠진 날", m, hole); B[m]["days"] = [d for d in B[m]["days"] if d < hole]; B[m]["O"] = {c: [x for x in L if x[0] < hole] for c, L in B[m]["O"].items()}
+        cal[m] = sorted(seen | set((B[m] or {"days": []})["days"]))
     # 알림이 아직 판단하지 않은 날부터만 그때의 선을 되짚는다(주가 바뀌면 선을 한 번 더 그어야 해서 오래 걸린다). 기억이 없으면 마지막 이틀
-    SINCE = {m: (send(dict(run="0-0", op="since", market=m)).get("date") if B[m] else None) or (cal[m][-2:] or [""])[0] for m in cal}; print("알림이 판단할 날", SINCE)
+    # 종목마다 따로 본다. 며칠 보류됐던 종목은 더 앞에서부터 되짚어야 한다
+    SINCE = {m: send(dict(run="0-0", op="since", market=m))["dates"] if B[m] else {} for m in cal}; print("알림이 판단할 날", {m: Counter(v.values()).most_common(4) for m, v in SINCE.items()})
     print("최근 거래일", {m: v[-7:] for m, v in cal.items()})
     # 야후로만 계산하는 종목: 가격이 끊겨 보이면 네이버 수정주가를 상장일부터 받아 이을 수 있는지 본다
     arr = lambda p: (np.array(list(p)), np.array([v[3] for v in p.values()], float), np.array([v[4] for v in p.values()], float))
@@ -181,7 +188,7 @@ def main():
     if A.dump: pickle.dump(dict(got=[(u, (list(p), [v[3] for v in p.values()], [v[4] for v in p.values()], [v[2] for v in p.values()])) for u, p in got], calm=calm, ref=ref, today=today), open(A.dump, "wb"))
     def job(u, p, st):
         e = ent(u) if st else None
-        return (u, p, us_today if u["market"] == "US" else today, calm if u["market"] != "US" else none, ref.get(u["symbol"]), e and (e, B[side(u)]["O"].get(code(u), []), {d: v for d, v in p.items() if None not in v[:4]}, nv.get(u["symbol"])), cal[side(u)], SINCE[side(u)])
+        return (u, p, us_today if u["market"] == "US" else today, calm if u["market"] != "US" else none, ref.get(u["symbol"]), e and (e, B[side(u)]["O"].get(code(u), []), {d: v for d, v in p.items() if None not in v[:4]}, nv.get(u["symbol"]), B[side(u)]["asof"]), cal[side(u)], SINCE[side(u)].get(u["symbol"]) or (cal[side(u)][-2:] or [""])[0])
     # 끝난 주인지는 그 나라 날짜로 본다. 한국은 토요일이어도 미국은 금요일 장중일 수 있다
     with ProcessPoolExecutor() as z:
         R = list(z.map(calc, [job(u, p, True) for u, p in got], chunksize=8))

@@ -186,13 +186,10 @@ export async function getAlertStatus(): Promise<AlertStatus> {
   return { connected: isConnected(), lastSentAt: s?.lastSentAt ?? null, lastRunAt: s?.lastRunAt ?? null, lastCount: s?.lastCount ?? null, lastError: s?.lastError ?? null };
 }
 
-/** 나라마다 알림이 확정값으로 판단을 마친 마지막 날. 매일 계산은 이날부터만 선을 되짚으면 된다. 기억이 없으면 null */
-export async function judgedUntil(us: boolean): Promise<string | null> {
+/** 종목마다 알림이 확정값으로 판단을 마친 마지막 날. 매일 계산은 그날부터만 선을 되짚으면 된다. 기억이 없으면 비어 있다 */
+export async function judgedUntil(us: boolean): Promise<Record<string, string>> {
   const s = (await redis.get<AlertState>(STATE_KEY))?.s ?? {};
-  const n = new Map<string, number>();
-  for (const [symbol, v] of Object.entries(s)) if (!/\.(KS|KQ)$/.test(symbol) === us) n.set(v.slice(1), (n.get(v.slice(1)) ?? 0) + 1);
-  // 거래정지 등으로 뒤처진 몇 종목 때문에 날마다 오래 되짚지 않게, 가장 많은 종목이 있는 날을 쓴다
-  return [...n].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  return Object.fromEntries(Object.entries(s).filter(([symbol]) => !/\.(KS|KQ)$/.test(symbol) === us).map(([symbol, v]) => [symbol, v.slice(1)]));
 }
 
 /** 이 목록에 대한 알림 처리가 끝났는지 (예비 실행이 다시 할 일이 있는지 볼 때) */

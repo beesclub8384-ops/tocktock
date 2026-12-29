@@ -6,7 +6,7 @@ entry: 일요일마다 price-history/bars.py 가 종목마다 만들어 두는 �
   w [[날짜, 종가]] 주마다 마지막 거래일 종가 (r 이 시작하는 주의 앞까지), r [[날짜, 시, 고, 저, 종, 거래량]] 최근 일봉
 join: 매일 거래소·매일 자료와 야후의 최근 값을 뒤에 잇는다. 그사이 분할·권리락이 있으면 앞의 값을 모두 고쳐 눈금을 맞춘다
 """
-from datetime import date
+from datetime import date, timedelta
 from statistics import median
 
 RECENT = 45
@@ -39,11 +39,13 @@ def clip(e, code):
 
 def scale(r, f): return [r[0], *(None if x is None else x * f for x in r[1:5]), r[5] / f, *r[6:]]
 
-def join(e, official, yahoo, naver=None, limit=None):
+def join(e, official, yahoo, naver=None, limit=None, asof=None):
     """official: [(날짜, 시, 고, 저, 종, 거래량, 그날 시작할 때 앞 가격에 곱할 배율|None=모름)] entry 뒤의 확정 자료(거래 없는 날은 거래량 0)
-    yahoo: {날짜: (시, 고, 저, 종, 거래량)}, naver: {날짜: 종가} (수정주가), limit: 하루에 나올 수 있는 가장 큰 하락
+    yahoo: {날짜: (시, 고, 저, 종, 거래량)}, naver: {날짜: 종가} (수정주가), limit: 하루에 나올 수 있는 가장 큰 변동
+    asof: 묶음을 만든 원본의 마지막 날. 종목의 마지막 거래일이 이보다 앞이면 그동안 쉬고 있던 것이다
     돌려주는 값: dict(k 보관함 값에 곱할 배율, r 최근 일봉 [날짜,시,고,저,종,거래량,확정(1)·잠정(0)], date 마지막으로 값을 받은 날, event 배율을 바꾼 날들, why 못 쓰는 이유|None)"""
     R = [[*r, 1] for r in e["r"]]; k = 1.0; ev = []; last = R[-1][0]; idle = 0
+    if asof: a, b = date.fromisoformat(last), date.fromisoformat(asof); idle = sum((a + timedelta(i)).weekday() < 5 for i in range(1, (b - a).days + 1))
     def apply(f, d):
         nonlocal R, k
         R = [scale(r, f) for r in R]; k *= f; ev.append([d, float(f"{f:.8g}")])
@@ -61,15 +63,17 @@ def join(e, official, yahoo, naver=None, limit=None):
     def shift(src):
         q = [src[r[0]] / r[4] for r in R[-12:] if src.get(r[0])]
         if len(q) < 4: return None
+        # 이미 확정된 권리락을 그쪽이 옛 값에 아직 반영하지 않은 경우, 권리락 뒤의 마지막 날은 우리와 같다. 새 사건이 아니다
+        if abs(q[-1] - 1) <= NOISE: return 1.0
         m = median(q); near = sum(abs(x / m - 1) < .01 for x in q)
         return m if near >= .75 * len(q) else None
-    ys = shift({d: v[3] for d, v in yahoo.items()}); ns = shift(naver or {}); g = None
+    ys = shift({d: v[3] for d, v in yahoo.items()}); ns = shift(naver or {})
     if new:
         if ys is None and ns is None: return dict(why="compare")
-        if ys and abs(ys - 1) > NOISE: g = ys
-        elif ns and abs(ns - 1) > NOISE: g = ns
-        if g:
-            if ys and ns and abs(ys - 1) > NOISE and abs(ns - 1) > NOISE and abs(ys / ns - 1) > .03: return dict(why="event")
+        # 네이버 수정주가가 있으면 그쪽을 믿는다. 야후 혼자 다르다고 하면 곱하지 않는다(정말 큰 분할이면 아래 limit 에서 걸려 보류된다)
+        g = ns if ns is not None else ys
+        if abs(g - 1) > NOISE:
+            if ns is not None and ys is not None and abs(ys - 1) > NOISE and abs(ys / ns - 1) > .03: return dict(why="event")
             apply(g, new[0])
     for d in new:
         o, h, l, c, v = yahoo[d]

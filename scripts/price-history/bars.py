@@ -82,7 +82,7 @@ class Bars:
         it = sorted(self.base.items()); parts = []; cur = {}; size = 0
         for k, v in it:
             cur[k] = v; size += len(v["w"]) * 14 + 4000
-            if size > 6_000_000: parts.append(cur); cur, size = {}, 0
+            if size > 4_000_000: parts.append(cur); cur, size = {}, 0
         if cur: parts.append(cur)
         if self.save:                                # 저장한 파일을 몇 개 다시 꺼내 보낸 것과 똑같은지 본다
             wrong = [s for s, h in self.sent.items() if hashlib.sha256(base64.b64decode(server(dict(op="barsget", market=self.m, symbol=s)).get("file") or "")).hexdigest() != h]

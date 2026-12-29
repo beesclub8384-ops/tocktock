@@ -81,9 +81,9 @@ export function TrendChart({ detail }: { detail: TrendBuyDetail }) {
   const [days, setDays] = useState<DayRow[] | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [frame, setFrame] = useState<Frame>("W");
-  const [years, setYears] = useState<number | null>(5);
   const [fit, setFit] = useState(false);
   const [proof, setProof] = useState(false);
+  const [today] = useState(() => isoOf(Date.now() + 9 * 3_600_000)); // 한국 날짜
   const [picked, setPicked] = useState<string | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const built = useRef<Built | null>(null);
@@ -91,6 +91,8 @@ export function TrendChart({ detail }: { detail: TrendBuyDetail }) {
   const seen = useRef<{ from: string; to: string } | null>(null);
   const shown = useRef<{ dates: string[]; bars: Candle[] }>({ dates: [], bars: [] });
   const fitRef = useRef(false);
+  /** 새로 만든 빈 차트가 보던 기간을 덮어쓰지 않게, 봉을 채운 뒤부터 기간을 기억한다 */
+  const ready = useRef(false);
   const dark = useIsDark();
   const us = detail.market === "US";
   const has = detail.lower !== undefined && detail.upper !== undefined;
@@ -153,13 +155,14 @@ export function TrendChart({ detail }: { detail: TrendBuyDetail }) {
     const onRange = () => {
       const r = chart.timeScale().getVisibleLogicalRange();
       const d = shown.current.dates;
-      if (!r || d.length === 0) return;
+      if (!ready.current || !r || d.length === 0) return;
       const at = (i: number) => d[Math.max(0, Math.min(d.length - 1, Math.round(i)))];
       seen.current = { from: at(r.from), to: at(r.to) };
     };
     chart.timeScale().subscribeVisibleLogicalRangeChange(onRange);
     return () => {
       built.current = null;
+      ready.current = false;
       chart.remove();
     };
   }, [days, dark, detail, has, us]);
@@ -184,13 +187,12 @@ export function TrendChart({ detail }: { detail: TrendBuyDetail }) {
     const dates = [...bars.map((b) => b.date), ...next];
     for (const l of LINES) c.lines[l.id]?.setData(dates.flatMap((d) => ((v) => (typeof v === "number" ? [{ time: d as Time, value: v }] : []))(linesAt(detail, d)?.[l.id])));
     shown.current = { dates, bars };
-    if (years !== null || !keep) showYears(years ?? 5);
+    if (!keep) showYears(5);
     else {
       const at = (d: string) => ((i) => (i < 0 ? dates.length - 1 : i))(dates.findIndex((x) => x >= d));
       c.chart.timeScale().setVisibleLogicalRange({ from: at(keep.from), to: Math.max(at(keep.from) + 5, at(keep.to)) });
     }
-    // years 는 단추를 누른 때에만 반영한다. 끌거나 확대한 뒤에는 보던 자리를 지킨다
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    ready.current = true;
   }, [bars, frame, has, detail, dark, showYears]);
 
   // 표시: 저점선 반등은 늘, 나머지는 "근거 보기"에서만
@@ -231,7 +233,7 @@ export function TrendChart({ detail }: { detail: TrendBuyDetail }) {
   const line = at && has ? linesAt(detail, at) : null;
   const prev = bar ? bars[bars.indexOf(bar) - 1] : undefined;
   const change = bar && prev ? (bar.close / prev.close - 1) * 100 : null;
-  const open = bar === last && last ? stillOpen(last.date, frame, isoOf(Date.now() + 9 * 3_600_000)) : false;
+  const open = bar === last && last ? stillOpen(last.date, frame, today) : false;
   const p = (v: number | null | undefined) => (typeof v === "number" ? exactPrice(v, detail.market) : "–");
   const noOpen = days?.some((d) => d[1] === null) ?? false;
 
@@ -249,7 +251,6 @@ export function TrendChart({ detail }: { detail: TrendBuyDetail }) {
               aria-pressed={f.id === frame}
               onClick={() => {
                 setPicked(null);
-                setYears(null);
                 setFrame(f.id);
               }}
               className={seg(f.id === frame)}

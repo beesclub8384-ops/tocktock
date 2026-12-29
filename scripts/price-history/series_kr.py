@@ -14,7 +14,7 @@ from collect import server
 from history import KST, naver_kr, yahoo_all
 from history_audit import read
 import kr_events
-from series_common import Saver, finish, long_breaks, spikes
+from series_common import Saver, finish, long_breaks, ordered, spikes
 import bars
 
 def official():
@@ -152,7 +152,7 @@ def main():
         except Exception as e: return c, repr(e)
     sv = Saver("KR", os.environ.get("SAVE") == "1"); st = Counter(); kinds = Counter(); sc = Counter(); leap = []; bad = []; years = {}
     with ThreadPoolExecutor(8) as z:
-        for i, (c, x) in enumerate(z.map(one, sorted(set(codes) | set(H)))):
+        for i, (c, x) in enumerate(ordered(z, one, sorted(set(codes) | set(H)))):
             if x is None: st["거래 없음"] += 1; continue
             if isinstance(x, str): st["오류"] += 1; print("오류", c, x); continue
             S = x["S"]

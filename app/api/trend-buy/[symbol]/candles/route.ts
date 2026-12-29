@@ -26,15 +26,19 @@ async function stored(d: TrendBuyDetail): Promise<DayRow[]> {
   if (!raw) throw new Error("보관함에 일봉이 없음");
   const file = JSON.parse(gunzipSync(raw).toString("utf-8")) as BarsFile;
   const { k, asof, tail } = d.bars!;
-  // 일요일에 보관함이 새로 만들어지면 그사이의 분할이 파일에 들어가 있다. 다음 계산 전까지는 겹치는 날의 종가로 어느 쪽인지 가린다
-  for (const more of k === 1 ? [1] : [k, 1]) {
-    const days = decodeBars(file, more, d.start);
-    const last = days[days.length - 1];
-    if (!last) break;
-    const same = tail.find((t) => t[0] === last[0]);
-    if (last[0] === asof ? more === k : same && Math.abs(last[4] / same[4] - 1) < 0.002) return [...days, ...tail.filter((t) => t[0] > last[0])];
+  let days = decodeBars(file, k, d.start);
+  const last = days[days.length - 1];
+  if (!last || last[0] < asof) throw new Error("보관함과 계산의 기준이 다름");
+  if (last[0] > asof) {
+    // 계산한 뒤에 보관함이 새로 만들어졌다. 그사이의 분할이 파일에 들어가 있을 수 있어, 둘 다 가진 가장 늦은 날의 종가로 눈금을 맞춘다
+    days = decodeBars(file, 1, d.start);
+    const by = new Map(days.map((x) => [x[0], x[4]]));
+    const same = [[d.date, d.price] as const, ...[...tail].reverse().map((t) => [t[0], t[4]] as const)].find(([x, p]) => p && by.has(x));
+    if (!same) throw new Error("보관함과 계산에 겹치는 날이 없음");
+    const more = same[1]! / by.get(same[0])!;
+    if (Math.abs(more - 1) > 0.002) days = decodeBars(file, more, d.start);
   }
-  throw new Error("보관함과 계산의 기준이 다름");
+  return [...days, ...tail.filter((t) => t[0] > last[0])];
 }
 
 /** 야후 일봉. 계산할 때 뺀 날은 빼고 이어 붙인 비율도 똑같이 곱한다 (선과 가격의 기준이 같아야 한다) */
