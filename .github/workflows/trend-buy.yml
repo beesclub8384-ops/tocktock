@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       save:
-        description: '톡톡에 저장 (끄면 계산만 해 본다)'
+        description: '톡톡에 저장 (끄면 계산만 하고 예전 방식과 견준다)'
         type: boolean
         default: true
       backtest:
@@ -41,7 +41,7 @@ jobs:
           cache-dependency-path: scripts/trend-buy/requirements.txt
       - run: pip install -r scripts/trend-buy/requirements.txt
       - run: python scripts/trend-buy/selftest.py
-      - run: python scripts/trend-buy/build.py ${{ github.event_name == 'workflow_dispatch' && !inputs.save && '--no-save' || '' }} ${{ github.event.schedule == '41 12 * * 1-6' && '--late' || '' }}
+      - run: python scripts/trend-buy/build.py ${{ github.event_name == 'workflow_dispatch' && !inputs.save && '--no-save --compare' || '' }} ${{ github.event.schedule == '41 12 * * 1-6' && '--late' || '' }}
       - name: 실패 알림
         if: (failure() || cancelled()) && github.ref == 'refs/heads/master'
         env:
