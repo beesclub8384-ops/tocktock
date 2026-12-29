@@ -68,14 +68,19 @@ assert.equal(backDate("2026-01-15", "m3"), "2025-10-15");
 assert.equal(backDate("2024-02-29", "y1"), "2023-02-28");
 assert.equal(backDate("2026-01-03", "w1"), "2025-12-27");
 
-// 7. 기간 변화: 이력이 모자라면 null, 순매수가 하루라도 비면 금액만 null
+// 7. 기간 변화: 이력이 모자라면 null, 순매수는 끝의 이틀까지 늦을 수 있고 중간이 비면 금액만 null
 const p = make(40);
 assert.equal(periodChange(cleanSeries(p.rows, p.flow), p.flow, "m3"), null);
 const m1 = periodChange(cleanSeries(p.rows, p.flow), p.flow, "m1")!;
 const base = p.rows.find((r) => r.date === m1.from)!;
 assert.equal(m1.diff, Math.round((p.rows[39].ratio - base.ratio) * 100) / 100);
 assert.equal(m1.eok, Math.round(p.flow.filter((f) => f.date > m1.from).reduce((s, f) => s + f.amt, 0) / 100));
-assert.equal(periodChange(cleanSeries(p.rows, p.flow), p.flow.slice(0, -1), "m1")!.eok, null);
+assert.equal(m1.eokTo, p.rows[39].date);
+const late = periodChange(cleanSeries(p.rows, p.flow), p.flow.slice(0, -1), "m1")!;
+assert.equal(late.eok, Math.round(p.flow.slice(0, -1).filter((f) => f.date > m1.from).reduce((s, f) => s + f.amt, 0) / 100));
+assert.equal(late.eokTo, p.flow[p.flow.length - 2].date);
+assert.equal(periodChange(cleanSeries(p.rows, p.flow), p.flow.slice(0, -3), "m1")!.eok, null);
+assert.equal(periodChange(cleanSeries(p.rows, p.flow), p.flow.filter((_, i) => i !== p.flow.length - 4), "m1")!.eok, null);
 
 // 8. 순매수 자료가 없는 급변일은 "없음"이 아니라 null
 const blind = cleanSeries(burn.rows, burn.flow.slice(70));

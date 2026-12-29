@@ -167,6 +167,9 @@ export function backDate(date: string, period: PeriodKey | "y3"): string {
   return new Date(Date.UTC(y, m - 1 - months, Math.min(d, last))).toISOString().slice(0, 10);
 }
 
+/** 순매수는 다음 날 저녁에야 들어온다. 끝에서 이만큼까지 비는 것은 "아직 안 들어옴"으로 보고 들어온 날까지만 더한다 */
+const FLOW_LAG = 2;
+
 /** 기준일(그날이 휴장이면 직전 거래일)과 마지막 날을 견준다. 이력이 모자라면 null */
 export function periodChange({ rows, odd, unknown }: Pick<Cleaned, "rows" | "odd" | "unknown">, flowRows: FlowRow[], period: PeriodKey): PeriodChange | null {
   if (rows.length < 2) return null;
@@ -178,11 +181,14 @@ export function periodChange({ rows, odd, unknown }: Pick<Cleaned, "rows" | "odd
   const from = rows[i].date;
   const within = flowRows.filter((f) => f.date > from && f.date <= last.date);
   const has = new Set(within.map((f) => f.date));
-  const complete = rows.slice(i + 1).every((r) => has.has(r.date));
+  const need = rows.slice(i + 1).map((r) => r.date);
+  const end = need.findLastIndex((d) => has.has(d));
+  const complete = end >= 0 && need.length - 1 - end <= FLOW_LAG && need.slice(0, end + 1).every((d) => has.has(d));
   return {
     from,
     diff: round2(last.ratio - rows[i].ratio),
     eok: complete ? Math.round(within.reduce((s, f) => s + f.amt, 0) / 100) : null, // 백만원 → 억원
+    eokTo: complete ? need[end] : null,
     other: unknown.some((d) => d > from) ? null : round2(odd.filter((o) => o.date > from).reduce((s, o) => s + o.rest, 0)),
     oddCount: odd.filter((o) => o.date > from).length,
   };

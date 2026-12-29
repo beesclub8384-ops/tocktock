@@ -242,6 +242,7 @@ export function ForeignView({ initial }: { initial: ForeignList | null }) {
   const selected = open ? list.stocks.find((s) => s.ticker === open) ?? null : null;
   const samsung = list.stocks.find((s) => s.ticker === "005930") ?? null;
   const from = pool.find((s) => s.date === list.lastDate && s.changes[period])?.changes[period]?.from ?? null;
+  const flowTo = pool.find((s) => s.date === list.lastDate && s.changes[period]?.eokTo)?.changes[period]?.eokTo ?? null;
 
   return (
     <>
@@ -297,7 +298,7 @@ export function ForeignView({ initial }: { initial: ForeignList | null }) {
         최근 {label} 동안 외국인 지분율이 <span className={tone(1)}>늘어난 종목 {top.up.length}개</span>, <span className={tone(-1)}>줄어든 종목 {top.down.length}개</span>
         {top.flat > 0 && <span className="text-muted-foreground">, 그대로 {top.flat}개</span>}
       </p>
-      {from && <p className="mt-1 text-xs text-muted-foreground">{dateText(from, true)}과 {dateText(list.lastDate, true)}을 비교했습니다.</p>}
+      {from && <p className="mt-1 text-xs text-muted-foreground">{dateText(from, true)}과 {dateText(list.lastDate, true)}을 비교했습니다.{flowTo && flowTo < list.lastDate && ` 순매수는 하루쯤 늦게 들어와 ${dateText(flowTo, true)}까지의 합계입니다.`}</p>}
 
       <div className="mt-3 grid gap-3 md:grid-cols-2">
         <TopList title="많이 늘어난 종목" stocks={top.up.slice(0, 5)} period={period} onOpen={openStock} />

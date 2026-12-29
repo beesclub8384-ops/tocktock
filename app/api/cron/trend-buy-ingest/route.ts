@@ -114,6 +114,11 @@ export async function POST(request: Request) {
     // 상장돼 있는데 이번에 가격을 못 받은 종목은 앞선 값을 (그 날짜 그대로) 옮겨 담는다
     const last = await redis.get<TrendBuyList>(TREND_BUY_LIST_KEY);
     const old = last?.meta.v === TREND_BUY_VERSION ? last : null; // 옛 형식의 값은 옮겨 담지 않는다
+    // 새벽에 늦게 돈 실행은 야후가 전날 종가를 아직 안 줘서 더 옛날 값일 수 있다. 화면을 뒤로 돌리지 않는다
+    const back = (a: string | null | undefined, b: string | null | undefined) => Boolean(b) && (!a || a < b!);
+    if (old && (back(meta.krDate, old.meta.krDate) || back(meta.usDate, old.meta.usDate))) {
+      return NextResponse.json({ ok: true, rows: 0, skipped: `한국 ${meta.krDate}, 미국 ${meta.usDate} 종가는 지금 화면(${old.meta.krDate}, ${old.meta.usDate})보다 옛날 값입니다` });
+    }
     const keep = new Set((Array.isArray(body.keep) ? body.keep : []).filter((s) => typeof s === "string" && !have.has(s)));
     // 2주 넘게 못 받으면 상장폐지·인수로 보고 더는 남기지 않는다
     const oldest = new Date(Date.parse(meta.updatedAt) - 14 * 86400000).toISOString().slice(0, 10);

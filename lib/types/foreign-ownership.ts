@@ -17,8 +17,10 @@ export interface PeriodChange {
   from: string;
   /** 지분율 변화 (%p) */
   diff: number;
-  /** 같은 기간 외국인 순매수 금액 합 (억원). 하루라도 자료가 비면 null */
+  /** 같은 기간 외국인 순매수 금액 합 (억원). 중간에 하루라도 자료가 비면 null */
   eok: number | null;
+  /** 순매수를 더한 마지막 날. 순매수는 지분율보다 하루쯤 늦게 들어온다. eok 가 null 이면 null */
+  eokTo: string | null;
   /** 급변일에 순매수로 설명되지 않은 몫의 합 (%p, 추정). 급변일인데 순매수 자료가 모자라 못 가린 날이 있으면 null */
   other: number | null;
   /** 순매수로 설명되지 않는 급변일 수 (합이 상쇄돼 0 이어도 알 수 있게) */

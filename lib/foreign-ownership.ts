@@ -5,7 +5,7 @@
  *       (2026-12-27 확인: 한도 49% 인 SK텔레콤 2026-04-27 값 38.92 ≒ 증권사 보고서 외국인지분율 38.97,
  *       큰 매도일의 변화폭도 전체 주식 수로 나눈 값과 맞음). 한도를 곱하지 말 것. 순매수 = Supabase investor_detail_daily(한국투자증권),
  *       종목 순위 = 네이버 시가총액 목록(보통주).
- * 키: foreign:v2:list = 목록 전체(한 번에 바뀐다), foreign:v2:series:{종목} = 2015년부터의 일별 값.
+ * 키: foreign:v3:list = 목록 전체(한 번에 바뀐다), foreign:v2:series:{종목} = 2015년부터의 일별 값.
  */
 import { redis } from "./redis.ts";
 import { requireDb } from "./ant-trend/supabase.ts";
@@ -17,7 +17,7 @@ const FULL_START = "20150101";
 /** 수집이 며칠 끊겨도 앞선 값을 보여 준다. 오래됐는지는 화면이 updatedAt 으로 알린다 */
 const TTL_SECONDS = 30 * 24 * 60 * 60;
 const BATCH = 8;
-const LIST_KEY = "foreign:v2:list";
+const LIST_KEY = "foreign:v3:list";
 const LOCK_KEY = "foreign:v2:lock";
 const seriesKey = (t: string) => `foreign:v2:series:${t}`;
 

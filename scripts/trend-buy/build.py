@@ -201,7 +201,8 @@ def main():
         it = list(detail.items()); run = f"{os.environ.get('GITHUB_RUN_ID', '0')}-{os.environ.get('GITHUB_RUN_ATTEMPT', '1')}"
         for i in range(0, len(it), 80): send(dict(run=run, detail=dict(it[i:i+80])))
         # 목록은 상세가 다 들어간 뒤 마지막에 바꾼다. keep = 상장돼 있는데 이번에 값을 못 낸 종목
-        print("저장", send(dict(run=run, keep=sorted({*miss, *(e[0] for e in err)}), list=dict(meta=meta, rows=rows))))
+        s = send(dict(run=run, keep=sorted({*miss, *(e[0] for e in err)}), list=dict(meta=meta, rows=rows))); print("저장", s)
+        if s.get("skipped"): print("::warning::저장하지 않고 앞선 값을 남겼습니다:", s["skipped"]); return   # 다음 예약 실행이 새 값으로 채운다
         a = send(dict(run=run, alert=True)); print("알림", a)   # 선에 새로 가까워진 종목을 텔레그램으로 (lib/trend-alert.ts)
         if not a.get("connected"): print("::warning::텔레그램이 연결되지 않아 알림을 보내지 못했습니다")
     if lagged > .2 * max(1, len(kr)): print(f"::warning::야후가 네이버보다 늦은 종목이 {lagged}개입니다")
