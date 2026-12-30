@@ -40,6 +40,9 @@ def decode(f):
         out.append((day(n), None if f["o"][i] is None else (c + f["o"][i]) / s, (c + f["h"][i]) / s, (c - f["l"][i]) / s, c / s, f["q"][i], k, u))
     return out
 
+# 이미 확인한 정답 (종목, 날짜, 그날 실제 종가, 지금 주식 크기로 바꾼 종가). 하나라도 다르면 저장하지 않는다
+KNOWN = dict(KR=[("005930", "2018-04-27", 2650000, 53000), ("005930", "2020-03-09", 54200, 54200)], US=[])
+
 class Bars:
     def __init__(self, m, save):
         U, src = universe.universe(); self.m, self.save, self.f, self.n, self.base, self.st, self.bad = m, save, {}, 0, {}, Counter(), []
@@ -67,6 +70,8 @@ class Bars:
         back = decode(f)                             # 적은 값을 다시 풀어 원본과 같은지 바로 확인한다
         for a, r in zip(rows, back):
             if a[0] != r[0] or any((x is None) != (y is None) or x is not None and abs(x - y) > 1e-5 * abs(x) for x, y in zip(a[1:5], r[1:5])): raise RuntimeError(f"{s} {a[0]} 되돌린 값이 다름 {a} {r}")
+        for c, d, a, b in KNOWN[self.m]:
+            if c == s and not any(x[0] == d and abs(x[4] - a) < .5 and abs(x[4] * x[6] - b) < .5 for x in back): raise RuntimeError(f"정답과 다름 {c} {d}")
         self.base[s] = stored.entry([(d, (o or None) and o * k, h * k, l * k, c * k, v / k, u) for d, o, h, l, c, v, k, u in rows], breaks)
         if self.st["종목"] % 40 == 1: self.sent[s] = hashlib.sha256(b).hexdigest()
         self.f[s] = base64.b64encode(b).decode(); self.n += len(self.f[s])
@@ -77,7 +82,11 @@ class Bars:
     def finish(self, asof):
         """asof: 원본 자료의 마지막 날. 이 날까지는 여기 담겼고, 그 뒤는 매일 계산이 매일 자료로 잇는다"""
         self.flush(); miss = sorted(set(self.want) - set(self.base))
-        print("일봉", self.m, dict(self.st), "바이트", self.total, "없는 종목", len(miss), miss[:60], "고저 모순", len(self.bad), self.bad[:12], flush=True)
+        print("일봉", self.m, dict(self.st), "바이트", self.total, "없는 종목", len(miss), miss[:60], "고저 모순", len(self.bad), flush=True)
+        far = [b for b in self.bad if max(max(b[5], b[2] or b[5]) / b[3] if b[3] else 9, b[4] / min(b[5], b[2] or b[5])) > 1.005]
+        print("고저 모순 연도별", dict(sorted(Counter(b[1][:4] for b in self.bad).items())), "그중 0.5% 넘게 어긋난 것", dict(sorted(Counter(b[1][:4] for b in far).items())), far[-8:])
+        for c, *_ in KNOWN[self.m]:
+            if c not in self.base: raise RuntimeError(f"정답을 아는 {c} 가 빠짐. 저장하지 않음")
         if len(self.base) < .9 * len(self.want): raise RuntimeError(f"일봉 {self.m}: 대상 {len(self.want)}개 가운데 {len(self.base)}개만 만들어져 저장하지 않음")
         it = sorted(self.base.items()); parts = []; cur = {}; size = 0
         for k, v in it:
