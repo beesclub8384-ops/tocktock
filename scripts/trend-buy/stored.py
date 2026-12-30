@@ -58,7 +58,8 @@ def join(e, official, yahoo, naver=None, limit=None, asof=None):
             apply(f, d)
         if v > 0 and o > 0 and l > 0: R.append([d, o, h, l, c, v, 1]); idle = 0
         else: idle += 1
-    new = sorted(d for d in yahoo if d > last)
+    # 원본이 이미 다룬 날(asof 까지)에 거래가 없었다면 없었던 것이다. 거래정지 종목의 야후 옛 값을 새 날로 잇지 않는다
+    new = sorted(d for d in yahoo if d > max(last, asof or ""))
     # 확정 자료가 아직 없는 날에 분할·권리락이 있었는지: 그 앞 날들의 값이 다른 곳에서 한꺼번에 같은 비율로 바뀌어 있으면 있었던 것이다
     def shift(src):
         q = [src[r[0]] / r[4] for r in R[-12:] if src.get(r[0])]
@@ -75,6 +76,7 @@ def join(e, official, yahoo, naver=None, limit=None, asof=None):
         g = ns if ns is not None else ys
         if abs(g - 1) > NOISE:
             if ns is not None and ys is not None and abs(ys - 1) > NOISE and abs(ys / ns - 1) > .03: return dict(why="event")
+            if 1 < g < 1.3: return dict(why="event")       # 권리락은 1 보다 작고 병합은 훨씬 크다. 어중간하게 큰 값은 그쪽이 옛 보정을 고친 것일 수 있다
             apply(g, new[0])
     for d in new:
         o, h, l, c, v = yahoo[d]

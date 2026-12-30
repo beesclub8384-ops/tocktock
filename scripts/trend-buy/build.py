@@ -64,6 +64,7 @@ def naver_close(sym, start="20260831"):
         return out or None
     except Exception: return None
 
+STORED = False   # 보관함 일봉으로 바꾸기 전 견주는 중. 확인이 끝나면 True 로 바꾼다 (그전까지 저장하는 실행은 야후로 계산)
 ALERT_DAYS = 6   # 알림이 되짚어 보는 거래일 수. 며칠 빠지고 돌아도 그사이 닿은 날을 찾는다
 JUMP = {"KR": .31, "US": .3}   # 확정 전 하루 변동이 이보다 크면 아직 모르는 분할·권리락으로 보고 확정될 때까지 보류한다 (한국의 하루 한도는 30%)
 
@@ -77,7 +78,9 @@ def calc(a):
         else:
             D = list(px); r = core.analyze(s, m, D, [px[d][3] for d in D], [px[d][4] for d in D], today, calm, ref)
             rows = [[d, *(x if x and x > 0 else None for x in px[d][:4]), px[d][4], 1] for d in D[-40:] if px[d][4]]
-        r["touch"] = core.touch_days(r, rows, [x for x in cal[-ALERT_DAYS:] if x >= since]); r.pop("_dv", None); return r
+        r["touch"] = core.touch_days(r, rows, [x for x in cal[-ALERT_DAYS:] if x >= since]); dv = r.pop("_dv", None)
+        if os.environ.get("COMPARE") and dv: r["wk"] = {stored.week(str(a)): float(b) for a, b in zip(*dv)}   # 견주기 시험에서만
+        return r
     except Exception as e: return dict(symbol=s, error=repr(e)[:200])
 
 def sig(x, n=7): return None if x is None else float(f"{x:.{n}g}")
@@ -135,8 +138,10 @@ def compare(got, new, old):
         if a["hold"] or b["hold"]: n[f"보류 {b['hold'] or '선 있음'}→{a['hold'] or '선 있음'}"] += 1; continue
         q = [abs(a[k] / b[k] - 1) if a[k] and b[k] else 0 if a[k] is b[k] else 9 for k in ("lower", "upper", "low")]; m = max(q)
         n["선 1% 안에서 같음" if m < .01 else "5% 안" if m < .05 else "20% 안" if m < .2 else "크게 다름"] += 1; n["합계 " + ("같음" if a["count"] == b["count"] else "늘어남" if a["count"] > b["count"] else "줄어듦")] += 1; n["시작일 " + ("같음" if a["start"] == b["start"] else "앞당겨짐" if a["start"] < b["start"] else "늦춰짐")] += 1
-        if m >= .2: far.append((u["symbol"], a["start"], b["start"], a["count"], b["count"], round(m, 2)))
-    print("앞뒤 비교", json.dumps(dict(n), ensure_ascii=False)); print("크게 다른 종목", far[:60])
+        near = abs((np.datetime64(a["start"]) - np.datetime64(b["start"])).astype(int)) <= 7; q = [abs(a["wk"][k] / b["wk"][k] - 1) for k in a["wk"].keys() & b["wk"].keys()]; dif = sum(x > .005 for x in q)
+        why = "시작일이 다름" if not near else "주봉 종가가 다른 주가 있음" if dif else "주봉은 같음"; size = "1% 안" if m < .01 else "20% 안" if m < .2 else "크게"; n[f"[{size}] {why}"] += 1
+        if m >= .2 and near: far.append((u["symbol"], a["start"], a["count"], b["count"], round(m, 2), f"다른 주 {dif}/{len(q)}", f"최대 {max(q):.3f}", len(a["wk"]) - len(b["wk"])))
+    print("앞뒤 비교", json.dumps(dict(n), ensure_ascii=False)); print("시작일이 같은데 크게 다른 종목", len(far), far[:70])
     for s in ("005930.KS", "000660.KS", "TSLA", "AAPL"):
         for t, L in (("새", new), ("옛", old)): print("비교", s, t, json.dumps(next(({k: r.get(k) for k in "start hold count nl nu nd lower upper low price date p1 p2 p3 p4 touch error".split()} for r in L if r["symbol"] == s), None), ensure_ascii=False))
 
@@ -145,9 +150,10 @@ def main():
     if A.late:   # 예비 실행: 오늘 이미 갱신됐고 알림도 나갔으면 아무것도 하지 않는다
         c = send(dict(run="0-0", check=True)); print("예비 실행 확인", c)
         if c.get("fresh"): return
+    if A.compare: os.environ["COMPARE"] = "1"
     t0 = time.time(); today = datetime.now(KST).strftime("%Y-%m-%d"); us_today = datetime.now(NY).strftime("%Y-%m-%d"); U, src = universe(); print("대상", len(U), src)
     # 보관함은 운영(master)에서 도는 이 작업만 읽을 수 있다. 다른 가지에서는 예전처럼 야후로만 계산해 본다
-    B = {m: None if A.yahoo or A.dump or os.environ.get("GITHUB_REF") != "refs/heads/master" else load_base(m) for m in ("KR", "US")}
+    B = {m: None if A.yahoo or A.dump or not (STORED or A.compare) or os.environ.get("GITHUB_REF") != "refs/heads/master" else load_base(m) for m in ("KR", "US")}
     code = lambda u: u["symbol"].replace(".", "-") if u["market"] == "US" else u["symbol"][:6]; side = lambda u: "US" if u["market"] == "US" else "KR"
     ent = lambda u: (B[side(u)] or {"E": {}})["E"].get(code(u))
     get = lambda u: yahoo(u["symbol"], bool(ent(u)) and not A.compare)
