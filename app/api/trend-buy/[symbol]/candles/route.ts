@@ -85,9 +85,18 @@ export async function GET(_req: Request, { params }: { params: Promise<{ symbol:
     const found = await getTrendBuyDetail(symbol);
     if (!found) return NextResponse.json({ error: "없는 종목입니다" }, { status: 404 });
     const d = found.detail;
-    const days = d.src === "stored" && d.bars ? await stored(d) : await yahoo(d);
+    let days: DayRow[] | null = null;
+    let backup = false;
+    if (d.src === "stored" && d.bars) {
+      days = await stored(d).catch((e) => {
+        console.error("trend-buy candles 보관함", symbol, e instanceof Error ? e.message : e);
+        return null;
+      });
+      backup = days === null; // 보관함을 못 읽으면 야후로 그리되 화면에 적는다
+    }
+    days ??= await yahoo(d);
     if (days.length < 2) throw new Error("가격이 비어 있음");
-    return NextResponse.json({ symbol, days }, { headers: { "Cache-Control": "private, max-age=600" } });
+    return NextResponse.json({ symbol, days, backup }, { headers: { "Cache-Control": "private, max-age=600" } });
   } catch (e) {
     console.error("trend-buy candles", symbol, e instanceof Error ? e.message : e);
     return NextResponse.json({ error: "가격을 받지 못했습니다" }, { status: 502 });

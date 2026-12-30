@@ -49,7 +49,7 @@ class Bars:
         self.want = {}
         for x in U:
             if (x["market"] == "US") == (m == "US"): self.want[x["symbol"].split(".")[0] if m == "KR" else x["symbol"].replace(".", "-")] = x["symbol"]
-        print("일봉 대상", m, len(self.want), src, flush=True); self.total = 0; self.sent = {}
+        print("일봉 대상", m, len(self.want), src, flush=True); self.total = 0; self.sent = {}; self.put = 0
     def add(self, s, S, raw, breaks):
         try: self._add(s, S, raw, breaks)
         except Exception as e: self.st["오류"] += 1; print("일봉 오류", s, repr(e)[:200], flush=True)
@@ -70,11 +70,11 @@ class Bars:
         back = decode(f)                             # 적은 값을 다시 풀어 원본과 같은지 바로 확인한다
         for a, r in zip(rows, back):
             if a[0] != r[0] or any((x is None) != (y is None) or x is not None and abs(x - y) > 1e-5 * abs(x) for x, y in zip(a[1:5], r[1:5])): raise RuntimeError(f"{s} {a[0]} 되돌린 값이 다름 {a} {r}")
-        for c, d, a, b in KNOWN[self.m]:
-            if c == s and not any(x[0] == d and abs(x[4] - a) < .5 and abs(x[4] * x[6] - b) < .5 for x in back): raise RuntimeError(f"정답과 다름 {c} {d}")
-        self.base[s] = stored.entry([(d, (o or None) and o * k, h * k, l * k, c * k, v / k, u) for d, o, h, l, c, v, k, u in rows], breaks)
+        for code, when, then, now in KNOWN[self.m]:
+            if code == s and not any(x[0] == when and abs(x[4] - then) < .5 and abs(x[4] * x[6] - now) < .5 for x in back): raise RuntimeError(f"정답과 다름 {code} {when}")
+        base = stored.entry([(d, (o or None) and o * k, h * k, l * k, c * k, v / k, u) for d, o, h, l, c, v, k, u in rows], breaks)
         if self.st["종목"] % 40 == 1: self.sent[s] = hashlib.sha256(b).hexdigest()
-        self.f[s] = base64.b64encode(b).decode(); self.n += len(self.f[s])
+        self.f[s] = base64.b64encode(b).decode(); self.n += len(self.f[s]); self.base[s] = base; self.put += 1   # 묶음에는 파일이 있는 종목만 넣는다
         if self.n > 2_500_000 or len(self.f) >= 100: self.flush()
     def flush(self):
         if self.f and self.save: server(dict(op="bars", market=self.m, files=self.f))
@@ -87,6 +87,7 @@ class Bars:
         print("고저 모순 연도별", dict(sorted(Counter(b[1][:4] for b in self.bad).items())), "그중 0.5% 넘게 어긋난 것", dict(sorted(Counter(b[1][:4] for b in far).items())), far[-8:])
         for c, *_ in KNOWN[self.m]:
             if c not in self.base: raise RuntimeError(f"정답을 아는 {c} 가 빠짐. 저장하지 않음")
+        if self.st["오류"] > .01 * len(self.want) or self.put != len(self.base) or not self.sent: raise RuntimeError(f"일봉 {self.m}: 오류 {self.st['오류']}개, 보낸 파일 {self.put}개, 묶음 {len(self.base)}개. 묶음을 바꾸지 않음")
         if len(self.base) < .9 * len(self.want): raise RuntimeError(f"일봉 {self.m}: 대상 {len(self.want)}개 가운데 {len(self.base)}개만 만들어져 저장하지 않음")
         it = sorted(self.base.items()); parts = []; cur = {}; size = 0
         for k, v in it:

@@ -79,6 +79,7 @@ interface Built {
 
 export function TrendChart({ detail }: { detail: TrendBuyDetail }) {
   const [days, setDays] = useState<DayRow[] | null>(null);
+  const [backup, setBackup] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [frame, setFrame] = useState<Frame>("W");
   const [fit, setFit] = useState(false);
@@ -101,7 +102,10 @@ export function TrendChart({ detail }: { detail: TrendBuyDetail }) {
     const ac = new AbortController();
     fetch(`/api/trend-buy/${encodeURIComponent(detail.symbol)}/candles`, { signal: ac.signal })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((j: { days: DayRow[] }) => setDays(j.days))
+      .then((j: { days: DayRow[]; backup?: boolean }) => {
+        setBackup(Boolean(j.backup));
+        setDays(j.days);
+      })
       .catch((e: Error) => {
         if (e.name !== "AbortError") setFailed("차트에 쓸 가격을 받지 못했습니다. 잠시 후 다시 열어 주세요.");
       });
@@ -326,6 +330,7 @@ export function TrendChart({ detail }: { detail: TrendBuyDetail }) {
             </>
           )}
           세로축은 비율 눈금(같은 높이 = 같은 비율)입니다. 주봉과 월봉은 일봉을 묶어 만듭니다.
+          {backup && " 지금은 보관된 자료를 읽지 못해 Yahoo Finance 가격으로 그렸습니다. 선과 조금 어긋날 수 있습니다."}
           {noOpen && " 1992년 6월 15일 전 미국 자료에는 시가가 없어 몸통 없이 그렸습니다."} 차트 도구: TradingView Lightweight Charts™, Copyright © 2026{" "}
           <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" className="underline">
             TradingView, Inc.
