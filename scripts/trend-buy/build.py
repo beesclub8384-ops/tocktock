@@ -64,7 +64,7 @@ def naver_close(sym, start="20260831"):
         return out or None
     except Exception: return None
 
-STORED = False   # 보관함 일봉으로 바꾸기 전 견주는 중. 확인이 끝나면 True 로 바꾼다 (그전까지 저장하는 실행은 야후로 계산)
+STORED = True    # 보관함 일봉으로 계산한다 (2026-12-30 전환. 야후로 되돌리려면 False)
 ALERT_DAYS = 6   # 알림이 되짚어 보는 거래일 수. 며칠 빠지고 돌아도 그사이 닿은 날을 찾는다
 JUMP = {"KR": .31, "US": .3}   # 확정 전 하루 변동이 이보다 크면 아직 모르는 분할·권리락으로 보고 확정될 때까지 보류한다 (한국의 하루 한도는 30%)
 
