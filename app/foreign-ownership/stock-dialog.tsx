@@ -76,6 +76,12 @@ export function StockDialog({ stock, initialPeriod, onClose }: { stock: ForeignS
           </button>
         </div>
 
+        {stock.idleSince && (
+          <p className="mt-3 rounded-lg border-2 border-amber-500 bg-amber-500/10 p-3 text-sm">
+            <b>{dateText(stock.idleSince, true)}부터 거래가 없습니다.</b> 거래정지일 수 있으니 거래소 공시를 확인해 주세요. 그동안의 순매수는 0으로 나옵니다.
+          </p>
+        )}
+
         <p className="mt-3 text-3xl font-bold tabular-nums">{stock.ratio.toFixed(2)}%</p>
 
         <div role="group" aria-label="차트 기간" className="mt-4 flex gap-1 rounded-lg bg-muted p-1">

@@ -15,6 +15,15 @@ export interface FlowRow {
   qty: number;
   /** 외국인 순매수 금액 (백만원) */
   amt: number;
+  /** 외국인·기관·개인 순매수가 모두 0 — 거래가 없던 날 */
+  idle?: boolean;
+}
+
+/** 자료 끝에서 이틀 이상 이어서 거래가 없으면 그 첫날, 아니면 null (2026-12-28 자료 838종목 중 3개만 걸렸다) */
+export function idleSince(flow: FlowRow[]): string | null {
+  let i = flow.length;
+  while (i > 0 && flow[i - 1].idle) i--;
+  return flow.length - i >= 2 ? flow[i].date : null;
 }
 
 const round2 = (v: number) => Math.round(v * 100) / 100;

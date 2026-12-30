@@ -10,7 +10,7 @@
 import { redis } from "./redis.ts";
 import { requireDb } from "./ant-trend/supabase.ts";
 import { fetchAllListedStocks } from "./stock-universe.ts";
-import { cleanSeries, parseSiseJson, periodChange, sparkline, unsettledDates, type FlowRow, type RatioRow } from "./foreign-ownership-core.ts";
+import { cleanSeries, idleSince, parseSiseJson, periodChange, sparkline, unsettledDates, type FlowRow, type RatioRow } from "./foreign-ownership-core.ts";
 import { ALWAYS_SHOW, PERIODS, TOP_PER_MARKET, type ForeignList, type ForeignMarket, type ForeignSeries, type ForeignStockSummary, type PeriodChange, type PeriodKey } from "./types/foreign-ownership.ts";
 
 const FULL_START = "20150101";
@@ -67,14 +67,21 @@ async function fetchRatios(ticker: string): Promise<RatioRow[]> {
 async function fetchFlow(ticker: string): Promise<FlowRow[]> {
   const { data, error } = await requireDb()
     .from("investor_detail_daily")
-    .select("date,foreign_qty,foreign_amt")
+    .select("date,foreign_qty,foreign_amt,institution_qty,individual_qty")
     .eq("code", ticker)
     .order("date", { ascending: false })
     .limit(1000)
     .abortSignal(AbortSignal.timeout(8_000)); // Supabase 한 번 응답 한도. 약 4년치
   if (error) throw new Error(`순매수 ${ticker} ${error.message}`);
-  const rows = (data ?? []) as { date: string; foreign_qty: number; foreign_amt: number }[];
-  return rows.map((r) => ({ date: r.date, qty: Number(r.foreign_qty), amt: Number(r.foreign_amt) })).reverse();
+  const rows = (data ?? []) as { date: string; foreign_qty: number; foreign_amt: number; institution_qty: number; individual_qty: number }[];
+  return rows
+    .map((r) => ({
+      date: r.date,
+      qty: Number(r.foreign_qty),
+      amt: Number(r.foreign_amt),
+      idle: r.foreign_qty !== null && !Number(r.foreign_qty) && r.institution_qty !== null && !Number(r.institution_qty) && r.individual_qty !== null && !Number(r.individual_qty),
+    }))
+    .reverse();
 }
 
 /** 시장별 시총 상위 + 처음부터 보여 주던 종목. 순위를 못 받으면 앞선 목록을 그대로 쓴다 */
@@ -161,6 +168,7 @@ export async function collectForeignOwnership(): Promise<CollectReport> {
       rank: t.rank,
       date: last.date,
       ratio: last.ratio,
+      idleSince: idleSince(g.flow),
       changes: Object.fromEntries(PERIODS.map((p) => [p.key, periodChange(cleaned, g.flow, p.key)])) as Record<PeriodKey, PeriodChange | null>,
       spark: sparkline(rows),
     });

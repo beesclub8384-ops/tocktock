@@ -103,7 +103,7 @@ function TopList({ title, stocks, period, onOpen }: { title: string; stocks: For
       <ol className="mt-1">
         {stocks.map((s) => {
           const c = s.changes[period]!;
-          const note = mismatch(c);
+          const note = [s.idleSince && "거래 없음", mismatch(c)].filter(Boolean).join(" · ");
           return (
             <li key={s.ticker}>
               <button type="button" onClick={() => onOpen(s.ticker)} className="flex min-h-11 w-full items-center gap-2 rounded-md px-1 text-left text-sm hover:bg-accent/60">
@@ -360,6 +360,7 @@ export function ForeignView({ initial }: { initial: ForeignList | null }) {
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[15px] font-semibold">{s.name}</span>
                       <span className="block truncate text-xs text-muted-foreground">
+                        {s.idleSince && <span className="font-semibold text-foreground">거래 없음 · </span>}
                         {marketText(s)}
                         {s.rank && ` ${s.rank}위`}
                         {s.date !== list.lastDate && ` · ${dateText(s.date)} 값`}
@@ -409,6 +410,7 @@ export function ForeignView({ initial }: { initial: ForeignList | null }) {
                           {s.name}
                         </button>
                         <span className="block truncate text-xs text-muted-foreground">
+                          {s.idleSince && <span className="font-semibold text-foreground">거래 없음 · </span>}
                           {s.ticker} · {marketText(s)}
                           {s.rank && ` ${s.rank}위`}
                           {s.date !== list.lastDate && ` · ${dateText(s.date)} 값`}
