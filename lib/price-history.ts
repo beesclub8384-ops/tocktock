@@ -38,7 +38,7 @@ export async function listPriceDays(market: PriceMarket, since = "1900-01-01"): 
   for (let from = 0; ; from += 1000) {
     const { data, error } = await requireDb()
       .from("price_days")
-      .select("market,date,status,rows,close_hash,path,info")
+      .select("market,date,status,rows,close_hash,path,info,updated_at")
       .eq("market", market)
       .gte("date", since)
       .order("date")
