@@ -10,11 +10,18 @@ import {
   linesAt,
   mondayOf,
   parseTrendBuySymbol,
+  recentName,
+  recentPlace,
+  signedPercent,
+  slopeText,
   STATE_LABEL,
   TRIM_REASON,
+  upDown,
   type TrendBuyDetail,
   type TrendBuyPoint,
+  type TrendBuyRecent,
   type TrendBuyState,
+  type TrendLines,
 } from "@/lib/trend-buy";
 import { BackLink } from "../back-link";
 import { StaleBox } from "../notes";
@@ -92,7 +99,7 @@ function Summary({ d }: { d: Lined }) {
       ) : (
         <>
           <span>
-            저점선 <b className="text-xl" style={{ color: COLOR.low }}>{formatPrice(low, d.market)}</b>
+            장기 저점선 <b className="text-xl" style={{ color: COLOR.low }}>{formatPrice(low, d.market)}</b>
           </span>
           <span>{left > 0 ? `저점선까지 ${left.toFixed(1)}% 남았습니다` : `저점선보다 ${((low! / d.price - 1) * 100).toFixed(1)}% 올라야 선에 닿습니다`}</span>
         </>
@@ -111,7 +118,7 @@ function Summary({ d }: { d: Lined }) {
 }
 
 /** 종가와 세 선을 높은 가격부터 차례로. 지금 자리가 순서로 보인다 */
-function Ladder({ d }: { d: Lined }) {
+function Ladder({ d }: { d: Pick<TrendLines, "upper" | "lower" | "low"> & Pick<Lined, "price" | "market"> }) {
   const rows = [
     { t: "지금 종가", v: d.price, c: "var(--foreground)", now: true },
     { t: "상단선", v: d.upper, c: COLOR.upper, now: false },
@@ -128,12 +135,52 @@ function Ladder({ d }: { d: Lined }) {
           <span className="w-[6.6rem] shrink-0 whitespace-nowrap text-right text-[13px] sm:w-32 sm:text-sm">{r.now ? "" : gapText(d.price, r.v)}</span>
         </li>
       ))}
+      {d.low === null && <li className="px-3 py-2.5 text-[13px] text-muted-foreground sm:px-4 sm:text-sm">저점선 없음 (하단선 아래에 반등한 자리가 없습니다)</li>}
     </ul>
   );
 }
 
+/** 단기선 설명. 방향과 위치를 사실만 적고, 매수 신호로 읽히지 않게 한다 */
+function Recent({ d, r }: { d: Lined; r: TrendBuyRecent | undefined }) {
+  if (!r) return <p className="mt-2 text-[15px] text-muted-foreground">단기선은 다음 계산부터 나옵니다.</p>;
+  const year = typeof d.chg1y === "number" ? `최근 1년 ${signedPercent(d.chg1y)}` : null;
+  if (r.hold !== null)
+    return (
+      <p className="mt-2 max-w-2xl text-[15px] leading-relaxed">
+        {year && `${year}. `}
+        {dot(r.start)} {r.peak ? "고점" : "저점"}부터 꺾인 자리가 적어 {r.peak ? "내려가는" : "올라가는"} 단기선을 긋지 않았습니다.
+      </p>
+    );
+  const down = r.slope < 0;
+  const far = d.price < r.lower * 0.8 || d.price > r.upper * 1.2;
+  const notes: string[] = [];
+  if (r.pos < 0) notes.push(`하단선 아래는 싸다는 뜻이 아닙니다. ${down ? "선보다 더 빨리 내렸다는 뜻입니다. " : ""}매수 신호가 아닙니다.`);
+  if (down && r.pos > 0) notes.push("하락선 위로 벗어난 것은 매수 신호가 아닙니다.");
+  if (far) notes.push("지금 가격이 선에서 크게 벗어나, 이 선으로 지금 위치를 판단하기 어렵습니다.");
+  if (r.count === 3) notes.push("닿은 횟수가 3번뿐이라 근거가 약한 선입니다.");
+  return (
+    <>
+      <p className="mt-1 max-w-2xl text-[15px] leading-relaxed">
+        {down ? "하락" : "상승"} (한 해에 {slopeText(r.slope)}){year && ` · ${year}`} · <b>{recentPlace(d.price, r)}</b>
+        {(down ? r.pos > 0 : r.pos < 0) && " · 선을 벗어났습니다"}
+      </p>
+      {notes.length > 0 && (
+        <div className="mt-2 max-w-2xl rounded-xl border border-amber-500/60 px-4 py-3 text-[15px] leading-relaxed">
+          {notes.map((n) => (
+            <p key={n}>{n}</p>
+          ))}
+        </div>
+      )}
+      <Ladder d={{ ...r, price: d.price, market: d.market }} />
+      <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">
+        하단선에서 {r.nl}번 반등하고 상단선에서 {r.nu}번 내려가, 합계 {r.count}번입니다. 단기선의 방향은 최근 큰 고점과 저점 중 어디서 시작했는지로 정해지며, 앞으로의 방향을 뜻하지 않습니다. 과거 시험에서 수익 우위가 없었습니다. 텔레그램 알림은 장기 저점선만 봅니다.
+      </p>
+    </>
+  );
+}
+
 /** HTS 에 그대로 옮겨 그릴 수 있게 점과 확인 값을 적는다 */
-function Points({ d }: { d: Lined }) {
+function Points({ d }: { d: TrendLines & Pick<Lined, "date" | "market"> }) {
   const other = d.base === "lower" ? "upper" : "lower";
   const points: [string, TrendBuyPoint, keyof typeof NAME][] = [
     ["①", d.p1, d.base],
@@ -186,9 +233,9 @@ function Points({ d }: { d: Lined }) {
 
 function Touches({ d }: { d: Lined }) {
   const groups: [keyof typeof NAME, string, TrendBuyPoint[]][] = [
-    ["low", "저점선에서 반등", d.td ?? []],
-    ["lower", "하단선에서 반등", d.tl ?? []],
-    ["upper", "상단선에서 하락", d.tu ?? []],
+    ["low", "장기 저점선에서 반등", d.td ?? []],
+    ["lower", "장기 하단선에서 반등", d.tl ?? []],
+    ["upper", "장기 상단선에서 하락", d.tu ?? []],
   ];
   return (
     <div className="mt-2 max-w-2xl space-y-2">
@@ -246,7 +293,14 @@ export default async function TrendBuyDetailPage({ params }: Props) {
       )}
 
       {lined ? (
-        <Summary d={lined} />
+        <>
+          {lined.recent?.hold === null && (
+            <p className="mt-3 text-[15px]">
+              장기선은 <b>{upDown(lined.slope)}</b>, 단기선은 <b>{upDown(lined.recent.slope)}</b>입니다.
+            </p>
+          )}
+          <Summary d={lined} />
+        </>
       ) : (
         <p className="mt-5 max-w-2xl rounded-xl border border-border p-4 text-[15px] leading-relaxed">
           <b>선을 긋지 않았습니다.</b> {d.hold ? (HOLD_REASON[d.hold] ?? "새 방식으로 다시 계산하고 있습니다.") : "새 방식으로 다시 계산하고 있습니다."}
@@ -257,16 +311,25 @@ export default async function TrendBuyDetailPage({ params }: Props) {
 
       {lined && (
         <>
-          <div className="mt-6 lg:grid lg:grid-cols-2 lg:gap-4">
-            <Ladder d={lined} />
+          <h2 className="mt-8 text-lg font-bold">장기선 ({dot(lined.start)}부터)</h2>
+          <div className="lg:grid lg:grid-cols-2 lg:gap-4">
+            <Ladder d={{ ...lined, low: lined.low ?? null }} />
             <div className="lg:mt-2">
               <Where d={lined} />
             </div>
           </div>
+          <h2 className="mt-8 text-lg font-bold">{lined.recent ? recentName(lined.recent) : "단기선"}</h2>
+          <Recent d={lined} r={lined.recent} />
           <details className="mt-8 max-w-2xl rounded-xl border border-border px-4 py-3">
-            <summary className="cursor-pointer font-bold">선을 그리는 점 (HTS에 옮겨 그리기)</summary>
-            <Points d={lined} />
+            <summary className="cursor-pointer font-bold">장기선을 그리는 점 (HTS에 옮겨 그리기)</summary>
+            <Points d={lined as Lined & TrendLines} />
           </details>
+          {lined.recent?.hold === null && (
+            <details className="mt-2 max-w-2xl rounded-xl border border-border px-4 py-3">
+              <summary className="cursor-pointer font-bold">단기선을 그리는 점 (HTS에 옮겨 그리기)</summary>
+              <Points d={{ ...lined.recent, date: lined.date, market: lined.market }} />
+            </details>
+          )}
           <Touches d={lined} />
           <details className="mt-2 max-w-2xl rounded-xl border border-border px-4 py-3">
             <summary className="cursor-pointer font-bold">알아 두실 점</summary>
@@ -274,6 +337,7 @@ export default async function TrendBuyDetailPage({ params }: Props) {
               <li>지금까지의 자료로 그은 선입니다. 과거의 그날에 이 자리에 있던 선이 아니라서, 실제보다 잘 맞아 보입니다.</li>
               <li>선에 닿아도 더 떨어질 수 있습니다. 앞으로의 주가를 예상한 값이 아닙니다.</li>
               <li>선은 주봉 종가로 그립니다. 그래서 캔들의 꼬리(장중 가격)는 선을 지나갔다가 돌아온 자리가 있을 수 있습니다.</li>
+              <li>단기선도 같은 방법으로 긋습니다. 다만 최근 3년의 마지막 큰 고점이나 저점부터만 보고, 고점에서 시작하면 내려가는 선, 저점에서 시작하면 올라가는 선 가운데서 고릅니다.</li>
               <li>10% 넘게 되돌린 자리만 꺾인 점으로 보고, 선에서 3% 안이면 닿은 것으로 셌습니다. 기준을 바꾸면 선이 달라질 수 있습니다.</li>
               <li>선은 일주일에 한 번 새로 계산합니다. 새로 꺾인 점이 생기면 점과 선이 바뀔 수 있습니다.</li>
               {d.src === "stored" && d.market !== "US" && <li>2020년부터는 한국거래소가 공식으로 낸 시가·고가·저가·종가입니다. 그 전은 종가만 여러 곳과 대조했고, 시가·고가·저가는 대조하지 못했습니다. 당일 값은 다음 영업일에 확정됩니다.</li>}

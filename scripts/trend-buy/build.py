@@ -79,11 +79,13 @@ def calc(a):
             D = list(px); r = core.analyze(s, m, D, [px[d][3] for d in D], [px[d][4] for d in D], today, calm, ref)
             rows = [[d, *(x if x and x > 0 else None for x in px[d][:4]), px[d][4], 1] for d in D[-40:] if px[d][4]]
         r["touch"] = core.touch_days(r, rows, [x for x in cal[-ALERT_DAYS:] if x >= since]); dv = r.pop("_dv", None)
+        if dv and not r.get("hold"): r["recent"], r["chg1y"] = core.recent(*dv, today, r["date"], r["price"])   # 단기선. 알림(touch)을 다 구한 뒤에 따로 담는다
         if os.environ.get("COMPARE") and dv: r["wk"] = {stored.week(str(a)): float(b) for a, b in zip(*dv)}   # 견주기 시험에서만
         return r
     except Exception as e: return dict(symbol=s, error=repr(e)[:200])
 
 def sig(x, n=7): return None if x is None else float(f"{x:.{n}g}")
+def tidy(r): return {k: tidy(v) if k == "recent" and v else sig(v, 12 if k in ("sl", "L", "U", "D") else 10) if isinstance(v, float) else v for k, v in r.items() if k != "event"}
 
 def oidc_token():
     """GitHub 가 이 워크플로에 발급하는 신분 확인서. 비밀번호를 저장소에 넣지 않으려고 쓴다"""
@@ -104,7 +106,7 @@ def send(body):
         print("저장 재시도", k + 1, why); time.sleep(15 * (k + 1))
     raise RuntimeError(f"저장 실패: {why}")
 
-VERSION = 2   # lib/trend-buy.ts 의 TREND_BUY_VERSION 과 같아야 한다
+VERSION = 2   # lib/trend-buy.ts 의 TREND_BUY_VERSION 과 같아야 한다. 행 끝에 칸을 덧붙이기만 할 때는 올리지 않는다(올리면 새 계산이 올 때까지 화면이 빈다)
 
 def load_base(m):
     """보관함의 추세선 묶음 {코드: entry} 과 그 뒤의 확정 일봉 {코드: [(날짜, 시, 고, 저, 종, 거래량, 앞 가격에 곱할 배율)]}. 아직 만든 적이 없으면 None"""
@@ -127,7 +129,7 @@ def load_base(m):
     print("보관함", m, "종목", len(E), "기준일", ix["asof"], "그 뒤 확정된 날", [d for d in days if d > ix["asof"]], flush=True)
     return dict(asof=ix["asof"], E=E, O=O, last=days[-1] if days else ix["asof"], days=[d for d in days if d > ix["asof"]])
 
-LINE_KEYS = "onclose w0 weekEnd sl L U D top count nl nu nd base p1 p2 p3 p4 tl tu td lower upper low slope state".split()
+LINE_KEYS = "onclose w0 weekEnd sl L U D top count nl nu nd base p1 p2 p3 p4 tl tu td lower upper low slope state recent chg1y".split()
 
 def compare(got, new, old):
     """보관함 일봉으로 계산한 선과 예전 방식(야후)으로 계산한 선을 견준다 (저장하지 않는 시험)"""
@@ -216,8 +218,8 @@ def main():
             checked += 1
             if r["price"] and abs(r["price"] / c - 1) > .15: bad.append((u["symbol"], r["price"], c)); r["hold"] = "mismatch"; r["price"] = None
         h = r.get("hold"); base = [u["symbol"], u["name"], u["market"], sig(r["price"], 10), r["date"], u["cap"]]
-        rows.append(base + ([h, None, None, None] if h else [None, sig(r["lower"]), sig(r["low"]), r["state"]]) + [u.get("en") or ""] + [None if h else sig(r["upper"]), sig(r["turnover"], 4)] + ([None] * 3 if h else [sig(r["slope"], 4), r["count"], r["nd"]]))
-        touch[u["symbol"]] = r.pop("touch", None) or []; d = {k: (sig(v, 12 if k in ("sl", "L", "U", "D") else 10) if isinstance(v, float) else v) for k, v in r.items() if k != "event"}
+        rows.append(base + ([h, None, None, None] if h else [None, sig(r["lower"]), sig(r["low"]), r["state"]]) + [u.get("en") or ""] + [None if h else sig(r["upper"]), sig(r["turnover"], 4)] + ([None] * 3 if h else [sig(r["slope"], 4), r["count"], r["nd"]]) + ([None] * 3 if h else [sig(r["recent"].get("slope"), 4), sig(r["chg1y"], 4), r["recent"].get("pos")]))
+        touch[u["symbol"]] = r.pop("touch", None) or []; d = tidy(r)
         d["name"] = u["name"]
         if h: [d.pop(k, None) for k in LINE_KEYS]
         detail[u["symbol"]] = d
@@ -228,6 +230,7 @@ def main():
     kd = Counter(r[4] for r in rows if r[2] != "US").most_common(1); ud = Counter(r[4] for r in rows if r[2] == "US").most_common(1)
     meta = dict(v=VERSION, updatedAt=datetime.now(timezone.utc).isoformat(timespec="seconds"), krDate=kd[0][0] if kd else None, usDate=ud[0][0] if ud else None, universe=len(U), priced=len(got), listSource=src,
                 checked=checked, krPriced=len(kr), mismatched=len({*far, *(b[0] for b in bad)}), exact=exact, exactOff=len(far), lagged=lagged, unpriced=len(miss), missing=[next(u["name"] for u in U if u["symbol"] == s) for s in miss[:40]], errors=len(err), holds=dict(Counter(r[6] for r in rows if r[6])), states=dict(Counter(r[9] for r in rows if r[9])))
+    Q = [r["recent"] for r in R if r.get("recent")]; print("단기선", len(Q), "없음", sum(bool(q["hold"]) for q in Q), "시작점과 반대 방향", sum(not q["hold"] and (q["sl"] < 0) != q["peak"] for q in Q), "장기 상승·단기 하락", sum(r[13] is not None and r[16] is not None and r[13] > 0 > r[16] for r in rows))
     print(json.dumps(meta, ensure_ascii=False)); print("마지막 날 다름", len(bad), bad[:10]); print("정규장 날짜 대조", exact, "그중 다름", len(off), off[:40]); print("오류", err[:5])
     if A.out: json.dump(dict(list=dict(meta=meta, rows=rows), detail=detail), open(A.out, "w"), ensure_ascii=False)
     if not A.no_save:

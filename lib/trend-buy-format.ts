@@ -2,7 +2,7 @@
  * 추세선 매수가: 타입·라벨·선 계산 (순수 함수. 화면과 서버가 같이 쓴다)
  * Redis 를 읽는 쪽은 lib/trend-buy.ts. 규칙 설명은 scripts/trend-buy/core.py 맨 위.
  *
- * 선은 세 개이고 모두 평행하다(주봉 종가, 로그 눈금).
+ * 장기선은 세 개이고 모두 평행하다(주봉 종가, 로그 눈금). 단기선(recent)도 세 개이고 최근 3년의 마지막 큰 고점·저점부터 긋는다.
  *  - 하단선·상단선(터널): 하단선 반등 + 상단선 하락 횟수가 가장 많은 평행선 두 개
  *  - 저점선: 같은 기울기로 아래로 내려 반등이 가장 많은 자리
  * 가격 단위: 한국 = 원, 미국 = 달러 (분할 반영 종가, 배당 미반영).
@@ -21,12 +21,15 @@ export const NEAR_ABOVE = 0.05;
 
 /**
  * [기호, 이름, 시장, 종가|null(두 곳 가격이 달라 확인 중), 종가 날짜, 시가총액(원)|null, 보류 이유|null, 하단선|null, 저점선|null, 상태|null, 영어 이름,
- *  상단선|null, 최근 20거래일 하루 평균 거래대금(원·달러)|null, 한 해 기울기(0.114 = 11.4%)|null, 반등+하락 횟수|null, 저점선 반등 횟수|null]
+ *  상단선|null, 최근 20거래일 하루 평균 거래대금(원·달러)|null, 한 해 기울기(0.114 = 11.4%)|null, 반등+하락 횟수|null, 저점선 반등 횟수|null,
+ *  단기선 한 해 기울기|null(단기선 없음), 최근 1년 등락|null, 단기선에서 본 위치 1 상단선 3% 넘게 위·-1 하단선 3% 넘게 아래·0 사이|null]
+ * 끝의 세 칸은 2026-12-31 에 덧붙였다. 그 전에 저장된 행에는 칸 자체가 없다("준비 중").
  */
 export type TrendBuyRow = [
   string, string, TrendBuyMarket, number | null, string, number | null,
   TrendBuyHold | null, number | null, number | null, TrendBuyState | null, string,
   number | null, number | null, number | null, number | null, number | null,
+  (number | null)?, (number | null)?, (number | null)?,
 ];
 
 export interface TrendBuyMeta {
@@ -63,6 +66,36 @@ export interface TrendBuyList {
 
 /** [그 주의 마지막 거래일, 종가] */
 export type TrendBuyPoint = [string, number];
+
+/** 터널 하나와 저점선. 장기선(상세의 바깥 칸)과 단기선(recent)이 같은 모양이다 */
+export interface TrendLines {
+  w0: string;
+  sl: number;
+  L: number;
+  U: number;
+  D: number | null;
+  weekEnd: string;
+  count: number;
+  nl: number;
+  nu: number;
+  nd: number;
+  base: "lower" | "upper";
+  onclose: boolean;
+  p1: TrendBuyPoint;
+  p2: TrendBuyPoint;
+  p3: TrendBuyPoint;
+  p4: TrendBuyPoint | null;
+  tl: TrendBuyPoint[];
+  tu: TrendBuyPoint[];
+  td: TrendBuyPoint[];
+  lower: number;
+  upper: number;
+  low: number | null;
+  slope: number;
+}
+
+/** 단기선. start = 시작 주의 마지막 거래일, peak = 고점에서 시작했는가, weeks = 쓴 주봉 수, pos = 위치(행의 마지막 칸과 같음) */
+export type TrendBuyRecent = { start: string; peak: boolean; weeks: number } & (({ hold: null; pos: 1 | 0 | -1 } & TrendLines) | { hold: "nolines" });
 
 export interface TrendBuyDetail {
   symbol: string;
@@ -113,6 +146,10 @@ export interface TrendBuyDetail {
   low?: number | null;
   slope?: number;
   state?: TrendBuyState;
+  /** 단기선. 2026-12-31 전에 저장된 상세에는 없다 */
+  recent?: TrendBuyRecent;
+  /** 지금 종가 ÷ 52주 전 주봉 종가 - 1 */
+  chg1y?: number | null;
   /** stored = 거래소·대조 자료로 만든 보관함 일봉으로 계산함. 없으면 야후 일봉 */
   src?: "stored";
   /** 보관함 일봉 뒤에 이을 것: k = 보관함 값에 곱할 배율(그사이 분할), asof = 보관함의 마지막 날, tail = 그 뒤 [날짜, 시, 고, 저, 종, 거래량, 확정 1·잠정 0] */
@@ -147,6 +184,36 @@ export const STATE_LABEL: Record<TrendBuyState, string> = {
   in: "터널 안",
   over: "터널 위",
 };
+
+/** 장기선·단기선 방향의 짝. 기울기 부호로만 나눈다 */
+export type TrendBuyFlow = "ud" | "uu" | "du" | "dd" | "none" | "wait";
+export const FLOW_LABEL: Record<Exclude<TrendBuyFlow, "wait">, string> = {
+  ud: "장기선 상승 · 단기선 하락",
+  uu: "둘 다 상승",
+  du: "장기선 하락 · 단기선 상승",
+  dd: "둘 다 하락",
+  none: "단기선 없음",
+};
+
+/** 선이 없는(보류) 종목은 null */
+export function flowOf(r: TrendBuyRow): TrendBuyFlow | null {
+  if (r[6] !== null || typeof r[13] !== "number") return null;
+  if (r[16] === undefined) return "wait";
+  if (r[16] === null) return "none";
+  return `${r[13] > 0 ? "u" : "d"}${r[16] > 0 ? "u" : "d"}`;
+}
+
+export const upDown = (slope: number) => (slope > 0 ? "상승" : "하락");
+/** 0.0% 로 보이지 않게 */
+export const slopeText = (slope: number) => (Math.abs(slope) < 0.001 ? "0.1% 미만" : `${Math.abs(slope * 100).toFixed(1)}%`);
+export const signedPercent = (v: number) => `${v > 0 ? "+" : ""}${Math.abs(v * 100) < 10 ? (v * 100).toFixed(1) : Math.round(v * 100)}%`;
+export const recentName = (r: { start: string; peak: boolean }) => `단기선 (${Number(r.start.slice(0, 4))}년 ${Number(r.start.slice(5, 7))}월 ${r.peak ? "고점" : "저점"}부터)`;
+
+/** 단기선에서 본 지금 위치. 3% 넘게 벗어나야 위·아래라고 한다 */
+export function recentPlace(price: number, r: { pos: 1 | 0 | -1; lower: number; upper: number }): string {
+  if (r.pos === 0) return "터널 안";
+  return r.pos < 0 ? `하단선보다 ${Math.round((1 - price / r.lower) * 100)}% 아래` : `상단선보다 ${Math.round((price / r.upper - 1) * 100)}% 위`;
+}
 
 /** 주소의 종목 기호. 잘못된 주소면 null */
 export function parseTrendBuySymbol(raw: string): string | null {

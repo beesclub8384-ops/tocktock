@@ -42,8 +42,17 @@ const OLD_TTL = 2 * 24 * 60 * 60;
 
 const isDay = (v: unknown) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
 const num = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v > 0;
+/** 끝에 덧붙인 단기선 세 칸 [기울기, 1년 등락, 위치]. 칸이 없는 옛 형식도 받는다 */
+function recentOk(r: TrendBuyList["rows"][number]): boolean {
+  if (r.length === 16) return true;
+  if (r.length !== 19) return false;
+  const [slope, year, pos] = r.slice(16);
+  if (r[6]) return slope === null && year === null && pos === null;
+  const yearOk = year === null || (typeof year === "number" && Number.isFinite(year) && year > -1);
+  return yearOk && (slope === null ? pos === null : typeof slope === "number" && Number.isFinite(slope) && slope !== 0 && (pos === 1 || pos === 0 || pos === -1));
+}
 function rowOk(r: TrendBuyList["rows"][number]): boolean {
-  if (!Array.isArray(r) || r.length < 10 || parseTrendBuySymbol(String(r[0])) !== r[0] || typeof r[1] !== "string" || !isDay(r[4])) return false;
+  if (!Array.isArray(r) || r.length < 10 || parseTrendBuySymbol(String(r[0])) !== r[0] || typeof r[1] !== "string" || !isDay(r[4]) || !recentOk(r)) return false;
   if (r[6]) return r[7] === null && r[8] === null && (num(r[3]) || (r[3] === null && r[6] === "mismatch"));
   // 상단선 > 하단선 > 저점선(없을 수 있음)
   return num(r[3]) && num(r[7]) && num(r[11]) && r[11]! > r[7]! && (r[8] === null || (num(r[8]) && r[8]! < r[7]!)) && typeof r[9] === "string" && Number.isFinite(r[13]) && num(r[14]);

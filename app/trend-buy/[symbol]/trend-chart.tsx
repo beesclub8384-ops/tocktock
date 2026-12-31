@@ -8,6 +8,7 @@ import {
   createSeriesMarkers,
   CrosshairMode,
   LineSeries,
+  LineStyle,
   PriceScaleMode,
   type AutoscaleInfo,
   type IChartApi,
@@ -17,15 +18,22 @@ import {
   type Time,
 } from "lightweight-charts";
 import { futureDates, stillOpen, toFrame, type Candle, type DayRow, type Frame } from "@/lib/candles";
-import { exactPrice, linesAt, type TrendBuyDetail, type TrendBuyPoint } from "@/lib/trend-buy-format";
+import { exactPrice, linesAt, type TrendBuyDetail, type TrendBuyPoint, type TrendLines } from "@/lib/trend-buy-format";
 
 /**
- * 일봉·주봉·월봉 캔들과 세 선(상단선·하단선·저점선).
+ * 일봉·주봉·월봉 캔들과 장기선 세 개(실선), 단기선 세 개(점선). 색은 상단선·하단선·저점선을 뜻한다.
  *  - 일봉은 /api/trend-buy/[기호]/candles 에서 받고, 주봉·월봉은 그 일봉을 묶어 만든다(lib/candles.ts).
- *  - 세 선은 봉마다 그 날짜의 linesAt 값을 넣는다. 가로축은 "봉 하나 = 한 칸"이라 양 끝만 이으면 연휴·거래정지 때문에 선이 어긋난다.
- *  - 세 선은 지금까지의 자료로 그은 것이다. 과거에 그 자리에 있던 선이 아니라는 말을 차트 아래에 적는다.
+ *  - 선은 봉마다 그 날짜의 linesAt 값을 넣는다. 가로축은 "봉 하나 = 한 칸"이라 양 끝만 이으면 연휴·거래정지 때문에 선이 어긋난다.
+ *  - 선은 지금까지의 자료로 그은 것이다. 과거에 그 자리에 있던 선이 아니라는 말을 차트 아래에 적는다.
  */
 type LineId = "upper" | "lower" | "low";
+type Term = "long" | "short";
+const TERMS: { id: Term; name: string }[] = [
+  { id: "long", name: "장기" },
+  { id: "short", name: "단기" },
+];
+/** 단기선은 마지막 주에서 13주 뒤까지만 늘린다 */
+const SHORT_AHEAD = 13 * 7;
 const LINES: { id: LineId; name: string; light: string; dark: string; tag: string }[] = [
   { id: "upper", name: "상단선", light: "#534AB7", dark: "#9d95f0", tag: "#534AB7" },
   { id: "lower", name: "하단선", light: "#D85A30", dark: "#ee7a52", tag: "#bf4a22" },
@@ -73,7 +81,7 @@ function axisPrice(v: number, us: boolean): string {
 interface Built {
   chart: IChartApi;
   candles: ISeriesApi<"Candlestick">;
-  lines: Partial<Record<LineId, ISeriesApi<"Line">>>;
+  lines: { term: Term; id: LineId; series: ISeriesApi<"Line"> }[];
   setMarks: (m: SeriesMarker<Time>[]) => void;
 }
 
@@ -84,6 +92,7 @@ export function TrendChart({ detail }: { detail: TrendBuyDetail }) {
   const [frame, setFrame] = useState<Frame>("W");
   const [fit, setFit] = useState(false);
   const [proof, setProof] = useState(false);
+  const [on, setOn] = useState<Record<Term, boolean>>({ long: true, short: true });
   const [today] = useState(() => isoOf(Date.now() + 9 * 3_600_000)); // 한국 날짜
   const [picked, setPicked] = useState<string | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -92,11 +101,26 @@ export function TrendChart({ detail }: { detail: TrendBuyDetail }) {
   const seen = useRef<{ from: string; to: string } | null>(null);
   const shown = useRef<{ dates: string[]; bars: Candle[] }>({ dates: [], bars: [] });
   const fitRef = useRef(false);
+  const onRef = useRef(on);
   /** 새로 만든 빈 차트가 보던 기간을 덮어쓰지 않게, 봉을 채운 뒤부터 기간을 기억한다 */
   const ready = useRef(false);
   const dark = useIsDark();
   const us = detail.market === "US";
   const has = detail.lower !== undefined && detail.upper !== undefined;
+  /** 장기선은 상세의 바깥 칸, 단기선은 recent. 없으면 null */
+  const sets = useMemo<Record<Term, TrendLines | null>>(() => ({ long: has ? (detail as TrendBuyDetail & TrendLines) : null, short: has && detail.recent?.hold === null ? detail.recent : null }), [detail, has]);
+  const recentStart = detail.recent?.start ?? "";
+  /** 반등·하락 자리를 표시할 선. 장기선을 끄면 단기선 */
+  const marked = on.long && sets.long ? sets.long : on.short ? sets.short : null;
+  /** 단기선은 시작 주부터 앞으로 13주까지만 */
+  const valueAt = useCallback(
+    (t: Term, day: string) => {
+      const s = sets[t];
+      if (!s || (t === "short" && (day < recentStart || Date.parse(day) > Date.parse(s.weekEnd) + SHORT_AHEAD * DAY))) return null;
+      return linesAt(s, day);
+    },
+    [sets, recentStart]
+  );
 
   useEffect(() => {
     const ac = new AbortController();
@@ -138,18 +162,24 @@ export function TrendChart({ detail }: { detail: TrendBuyDetail }) {
       autoscaleInfoProvider: (base: () => AutoscaleInfo | null) => {
         const r = base();
         if (!r?.priceRange || !fitRef.current) return r;
-        const v = [detail.lower, detail.upper, detail.low].filter((x): x is number => typeof x === "number");
+        const v = TERMS.flatMap((t) => (onRef.current[t.id] && sets[t.id] ? [sets[t.id]!.lower, sets[t.id]!.upper, sets[t.id]!.low] : [])).filter((x): x is number => typeof x === "number");
         return { ...r, priceRange: { minValue: Math.min(r.priceRange.minValue, ...v), maxValue: Math.max(r.priceRange.maxValue, ...v) } };
       },
     });
-    const lines: Built["lines"] = {};
-    for (const l of LINES) {
-      const now = detail[l.id];
-      if (!has || typeof now !== "number") continue;
-      const s = chart.addSeries(LineSeries, { color: dark ? l.dark : l.light, lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, autoscaleInfoProvider: () => null });
-      // 축에는 선 끝(1년 뒤)이 아니라 기준일의 값을 적는다
-      s.createPriceLine({ price: now, color: l.tag, lineVisible: false, axisLabelVisible: true, axisLabelColor: l.tag, axisLabelTextColor: "#ffffff", title: l.name });
-      lines[l.id] = s;
+    const lines: Built["lines"] = [];
+    for (const { id: term } of TERMS) {
+      for (const l of LINES) {
+        const now = sets[term]?.[l.id];
+        if (typeof now !== "number") continue;
+        const long = term === "long";
+        const series = chart.addSeries(LineSeries, {
+          color: dark ? l.dark : l.light, lineWidth: 2, lineStyle: long ? LineStyle.Solid : LineStyle.Dashed, visible: onRef.current[term],
+          priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, autoscaleInfoProvider: () => null,
+        });
+        // 축에는 선 끝이 아니라 기준일의 값을 적는다. 이름까지 적으면 최근 캔들을 가려서 값만 둔다(장기 = 색칠한 칸, 단기 = 흰 칸)
+        series.createPriceLine({ price: now, color: l.tag, lineVisible: false, axisLabelVisible: true, axisLabelColor: long ? l.tag : "#ffffff", axisLabelTextColor: long ? "#ffffff" : l.tag, title: "" });
+        lines.push({ term, id: l.id, series });
+      }
     }
     const plugin = createSeriesMarkers(candles, []);
     built.current = { chart, candles, lines, setMarks: (m) => plugin.setMarkers(m) };
@@ -169,7 +199,7 @@ export function TrendChart({ detail }: { detail: TrendBuyDetail }) {
       ready.current = false;
       chart.remove();
     };
-  }, [days, dark, detail, has, us]);
+  }, [days, dark, sets, us]);
 
   const showYears = useCallback((y: number) => {
     const c = built.current;
@@ -189,7 +219,7 @@ export function TrendChart({ detail }: { detail: TrendBuyDetail }) {
     c.candles.setData(bars.map((b) => ({ time: b.date as Time, open: b.open ?? b.close, high: b.high, low: b.low, close: b.close })));
     const next = has ? futureDates(bars[bars.length - 1].date, frame) : [];
     const dates = [...bars.map((b) => b.date), ...next];
-    for (const l of LINES) c.lines[l.id]?.setData(dates.flatMap((d) => ((v) => (typeof v === "number" ? [{ time: d as Time, value: v }] : []))(linesAt(detail, d)?.[l.id])));
+    for (const l of c.lines) l.series.setData(dates.flatMap((d) => ((v) => (typeof v === "number" ? [{ time: d as Time, value: v }] : []))(valueAt(l.term, d)?.[l.id])));
     shown.current = { dates, bars };
     if (!keep) showYears(5);
     else {
@@ -197,9 +227,9 @@ export function TrendChart({ detail }: { detail: TrendBuyDetail }) {
       c.chart.timeScale().setVisibleLogicalRange({ from: at(keep.from), to: Math.max(at(keep.from) + 5, at(keep.to)) });
     }
     ready.current = true;
-  }, [bars, frame, has, detail, dark, showYears]);
+  }, [bars, frame, has, valueAt, dark, showYears]);
 
-  // 표시: 저점선 반등은 늘, 나머지는 "근거 보기"에서만
+  // 표시: 저점선 반등은 늘, 나머지는 "근거 보기"에서만. 장기선을 끄면 단기선의 자리를 보여 준다
   useEffect(() => {
     const c = built.current;
     if (!c || bars.length === 0) return;
@@ -211,30 +241,32 @@ export function TrendChart({ detail }: { detail: TrendBuyDetail }) {
       const over = id === "upper";
       marks.push({ time: bar.date as Time, position: over ? "aboveBar" : "belowBar", shape: over ? "arrowDown" : "arrowUp", color: color(id), size: text ? 1.4 : 1, ...(text ? { text } : {}) });
     };
-    if (has) {
-      detail.td?.forEach((p) => put(p, "low"));
+    const s = marked;
+    if (s) {
+      s.td.forEach((p) => put(p, "low"));
       if (proof) {
-        detail.tl?.forEach((p) => put(p, "lower"));
-        detail.tu?.forEach((p) => put(p, "upper"));
-        const base = detail.base ?? "lower";
-        if (detail.p1) put(detail.p1, base, "①");
-        if (detail.p2) put(detail.p2, base, "②");
-        if (detail.p3) put(detail.p3, base === "lower" ? "upper" : "lower", "③");
-        if (detail.p4) put(detail.p4, "low", "④");
+        s.tl.forEach((p) => put(p, "lower"));
+        s.tu.forEach((p) => put(p, "upper"));
+        put(s.p1, s.base, "①");
+        put(s.p2, s.base, "②");
+        put(s.p3, s.base === "lower" ? "upper" : "lower", "③");
+        if (s.p4) put(s.p4, "low", "④");
       }
     }
     c.setMarks(marks.sort((a, b) => (String(a.time) < String(b.time) ? -1 : 1)));
-  }, [bars, proof, dark, detail, has]);
+  }, [bars, proof, dark, marked]);
 
   useEffect(() => {
     fitRef.current = fit;
+    onRef.current = on;
+    built.current?.lines.forEach((l) => l.series.applyOptions({ visible: on[l.term] }));
     built.current?.chart.priceScale("right").applyOptions({ autoScale: true });
-  }, [fit, bars, dark]);
+  }, [fit, on, bars, dark]);
 
   const last = bars[bars.length - 1];
   const bar = (picked && byDate.get(picked)) || (picked ? null : last) || null;
   const at = picked ?? last?.date;
-  const line = at && has ? linesAt(detail, at) : null;
+  const rows = at ? TERMS.filter((t) => on[t.id] && sets[t.id]).map((t) => ({ ...t, v: valueAt(t.id, at) })) : [];
   const prev = bar ? bars[bars.indexOf(bar) - 1] : undefined;
   const change = bar && prev ? (bar.close / prev.close - 1) * 100 : null;
   const open = bar === last && last ? stillOpen(last.date, frame, today) : false;
@@ -272,6 +304,11 @@ export function TrendChart({ detail }: { detail: TrendBuyDetail }) {
         </div>
         {has && (
           <>
+            {TERMS.filter((t) => sets[t.id]).map((t) => (
+              <button key={t.id} type="button" aria-pressed={on[t.id]} onClick={() => setOn({ ...on, [t.id]: !on[t.id] })} className={toggle(on[t.id])}>
+                {t.name}선
+              </button>
+            ))}
             <button type="button" aria-pressed={fit} onClick={() => setFit(!fit)} className={toggle(fit)}>
               선까지 보기
             </button>
@@ -282,7 +319,7 @@ export function TrendChart({ detail }: { detail: TrendBuyDetail }) {
         )}
       </div>
 
-      <div className="mt-3 min-h-[5.75rem] text-[13px] tabular-nums sm:min-h-[3.25rem] sm:text-sm">
+      <div className="mt-3 min-h-[8.75rem] text-[13px] tabular-nums sm:min-h-[4.75rem] sm:text-sm">
         {at && (
           <>
             <p className="flex flex-wrap gap-x-3">
@@ -303,22 +340,25 @@ export function TrendChart({ detail }: { detail: TrendBuyDetail }) {
                 <span className="text-muted-foreground">선을 앞으로 늘린 값입니다. 주가 예상이 아닙니다.</span>
               )}
             </p>
-            {line && (
-              <p className="mt-1 flex flex-wrap gap-x-3">
-                {LINES.filter((l) => typeof line[l.id] === "number").map((l) => (
-                  <span key={l.id} className="inline-flex items-center gap-1">
-                    <span aria-hidden="true" className="inline-block h-[3px] w-3 rounded" style={{ background: dark ? l.dark : l.light }} />
-                    {l.name} {p(line[l.id])}
-                  </span>
-                ))}
+            {rows.map((t) => (
+              <p key={t.id} className="mt-1 flex flex-wrap gap-x-3">
+                <b>{t.name}</b>
+                {t.v
+                  ? LINES.filter((l) => typeof t.v![l.id] === "number").map((l) => (
+                      <span key={l.id} className="inline-flex items-center gap-1">
+                        <span aria-hidden="true" className="inline-block w-4 border-t-[3px]" style={{ borderColor: dark ? l.dark : l.light, borderStyle: t.id === "long" ? "solid" : "dashed" }} />
+                        {l.name} {p(t.v![l.id])}
+                      </span>
+                    ))
+                  : <span className="text-muted-foreground">이날에는 {t.name}선이 없습니다</span>}
               </p>
-            )}
+            ))}
           </>
         )}
       </div>
 
       <div className="relative mt-1 h-[420px] w-full sm:h-[560px]">
-        <div ref={boxRef} role="img" aria-label={`${detail.name} ${FRAMES.find((f) => f.id === frame)!.label} 캔들과 상단선·하단선·저점선`} className="absolute inset-0" />
+        <div ref={boxRef} role="img" aria-label={`${detail.name} ${FRAMES.find((f) => f.id === frame)!.label} 캔들과 장기선·단기선`} className="absolute inset-0" />
         {!days && <p className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">{failed ?? "차트를 그리고 있습니다"}</p>}
       </div>
 
@@ -326,7 +366,7 @@ export function TrendChart({ detail }: { detail: TrendBuyDetail }) {
         <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
           {has && (
             <>
-              초록 ▲는 저점선에서 반등한 자리입니다. {proof && "주황 ▲는 하단선에서 반등한 자리, 보라 ▼는 상단선에서 막혀 내려간 자리이고, ①②③④는 선을 그리는 점입니다. "}세 선은 지금까지의 주봉 종가로 그은 것이라 과거의 그날에 이 자리에 있던 선이 아닙니다.{" "}
+              실선은 장기선{sets.short && ", 점선은 단기선"}입니다. {marked && marked.td.length > 0 && `초록 ▲는 ${on.long ? "장기" : "단기"} 저점선에서 반등한 자리입니다. `} {proof && marked && "주황 ▲는 하단선에서 반등한 자리, 보라 ▼는 상단선에서 막혀 내려간 자리이고, ①②③④는 선을 그리는 점입니다. "}선은 지금까지의 주봉 종가로 그은 것이라 과거의 그날에 이 자리에 있던 선이 아닙니다.{" "}
             </>
           )}
           세로축은 비율 눈금(같은 높이 = 같은 비율)입니다. 주봉과 월봉은 일봉을 묶어 만듭니다.

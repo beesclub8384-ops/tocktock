@@ -36,6 +36,17 @@ for seed in range(12):
     r = q - f["sl"] * x
     check(f"다른 방법보다 적게 세지 않음 ({m} <= {f['top']})", m <= f["top"] == f["count"] == len(f["tl"]) + len(f["tu"]))
     check("닿은 점이 모두 3% 안, 두 점이 선 위에 있음", all(abs(r[f["tl"]] - f["L"]) <= .0301) and all(abs(r[f["tu"]] - f["U"]) <= .0301) and (abs(r[f["i"]] - r[f["j"]]) < 1e-9 or not f["onclose"]) and f["U"] - f["L"] > .06)
+def brute2(y, x, up):
+    """한쪽 방향만 본 최댓값"""
+    a, b = tunnel.SL_LO, tunnel.SL_HI
+    try: tunnel.SL_LO, tunnel.SL_HI = (1e-9, b) if up else (a, -1e-9); return brute(y, x)
+    finally: tunnel.SL_LO, tunnel.SL_HI = a, b
+for seed in range(8):
+    n = 60 + 12 * seed; dd = np.datetime64("2023-01-06") + 7 * np.arange(156); q = np.cumsum(np.random.default_rng(50 + seed).normal(0, .06, 156)) + 3
+    i, peak = core.recent_start(np.exp(q)); r, _ = core.recent(dd.astype(str), np.exp(q), "2030-01-01", str(dd[-1]), float(np.exp(q[-1]))); m = brute2(q[i:], np.arange(156.)[i:], not peak)
+    check(f"단기선: 방향이 시작점과 맞고 다른 방법보다 적게 세지 않음 ({m} <= {r.get('count')})", (r["hold"] == "nolines" and m < 3) or ((r["sl"] < 0) == peak and m <= r["count"] == len(r["tl"]) + len(r["tu"])))
+z = np.full(156, 10.); z[100] = 20; z[60] = 5
+check("단기 시작점: 나중 것, 26주 이내면 이전 것", core.recent_start(z) == (100, True) and core.recent_start(np.r_[z[:129], 30, z[130:]]) == (60, False) and core.recent_start(np.r_[z[:128], 30, z[129:]]) == (128, True))
 wk = tunnel.weekly(["2026-12-23", "2026-12-24", "2026-12-28"], [1, 2, 3], "2026-12-28")
 check("진행 중인 주는 쓰지 않음", list(wk[0]) == ["2026-12-24"] and wk[3] == "2026-12-21")
 check("금요일 종가는 토요일부터 씀", len(tunnel.weekly(["2026-12-18"], [1], "2026-12-18")[0]) == 0 and len(tunnel.weekly(["2026-12-18"], [1], "2026-12-19")[0]) == 1)

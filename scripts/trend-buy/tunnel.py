@@ -12,6 +12,9 @@
     줄이지 않고, 가장 많은 터널을 그대로 쓴 뒤 선 위의 값으로 점을 준다(onclose = False)
  5) 저점선: 같은 기울기로 아래로 내려, 꺾인 저점의 종가에 놓았을 때 반등한 저점이 가장 많은 자리
 x 축은 달력의 주 번호다(거래가 없던 주도 한 칸).
+
+단기선(core.recent)만 fit 에 gap(두 점 사이 최소 주 수)과 lo_s·hi_s(살펴보는 기울기 범위)를 따로 넘긴다.
+장기선은 늘 기본값이다. 위의 "조건을 더하지 말 것"은 장기선에 그대로 적용된다.
 """
 import numpy as np
 from numba import njit
@@ -84,7 +87,7 @@ def _critical(x, y, tol):
 
 
 @njit(cache=True)
-def _pairs(px, py, X, Y, xo, yo, zx, zy, up, sl, ok, tol, gap, want):
+def _pairs(px, py, X, Y, xo, yo, zx, zy, up, sl, ok, tol, gap, want, lo_s, hi_s):
     """px 의 두 점을 잇는 선(own: X 위의 꺾인 점)과 zx 의 한 점을 지나는 평행선. want 번 이상 닿는 것 중 가장 좋은 것
     up = 1 이면 두 점이 위선. sl = 허용 구간 경계(오름차순), ok = 그 구간이 최대 구간인가"""
     bc = want - 1; bd = 1e18; bi = bj = bk = -1; n = len(px)
@@ -92,7 +95,7 @@ def _pairs(px, py, X, Y, xo, yo, zx, zy, up, sl, ok, tol, gap, want):
         for j in range(i + 1, n):
             if px[j] - px[i] < gap: continue
             s = (py[j] - py[i]) / (px[j] - px[i])
-            if s < SL_LO or s > SL_HI: continue
+            if s < lo_s or s > hi_s: continue
             q = np.searchsorted(sl, s)
             if not ((q < len(ok) and ok[q]) or (q > 0 and ok[q - 1]) or (q + 1 < len(ok) and ok[q + 1])): continue
             v = py[i] - s * px[i]; c = 0; e = 0.0
@@ -112,12 +115,12 @@ def _pairs(px, py, X, Y, xo, yo, zx, zy, up, sl, ok, tol, gap, want):
     return bc, bd, bi, bj, bk
 
 
-def _anchor(x, y, lo, hi, cand_lo, cand_hi, cuts, ok, want):
+def _anchor(x, y, lo, hi, cand_lo, cand_hi, cuts, ok, want, gap, lo_s, hi_s):
     """(닿은 수, 거리 합, 위선이 두 점인가, i, j, k) 또는 None"""
     best = None
     for up in (0, 1):
         P, Z = (cand_hi, cand_lo) if up else (cand_lo, cand_hi); own, oth = (hi, lo) if up else (lo, hi)
-        c, d, i, j, k = _pairs(x[P], y[P], x[own], y[own], x[oth], y[oth], x[Z], y[Z], up, cuts, ok, TOL, MIN_GAP, want)
+        c, d, i, j, k = _pairs(x[P], y[P], x[own], y[own], x[oth], y[oth], x[Z], y[Z], up, cuts, ok, TOL, gap, want, lo_s, hi_s)
         if i >= 0 and (best is None or c > best[0] or (c == best[0] and d < best[1] - 1e-9)): best = (int(c), float(d), up, int(P[i]), int(P[j]), int(Z[k]))
     return best
 
@@ -136,16 +139,16 @@ def _free(x, y, lo, hi, S, top):
     return best[1:]
 
 
-def fit(y, x):
-    """터널과 저점선. 못 그으면 None"""
+def fit(y, x, gap=MIN_GAP, lo_s=SL_LO, hi_s=SL_HI):
+    """터널과 저점선. 못 그으면 None. gap, lo_s, hi_s 는 단기선만 따로 넘긴다"""
     x, y = np.asarray(x, float), np.asarray(y, float); lo, hi = turns(y)
     if len(lo) < 1 or len(hi) < 1 or len(lo) + len(hi) < 3: return None
-    C = np.unique(np.r_[SL_LO, _critical(x[lo], y[lo], TOL), _critical(x[hi], y[hi], TOL), SL_HI]); C = C[(C >= SL_LO) & (C <= SL_HI)]
+    C = np.unique(np.r_[lo_s, _critical(x[lo], y[lo], TOL), _critical(x[hi], y[hi], TOL), hi_s]); C = C[(C >= lo_s) & (C <= hi_s)]
     M = _sweep(x[lo], y[lo], x[hi], y[hi], (C[1:] + C[:-1]) / 2, TOL)
     top = int(M.max()); every = np.arange(len(y))
     if top < 3: return None
     ok = np.r_[False, M == top, False]           # cuts 의 q 번째 경계 바로 왼쪽 구간이 ok[q]
-    got = _anchor(x, y, lo, hi, lo, hi, C, ok, top) or _anchor(x, y, lo, hi, every, every, C, ok, top)
+    got = _anchor(x, y, lo, hi, lo, hi, C, ok, top, gap, lo_s, hi_s) or _anchor(x, y, lo, hi, every, every, C, ok, top, gap, lo_s, hi_s)
     if got:
         n, _, up, i, j, k = got; s = (y[j] - y[i]) / (x[j] - x[i]); r = y - s * x
         L, U = (r[k], r[i]) if up else (r[i], r[k])

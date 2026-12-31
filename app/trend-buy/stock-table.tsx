@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
-import { formatPrice, gapText, HOLD_LABEL, shortPrice, STATE_LABEL, type TrendBuyHold, type TrendBuyRow, type TrendBuyState } from "@/lib/trend-buy-format";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { FLOW_LABEL, flowOf, formatPrice, gapText, HOLD_LABEL, shortPrice, signedPercent, STATE_LABEL, upDown, type TrendBuyFlow, type TrendBuyHold, type TrendBuyRow, type TrendBuyState } from "@/lib/trend-buy-format";
 import { LIST_URL_KEY } from "./back-link";
 
 type Filter = TrendBuyState | "hold" | "all";
@@ -25,6 +25,8 @@ const CAPS = [
   { v: 1e12, t: "1조원 이상" },
   { v: 3e11, t: "3천억원 이상" },
 ];
+type Flow = Exclude<TrendBuyFlow, "wait">;
+const FLOWS = Object.keys(FLOW_LABEL) as Flow[];
 const PAGE = 50;
 /** 흔히 쓰는 다른 이름 */
 const ALIAS: Record<string, string> = {
@@ -82,6 +84,14 @@ function MiniBar({ price, lower, upper, low }: { price: number; lower: number; u
   );
 }
 
+/** 장기선·단기선의 방향, 최근 1년 등락, 단기선에서 본 위치. 단기선이 하락이어도 1년에 크게 오른 종목이 있어 함께 적는다 */
+function flowLine(r: TrendBuyRow): string {
+  const [slope, year, pos] = [r[16], r[17], r[18]];
+  const short = slope === undefined ? "단기선 준비 중" : slope === null ? "단기선 없음" : `단기선 ${upDown(slope)}`;
+  const place = typeof pos === "number" ? [pos > 0 ? "단기 상단선 위" : pos < 0 ? "단기 하단선 아래" : "단기 터널 안"] : [];
+  return [`장기선 ${upDown(r[13]!)}`, short, ...(typeof year === "number" ? [`1년 ${signedPercent(year)}`] : []), ...place].join(" · ");
+}
+
 function Price({ v, m }: { v: number | null; m: TrendBuyRow[2] }) {
   return (
     <>
@@ -98,11 +108,12 @@ type Props = { rows: TrendBuyRow[]; krDate: string | null; usDate: string | null
 export function StockTable({ rows, krDate, usDate }: Props) {
   // 주소에서 읽는다. 서버가 넘긴 값을 쓰면 브라우저 뒤로 가기에서 처음 값으로 돌아간다
   const sp = useSearchParams();
-  const initial = { m: sp.get("m") ?? undefined, f: sp.get("f") ?? undefined, s: sp.get("s") ?? undefined, c: sp.get("c"), r: sp.get("r") ?? undefined, q: sp.get("q"), n: sp.get("n") };
+  const initial = { m: sp.get("m") ?? undefined, f: sp.get("f") ?? undefined, s: sp.get("s") ?? undefined, c: sp.get("c"), r: sp.get("r") ?? undefined, q: sp.get("q"), n: sp.get("n"), t: sp.get("t") ?? undefined };
   const [market, setMarket] = useState<Market>(oneOf<Market>(initial.m, ["KR", "US"], "KR"));
   const [filter, setFilter] = useState<Filter>(oneOf(initial.f, FILTERS.map((f) => f.id), "low"));
   const [sort, setSort] = useState<Sort>(oneOf<Sort>(initial.s, ["gap", "cap", "turn", "name"], "gap"));
   const [cap, setCap] = useState<number>(CAPS.find((c) => String(c.v) === initial.c)?.v ?? 0);
+  const [flow, setFlow] = useState<Flow | "">(oneOf<Flow | "">(initial.t, ["", ...FLOWS], ""));
   const [reason, setReason] = useState<TrendBuyHold | "">(oneOf<TrendBuyHold | "">(initial.r, ["", ...(Object.keys(HOLD_LABEL) as TrendBuyHold[])], ""));
   const [query, setQuery] = useState((initial.q ?? "").slice(0, 40));
   const [shown, setShown] = useState(Math.max(PAGE, Math.min(4000, Number(initial.n) || PAGE)));
@@ -112,6 +123,7 @@ export function StockTable({ rows, krDate, usDate }: Props) {
     const p = new URLSearchParams({ m: market, f: filter });
     if (sort !== "gap") p.set("s", sort);
     if (cap) p.set("c", String(cap));
+    if (flow) p.set("t", flow);
     if (filter === "hold" && reason) p.set("r", reason);
     if (query.trim()) p.set("q", query.trim());
     if (shown > PAGE) p.set("n", String(shown));
@@ -122,15 +134,15 @@ export function StockTable({ rows, krDate, usDate }: Props) {
     } catch {
       // 저장소를 못 쓰면 뒤로 가기만 된다
     }
-  }, [market, filter, sort, cap, reason, query, shown]);
+  }, [market, filter, sort, cap, flow, reason, query, shown]);
 
   const hasCap = useMemo(() => rows.some((r) => (r[5] ?? 0) > 0), [rows]);
   const useCap = hasCap && market === "KR";
   const q = plain(query);
   const line = lineFor(q ? "all" : filter);
   const pool = useMemo(
-    () => rows.filter((r) => (market === "US") === isUS(r) && (!useCap || (r[5] ?? 0) >= cap)),
-    [rows, market, cap, useCap]
+    () => rows.filter((r) => (market === "US") === isUS(r) && (!useCap || (r[5] ?? 0) >= cap) && (!flow || flowOf(r) === flow)),
+    [rows, market, cap, useCap, flow]
   );
   const counts = useMemo(() => Object.fromEntries(FILTERS.map((f) => [f.id, pool.filter((r) => inFilter(r, f.id)).length])), [pool]);
 
@@ -228,6 +240,24 @@ export function StockTable({ rows, krDate, usDate }: Props) {
             )}
           </div>
         )}
+        {!q && (
+          <select
+            value={flow}
+            onChange={(e) => {
+              setFlow(e.target.value as Flow | "");
+              reset();
+            }}
+            aria-label="선의 방향"
+            className={`${select} w-full sm:w-auto`}
+          >
+            <option value="">선의 방향 전체</option>
+            {FLOWS.map((f) => (
+              <option key={f} value={f}>
+                {FLOW_LABEL[f]}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
       {q ? (
@@ -303,46 +333,54 @@ export function StockTable({ rows, krDate, usDate }: Props) {
             const has = r[3] !== null && r[7] !== null && r[11] !== null;
             const ref = lineOf(r, line);
             return (
-              <tr key={r[0]} className="border-b border-border/60 text-right align-top">
-                <td className="py-2.5 pr-2 text-left">
-                  <Link href={`/trend-buy/${encodeURIComponent(r[0])}`} prefetch={false} className="block font-semibold underline-offset-2 hover:underline">
-                    <span className="break-words">{r[1]}</span>
-                    <span className="block whitespace-nowrap text-xs font-normal text-muted-foreground">
-                      {code(r)} · {r[2] === "KOSPI" ? "코스피" : r[2] === "KOSDAQ" ? "코스닥" : "미국"}
-                    </span>
-                    {has && (r[13] ?? 0) < 0 && <span className="mt-0.5 inline-block rounded border border-border px-1 text-[11px] font-normal text-muted-foreground">내려가는 선</span>}
-                  </Link>
-                </td>
-                <td className="whitespace-nowrap py-2.5">
-                  <Price v={r[3]} m={r[2]} />
-                  {late && <span className="block text-xs text-muted-foreground">{r[4].slice(2).replaceAll("-", ".")}</span>}
-                </td>
-                {has ? (
-                  <>
-                    <td className="whitespace-nowrap py-2.5">
-                      <Price v={r[7]} m={r[2]} />
-                      <span className="block text-muted-foreground sm:hidden">{r[8] === null ? "없음" : shortPrice(r[8], r[2])}</span>
-                    </td>
-                    <td className="hidden py-2.5 sm:table-cell">{r[8] === null ? <span className="text-muted-foreground">없음</span> : formatPrice(r[8], r[2])}</td>
-                    <td className="py-2.5 pl-1 font-semibold">
-                      {ref !== null && gapText(r[3]!, ref).replace("종가가 ", "")}
-                      {(q || filter === "all") && r[9] && <span className={`block text-xs font-normal ${r[9] === "under" ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground"}`}>{STATE_LABEL[r[9]]}</span>}
-                      <span className="block text-xs font-normal text-muted-foreground sm:hidden">{r[14] ?? 0}번 닿음</span>
-                    </td>
-                    <td className="hidden py-2.5 sm:table-cell">
-                      {r[14] ?? 0}번
-                      {r[15] ? <span className="block text-xs text-muted-foreground">저점선 {r[15]}번</span> : null}
-                    </td>
-                    <td className="hidden py-3 lg:table-cell">
-                      <MiniBar price={r[3]!} lower={r[7]!} upper={r[11]!} low={r[8]} />
-                    </td>
-                  </>
-                ) : (
-                  <td className="py-2.5 text-muted-foreground" colSpan={5}>
-                    {r[6] ? HOLD_LABEL[r[6]] : "–"}
+              <Fragment key={r[0]}>
+                <tr className={`text-right align-top ${has ? "" : "border-b border-border/60"}`}>
+                  <td className="pt-2.5 pb-1 pr-2 text-left">
+                    <Link href={`/trend-buy/${encodeURIComponent(r[0])}`} prefetch={false} className="block font-semibold underline-offset-2 hover:underline">
+                      <span className="break-words">{r[1]}</span>
+                      <span className="block whitespace-nowrap text-xs font-normal text-muted-foreground">
+                        {code(r)} · {r[2] === "KOSPI" ? "코스피" : r[2] === "KOSDAQ" ? "코스닥" : "미국"}
+                      </span>
+                    </Link>
                   </td>
+                  <td className="whitespace-nowrap pt-2.5 pb-1">
+                    <Price v={r[3]} m={r[2]} />
+                    {late && <span className="block text-xs text-muted-foreground">{r[4].slice(2).replaceAll("-", ".")}</span>}
+                  </td>
+                  {has ? (
+                    <>
+                      <td className="whitespace-nowrap pt-2.5 pb-1">
+                        <Price v={r[7]} m={r[2]} />
+                        <span className="block text-muted-foreground sm:hidden">{r[8] === null ? "없음" : shortPrice(r[8], r[2])}</span>
+                      </td>
+                      <td className="hidden py-2.5 sm:table-cell">{r[8] === null ? <span className="text-muted-foreground">없음</span> : formatPrice(r[8], r[2])}</td>
+                      <td className="py-2.5 pl-1 font-semibold">
+                        {ref !== null && gapText(r[3]!, ref).replace("종가가 ", "")}
+                        {(q || filter === "all") && r[9] && <span className={`block text-xs font-normal ${r[9] === "under" ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground"}`}>{STATE_LABEL[r[9]]}</span>}
+                        <span className="block text-xs font-normal text-muted-foreground sm:hidden">{r[14] ?? 0}번 닿음</span>
+                      </td>
+                      <td className="hidden py-2.5 sm:table-cell">
+                        {r[14] ?? 0}번
+                        {r[15] ? <span className="block text-xs text-muted-foreground">저점선 {r[15]}번</span> : null}
+                      </td>
+                      <td className="hidden py-3 lg:table-cell">
+                        <MiniBar price={r[3]!} lower={r[7]!} upper={r[11]!} low={r[8]} />
+                      </td>
+                    </>
+                  ) : (
+                    <td className="py-2.5 text-muted-foreground" colSpan={5}>
+                      {r[6] ? HOLD_LABEL[r[6]] : "–"}
+                    </td>
+                  )}
+                </tr>
+                {has && typeof r[13] === "number" && (
+                  <tr className="border-b border-border/60">
+                    <td colSpan={7} className="pb-2.5 text-left text-[11px] text-muted-foreground sm:text-xs">
+                      {flowLine(r)}
+                    </td>
+                  </tr>
                 )}
-              </tr>
+              </Fragment>
             );
           })}
         </tbody>

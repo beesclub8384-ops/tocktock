@@ -16,6 +16,7 @@
     - MANUAL_START: 자동으로 못 거르는 회사 변경(근거를 옆에 적는다)
  1) 터널(하단선·상단선)과 저점선: tunnel.py 맨 위 설명
  2) 상태(state): 저점선·하단선보다 3% 넘게 아래, 선에서 -3%~+5%(NEAR), 터널 안, 터널 위
+ 단기선(recent, 2026-12-31): 최근 3년의 마지막 큰 고점·저점부터 지금까지만 보고 같은 방법으로 그은 선. 화면에 보여 주기만 하고 상태·알림에는 쓰지 않는다
  3) 선은 끝난 주까지의 주봉 종가로 긋고, 지금 종가는 그날 자리의 선 값과 견준다 (at_ms: 날마다 조금씩 움직이는 곧은 선)
 가격 단위는 원(한국) / 달러(미국), 분할 반영 종가, 배당 미반영.
 """
@@ -168,19 +169,49 @@ def at_ms(day, w0):
     return ((np.datetime64(day) - np.datetime64(w0)).astype(int) - 4) / 7
 
 
+def _fields(f, wd, wc, wx, w0, day):
+    """tunnel.fit 결과를 저장할 칸으로. day = 선 값을 적을 날짜. 장기선과 단기선이 같이 쓴다"""
+    pt = lambda i: [str(wd[i]), float(wc[i])]; pts = lambda a: [pt(i) for i in a]
+    on = lambda i, c: pt(i) if f["onclose"] else [str(wd[i]), float(np.exp(c + f["sl"] * wx[i]))]   # HTS 에 찍을 점
+    base, other = (f["U"], f["L"]) if f["up"] else (f["L"], f["U"])
+    w = at_ms(day, w0); at = lambda c: None if c is None else float(np.exp(c + f["sl"] * w))
+    lower, upper, low = at(f["L"]), at(f["U"]), at(f["D"])
+    return dict(w0=w0, weekEnd=str(wd[-1]), sl=f["sl"], L=f["L"], U=f["U"], D=f["D"], top=f["top"], count=f["count"], nl=len(f["tl"]), nu=len(f["tu"]), nd=len(f["td"]),
+               base="upper" if f["up"] else "lower", p1=on(f["i"], base), p2=on(f["j"], base), p3=on(f["k"], other), onclose=f["onclose"], p4=None if f["p4"] is None else pt(f["p4"]),
+               tl=pts(f["tl"]), tu=pts(f["tu"]), td=pts(f["td"]), lower=lower, upper=upper, low=low, slope=float(np.exp(f["sl"] * 365.25 / 7) - 1))
+
+
 def lines(out, d, v, today):
     """out 에 터널·저점선을 더한다. d, v = 선을 긋는 자료의 날짜와 종가(하루치든 주마다 마지막 값이든 된다)"""
     wd, wc, wx, w0 = tunnel.weekly(d, v, today); f = tunnel.fit(np.log(wc), wx) if len(wc) else None
     if f is None: return {**out, "hold": "nolines"}
-    pt = lambda i: [str(wd[i]), float(wc[i])]; pts = lambda a: [pt(i) for i in a]
-    on = lambda i, c: pt(i) if f["onclose"] else [str(wd[i]), float(np.exp(c + f["sl"] * wx[i]))]   # HTS 에 찍을 점
-    base, other = (f["U"], f["L"]) if f["up"] else (f["L"], f["U"])
-    w = at_ms(out["date"], w0); at = lambda c: None if c is None else float(np.exp(c + f["sl"] * w))
-    lower, upper, low = at(f["L"]), at(f["U"]), at(f["D"])
-    out.update(w0=w0, weekEnd=str(wd[-1]), sl=f["sl"], L=f["L"], U=f["U"], D=f["D"], top=f["top"], count=f["count"], nl=len(f["tl"]), nu=len(f["tu"]), nd=len(f["td"]),
-               base="upper" if f["up"] else "lower", p1=on(f["i"], base), p2=on(f["j"], base), p3=on(f["k"], other), onclose=f["onclose"], p4=None if f["p4"] is None else pt(f["p4"]),
-               tl=pts(f["tl"]), tu=pts(f["tu"]), td=pts(f["td"]), lower=lower, upper=upper, low=low, slope=float(np.exp(f["sl"] * 365.25 / 7) - 1))
-    return {**out, "hold": None, "state": state_of(out["price"], lower, upper, low)}
+    out.update(_fields(f, wd, wc, wx, w0, out["date"]))
+    return {**out, "hold": None, "state": state_of(out["price"], out["lower"], out["upper"], out["low"])}
+
+
+RECENT_WEEKS, RECENT_NEW, OFF = 156, 26, .03
+
+
+def recent_start(c):
+    """(시작 위치, 고점인가). 최근 주봉 156개의 최고·최저 종가 가운데 나중 것. 마지막 주봉에서 26개 이내면 이전 것"""
+    n = len(c); hi, lo = n - 1 - int(np.argmax(c[::-1])), n - 1 - int(np.argmin(c[::-1]))   # 같은 값이 여럿이면 나중 주
+    i = max(hi, lo) if n - 1 - max(hi, lo) > RECENT_NEW else min(hi, lo)
+    return i, i == hi
+
+
+def recent(d, v, today, day, price):
+    """단기선과 1년 등락. 장기선과 같은 규칙에 두 가지만 다르다(2026-12-31 태양님 승인):
+    두 점 사이 최소 주 수 = 구간 주봉 수 / 4, 고점에서 시작하면 내려가는 터널만·저점에서 시작하면 올라가는 터널만 본다.
+    방향 조건이 없으면 고점에서 48% 내린 삼성전자의 단기선이 상승으로 나왔다. 매수가·상태·알림에는 쓰지 않는다(과거 시험에서 우위 없음)"""
+    wd, wc, wx, w0 = tunnel.weekly(d, v, today)
+    if not len(wc): return None, None
+    year = float(price / wc[-53] - 1) if len(wc) > 52 else None
+    wd, wc, wx = wd[-RECENT_WEEKS:], wc[-RECENT_WEEKS:], wx[-RECENT_WEEKS:]; i, peak = recent_start(wc); wd, wc, wx = wd[i:], wc[i:], wx[i:]
+    out = dict(start=str(wd[0]), peak=peak, weeks=len(wc)); side = dict(hi_s=-1e-9) if peak else dict(lo_s=1e-9)
+    f = tunnel.fit(np.log(wc), wx, gap=len(wc) / 4, **side)
+    if f is None: return {**out, "hold": "nolines"}, year
+    out.update(_fields(f, wd, wc, wx, w0, day))
+    return {**out, "hold": None, "pos": 1 if price > out["upper"] * (1 + OFF) else -1 if price < out["lower"] * (1 - OFF) else 0}, year
 
 
 def low_by_day(out, d, v, days):

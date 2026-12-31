@@ -30,7 +30,7 @@ async function localFile(): Promise<{ list: TrendBuyList; detail: Record<string,
   return JSON.parse(await readFile(path, "utf-8"));
 }
 
-/** 저장 형식 번호. 행의 칸을 바꾸면 여기와 build.py 의 VERSION 을 같이 올린다. 옛 형식은 없는 것으로 본다 */
+/** 저장 형식 번호. 있던 칸을 바꾸면 여기와 build.py 의 VERSION 을 같이 올린다. 옛 형식은 없는 것으로 본다. 끝에 덧붙이기만 할 때는 올리지 않는다(새 계산이 올 때까지 화면이 비지 않게) */
 export const TREND_BUY_VERSION = 2;
 
 export async function getTrendBuyList(): Promise<TrendBuyList | null> {
