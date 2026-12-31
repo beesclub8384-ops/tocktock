@@ -69,7 +69,8 @@ def join(e, official, yahoo, naver=None, limit=None, asof=None):
         m = median(q); near = sum(abs(x / m - 1) < .01 for x in q)
         return m if near >= .75 * len(q) else None
     ys = shift({d: v[3] for d, v in yahoo.items()}); ns = shift(naver or {})
-    if new:
+    live = [d for d in new if yahoo[d][4] > 0]     # 거래정지 종목은 새 날에 거래가 없다. 견줄 날이 모자란다고 "가격 확인 중"으로 보류하지 않고 거래정지로 둔다
+    if live:
         if ys is None and ns is None: return dict(why="compare")
         # 네이버 수정주가가 있으면 그쪽을 믿는다. 네이버는 그대로인데 야후만 바뀌었으면 어느 쪽이 맞는지 모르므로 확정될 때까지 보류한다
         if ns is not None and ys is not None and abs(ns - 1) <= NOISE < abs(ys - 1): return dict(why="event")
@@ -77,7 +78,7 @@ def join(e, official, yahoo, naver=None, limit=None, asof=None):
         if abs(g - 1) > NOISE:
             if ns is not None and ys is not None and abs(ys - 1) > NOISE and abs(ys / ns - 1) > .03: return dict(why="event")
             if 1 < g < 1.3: return dict(why="event")       # 권리락은 1 보다 작고 병합은 훨씬 크다. 어중간하게 큰 값은 그쪽이 옛 보정을 고친 것일 수 있다
-            apply(g, new[0])
+            apply(g, live[0])
     for d in new:
         o, h, l, c, v = yahoo[d]
         last = d
