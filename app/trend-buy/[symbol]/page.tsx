@@ -120,7 +120,7 @@ function Summary({ d }: { d: Lined }) {
 /** 종가와 세 선을 높은 가격부터 차례로. 지금 자리가 순서로 보인다 */
 function Ladder({ d }: { d: Pick<TrendLines, "upper" | "lower" | "low"> & Pick<Lined, "price" | "market"> }) {
   const rows = [
-    { t: "지금 종가", v: d.price, c: "var(--foreground)", now: true },
+    { t: "지금 종가", v: d.price, c: "#8b8b94", now: true },
     { t: "상단선", v: d.upper, c: COLOR.upper, now: false },
     { t: "하단선", v: d.lower, c: COLOR.lower, now: false },
     ...(typeof d.low === "number" ? [{ t: "저점선", v: d.low, c: COLOR.low, now: false }] : []),
@@ -129,7 +129,8 @@ function Ladder({ d }: { d: Pick<TrendLines, "upper" | "lower" | "low"> & Pick<L
     <ul className="mt-2 max-w-2xl divide-y divide-border/60 rounded-xl border border-border">
       {rows.map((r) => (
         <li key={r.t} className={`flex items-center gap-2 px-3 py-2.5 sm:gap-3 sm:px-4 ${r.now ? "bg-muted/60" : ""}`}>
-          <span className="h-7 w-1.5 shrink-0 rounded-full" style={{ background: r.c }} />
+          {/* 배경색으로 칠하면 휴대폰의 강제 어두운 화면에서 까맣게 죽는다. 테두리로 그린다 */}
+          <span className="h-7 shrink-0 border-l-[6px]" style={{ borderColor: r.c }} />
           <span className="w-[4.25rem] shrink-0 whitespace-nowrap text-[13px] sm:w-[4.75rem] sm:text-sm">{r.t}</span>
           <b className={`min-w-0 flex-1 whitespace-nowrap text-right tabular-nums sm:text-xl ${r.v >= 1e6 ? "text-base" : "text-lg"}`}>{formatPrice(r.v, d.market)}</b>
           <span className="w-[6.6rem] shrink-0 whitespace-nowrap text-right text-[13px] sm:w-32 sm:text-sm">{r.now ? "" : gapText(d.price, r.v)}</span>

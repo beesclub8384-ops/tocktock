@@ -143,8 +143,10 @@ export function TrendChart({ detail }: { detail: TrendBuyDetail }) {
   useEffect(() => {
     const el = boxRef.current;
     if (!el || !days) return;
-    const text = dark ? "#a1a1aa" : "#52525b";
-    const grid = dark ? "#26262a" : "#ececee";
+    // 휴대폰 브라우저가 밝은 화면을 강제로 어둡게 바꾸면 배경만 바뀌고 차트 색은 그대로 남는다. 그래서 눈금과 격자는
+    // 흰 배경과 검은 배경 어디서나 보이는 중간색·반투명으로 둔다(#ececee 로 두면 어두운 배경에서 새하얗게 보인다)
+    const text = dark ? "#a1a1aa" : "#75757d";
+    const grid = "rgba(128, 128, 136, 0.2)";
     const chart = createChart(el, {
       autoSize: true,
       layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: text, fontSize: 12, attributionLogo: true },
