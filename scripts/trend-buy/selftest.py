@@ -47,6 +47,8 @@ for seed in range(8):
     check(f"단기선: 방향이 시작점과 맞고 다른 방법보다 적게 세지 않음 ({m} <= {r.get('count')})", (r["hold"] == "nolines" and m < 3) or ((r["sl"] < 0) == peak and m <= r["count"] == len(r["tl"]) + len(r["tu"])))
 z = np.full(156, 10.); z[100] = 20; z[60] = 5
 check("단기 시작점: 나중 것, 26주 이내면 이전 것", core.recent_start(z) == (100, True) and core.recent_start(np.r_[z[:129], 30, z[130:]]) == (60, False) and core.recent_start(np.r_[z[:128], 30, z[129:]]) == (128, True))
+gap = np.delete(np.arange(156), [100, 120]); g1 = core.recent((np.datetime64("2023-01-06") + 7 * gap).astype(str), 10. + gap, "2030-01-01", "2025-12-26", 200.)[1]
+check("1년 등락은 빠진 주가 있어도 52주 전과 견줌", abs(g1 - (200 / 113 - 1)) < 1e-9 and core.recent((np.datetime64("2023-01-06") + 7 * np.arange(40)).astype(str), 10. + np.arange(40), "2030-01-01", "2023-10-06", 50.)[1] is None)
 wk = tunnel.weekly(["2026-12-23", "2026-12-24", "2026-12-28"], [1, 2, 3], "2026-12-28")
 check("진행 중인 주는 쓰지 않음", list(wk[0]) == ["2026-12-24"] and wk[3] == "2026-12-21")
 check("금요일 종가는 토요일부터 씀", len(tunnel.weekly(["2026-12-18"], [1], "2026-12-18")[0]) == 0 and len(tunnel.weekly(["2026-12-18"], [1], "2026-12-19")[0]) == 1)

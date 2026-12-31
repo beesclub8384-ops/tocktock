@@ -205,7 +205,8 @@ def recent(d, v, today, day, price):
     방향 조건이 없으면 고점에서 48% 내린 삼성전자의 단기선이 상승으로 나왔다. 매수가·상태·알림에는 쓰지 않는다(과거 시험에서 우위 없음)"""
     wd, wc, wx, w0 = tunnel.weekly(d, v, today)
     if not len(wc): return None, None
-    year = float(price / wc[-53] - 1) if len(wc) > 52 else None
+    j = int(np.searchsorted(wx, wx[-1] - 52, "right")) - 1   # 거래가 없던 주가 있어도 달력으로 52주 전(그 주가 비었으면 바로 앞 주)
+    year = float(price / wc[j] - 1) if j >= 0 else None
     wd, wc, wx = wd[-RECENT_WEEKS:], wc[-RECENT_WEEKS:], wx[-RECENT_WEEKS:]; i, peak = recent_start(wc); wd, wc, wx = wd[i:], wc[i:], wx[i:]
     out = dict(start=str(wd[0]), peak=peak, weeks=len(wc)); side = dict(hi_s=-1e-9) if peak else dict(lo_s=1e-9)
     f = tunnel.fit(np.log(wc), wx, gap=len(wc) / 4, **side)
