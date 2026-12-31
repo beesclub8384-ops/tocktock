@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from collections import Counter
 import requests
-from collect import DRY, NY, UA, datetime, get, naver, re, server, timedelta, timezone, us_universe
+from collect import DRY, NY, UA, datetime, day_csv, get, naver, re, server, timedelta, timezone, us_universe
 KST = timezone(timedelta(hours=9))
 VERSION = dict(US=3, KR=3)   # 대조 방법이 바뀌면 올린다. 다른 판으로 저장된 종목은 다시 받는다
 HEAD = "date,open,high,low,close,volume,check"
@@ -188,7 +188,7 @@ def main(m):
         truth = {}                               # 거래소 공식 종가 표본: 다수결 방식이 얼마나 맞는지 재는 정답지
         for d in days[::25] + days[-1:]:
             truth[d] = {}
-            for l in server(dict(op="get", market="KR", date=d))["csv"].split("\n")[1:-1]:
+            for l in day_csv("KR", d).split("\n")[1:-1]:
                 p = l.split(","); C[p[0]] = p[2]; truth[d][p[0]] = float(p[6])
         if DRY:
             for mk, sx in (("KOSPI", 25), ("KOSDAQ", 18)):

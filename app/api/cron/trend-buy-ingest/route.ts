@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { rejectReason } from "@/lib/github-oidc";
 import { IS_PRODUCTION_REDIS, redis } from "@/lib/redis";
-import { listPriceDays, readBarsBase, readPriceDay } from "@/lib/price-history";
+import { listPriceDays, readBarsBase, readLinks, readPriceDay } from "@/lib/price-history";
 import { alertDoneFor, judgedUntil, runAlerts, type TouchDays } from "@/lib/trend-alert";
 import {
   parseTrendBuySymbol,
@@ -70,7 +70,7 @@ export async function POST(request: Request) {
     return bad("인증에 실패했습니다", 401);
   }
 
-  let body: { run?: string; keep?: string[]; detail?: Record<string, TrendBuyDetail>; list?: TrendBuyList; alert?: boolean; days?: TouchDays; check?: boolean; op?: string; market?: string; name?: string; date?: string };
+  let body: { run?: string; keep?: string[]; detail?: Record<string, TrendBuyDetail>; list?: TrendBuyList; alert?: boolean; days?: TouchDays; check?: boolean; op?: string; market?: string; name?: string; date?: string; kind?: string; names?: string[] };
   try {
     body = await request.json();
   } catch {
@@ -82,6 +82,12 @@ export async function POST(request: Request) {
     if (m !== "KR" && m !== "US") return bad("나라가 필요합니다");
     try {
       if (body.op === "base" && new RegExp(`^(index_${m}|base_${m}_\\d{1,20}_\\d{1,3})$`).test(body.name ?? "")) return NextResponse.json({ file: await readBarsBase(body.name!) });
+      // 큰 파일은 주소만 준다. 이 창구를 지나면 Vercel 전송량으로 잡힌다
+      if (body.op === "links" && (body.kind === "base" || body.kind === "day") && Array.isArray(body.names) && body.names.length > 0 && body.names.length <= 100) {
+        const ok = body.kind === "day" ? isDay : (n: unknown) => typeof n === "string" && new RegExp(`^(index_${m}|base_${m}_\\d{1,20}_\\d{1,3})$`).test(n);
+        if (!body.names.every(ok)) return bad("파일 이름이 이상합니다");
+        return NextResponse.json({ links: await readLinks(m, body.kind, body.names) });
+      }
       if (body.op === "since") return NextResponse.json({ dates: await judgedUntil(m === "US") });
       if (body.op === "days") return NextResponse.json({ days: (await listPriceDays(m, new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10))).filter((d) => d.status === "ok").map((d) => d.date) });
       if (body.op === "day" && isDay(body.date)) {

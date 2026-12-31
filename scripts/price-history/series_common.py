@@ -6,9 +6,10 @@ use: 1 = 확정된 값이고 지금까지 확실하게 이어짐, 2 = 이어지�
      0 = 쓰지 말 것(출처가 서로 다름, 튀는 값, 가릴 수 없는 사건 앞)
 장부 info.events = [적용일, 곱한 비율, 종류, 추정 여부], info.cut = 가릴 수 없는 사건 때문에 그 앞을 못 쓰는 날짜.
 """
-import base64, bisect, lzma
+import bisect, lzma
 from collections import deque
 from collect import server
+import direct
 
 class Saver:
     def __init__(self, m, save):
@@ -17,12 +18,12 @@ class Saver:
     def add(self, s, rows, info):
         if len(rows) < .98 * self.old.get(s, 0): self.shrunk.append((s, self.old[s], len(rows))); return [0, 0, 0]   # 전보다 줄었으면 앞선 파일을 둔다
         b = lzma.compress(("date,close,use\n" + "".join(f"{d},{c:.6g},{u}\n" for d, c, u in rows)).encode(), preset=9); k = [sum(x[2] == i for x in rows) for i in range(3)]
-        self.f[s] = base64.b64encode(b).decode(); self.n += len(self.f[s]); self.total += len(b)
+        self.f[s] = b; self.n += len(self.f[s]); self.total += len(b)
         self.r.append(dict(symbol=s, first=rows[0][0], last=rows[-1][0], rows=len(rows), sure=k[1], approx=k[2], unusable=k[0], bytes=len(b), info=info))
         if self.n > 2_500_000 or len(self.r) >= 100: self.flush()
         return k
     def flush(self):
-        if self.r and self.save: server(dict(op="series", market=self.m, files=self.f, rows=self.r))
+        if self.r and self.save: direct.store(server, self.m, "series", self.f, "application/x-xz"); server(dict(op="seriesrows", market=self.m, rows=self.r))
         self.f, self.r, self.n = {}, [], 0
 
 def finish(sv, st):
@@ -36,8 +37,8 @@ def finish(sv, st):
     if P: open("problems.txt", "a", encoding="utf-8").write("\n".join("- " + p for p in P) + "\n"); sys.exit(1)
 
 def read_series(m, s):
-    f = server(dict(op="seriesget", market=m, symbol=s)).get("file")
-    return [(d, float(c), int(u)) for d, c, u in (l.split(",") for l in lzma.decompress(base64.b64decode(f)).decode().strip().split("\n")[1:])] if f else None
+    f = direct.fetch(server, m, "series", s)
+    return [(d, float(c), int(u)) for d, c, u in (l.split(",") for l in lzma.decompress(f).decode().strip().split("\n")[1:])] if f else None
 
 def ordered(pool, f, items, ahead=48):
     """pool.map 과 같지만 앞서 계산해 두는 수를 묶어 둔다. 저장이 계산보다 느려도 결과가 메모리에 끝없이 쌓이지 않는다"""

@@ -5,6 +5,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from collect import server
+import direct
 from series_common import read_series
 
 # (종목, 날짜, 그날 실제 종가 ÷ 그 뒤 분할)
@@ -17,6 +18,7 @@ def main(m):
         from series_kr import official
         for r in official().itertuples():
             if r.traded: X.setdefault(r.code, []).append((r.date, r.close, r.base))
+    direct.prime(server, m, "series", list(B))
     def one(s):
         b = B[s]
         try: R = read_series(m, s) or (time.sleep(3), read_series(m, s))[1]

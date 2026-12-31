@@ -9,12 +9,14 @@ check 열: 2 = 두 곳 이상 일치, 1 = 한 곳에서만 확인, 0 = 서로 �
 거래량 0 = 정규 거래(100주 단위)가 없던 날. 거래소 관례대로 직전 종가를 그대로 적는다(지어낸 값이 아니라 그날의 유효한 종가).
 가격은 그날 실제 거래된 값(뒤에 생긴 분할은 되돌림). split 열은 그날 적용된 분할 비율(예: 4 = 1주가 4주).
 """
-import json, math, os, re, sys, time
+import gzip, json, math, os, re, sys, time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 import requests
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import direct
 
 URL = "https://tocktock.vercel.app/api/cron/price-history-ingest"
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36", "Accept-Language": "en-US,en;q=0.9"}
@@ -52,6 +54,12 @@ def server(body):
         except (requests.RequestException, KeyError, ValueError) as e: why = type(e).__name__
         print("서버 재시도", i + 1, why, flush=True); time.sleep(10 * (i + 1))
     raise RuntimeError("서버 요청 실패: " + why)
+
+def day_csv(m, d):
+    """저장된 하루치. 없으면 None"""
+    if DRY: return None
+    b = direct.fetch(server, m, "day", d)
+    return gzip.decompress(b).decode("utf-8") if b else None
 
 # ── 한국 ──
 def kr_calendar():
@@ -213,7 +221,7 @@ def same(a, b, dec):
 def okshape(r): return r[2] <= min(r[0], r[3]) + 1e-3 and r[1] >= max(r[0], r[3]) - 1e-3
 
 def load(d):
-    got = server(dict(op="get", market="US", date=d)).get("csv")
+    got = day_csv("US", d)
     if not got: raise RuntimeError(f"{d} 장부에는 있는데 파일이 없음")
     return {p[0]: tuple(float(x) for x in p[1:5]) + (int(float(p[5])), float(p[6]), int(p[7])) for p in (l.split(",") for l in got.strip().split("\n")[1:])}
 
@@ -352,8 +360,9 @@ def audit():
     for m, ci in (("KR", 6), ("US", 4)):
         D = [d for d in server(dict(op="days", market=m))["days"] if d["status"] == "ok"]
         last, bad, gaps, jumps, broken = {}, [], [], 0, []
+        direct.prime(server, m, "day", [d["date"] for d in D])
         def one(d):
-            t = server(dict(op="get", market=m, date=d["date"])).get("csv")
+            t = day_csv(m, d["date"])
             if not t: return d, None
             return d, [l.split(",") for l in t.strip().split("\n")[1:]]
         with ThreadPoolExecutor(6) as z:

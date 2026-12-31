@@ -14,6 +14,7 @@ from collections import Counter
 from datetime import date, timedelta
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "trend-buy"))
 from collect import server
+import direct
 import stored, universe
 
 EPOCH = date(1970, 1, 1).toordinal()
@@ -74,10 +75,10 @@ class Bars:
             if code == s and not any(x[0] == when and abs(x[4] - then) < .5 and abs(x[4] * x[6] - now) < .5 for x in back): raise RuntimeError(f"정답과 다름 {code} {when}")
         base = stored.entry([(d, (o or None) and o * k, h * k, l * k, c * k, v / k, u) for d, o, h, l, c, v, k, u in rows], breaks)
         if self.st["종목"] % 40 == 1: self.sent[s] = hashlib.sha256(b).hexdigest()
-        self.f[s] = base64.b64encode(b).decode(); self.n += len(self.f[s]); self.base[s] = base; self.put += 1   # 묶음에는 파일이 있는 종목만 넣는다
+        self.f[s] = b; self.n += len(self.f[s]); self.base[s] = base; self.put += 1   # 묶음에는 파일이 있는 종목만 넣는다
         if self.n > 2_500_000 or len(self.f) >= 100: self.flush()
     def flush(self):
-        if self.f and self.save: server(dict(op="bars", market=self.m, files=self.f))
+        if self.f and self.save: direct.store(server, self.m, "bars", self.f, "application/gzip")
         self.f, self.n = {}, 0
     def finish(self, asof):
         """asof: 원본 자료의 마지막 날. 이 날까지는 여기 담겼고, 그 뒤는 매일 계산이 매일 자료로 잇는다"""
@@ -95,12 +96,12 @@ class Bars:
             if size > 4_000_000: parts.append(cur); cur, size = {}, 0
         if cur: parts.append(cur)
         if self.save:                                # 저장한 파일을 몇 개 다시 꺼내 보낸 것과 똑같은지 본다
-            wrong = [s for s, h in self.sent.items() if hashlib.sha256(base64.b64decode(server(dict(op="barsget", market=self.m, symbol=s)).get("file") or "")).hexdigest() != h]
+            wrong = [s for s, h in self.sent.items() if hashlib.sha256(direct.fetch(server, self.m, "bars", s) or b"").hexdigest() != h]
             print("다시 꺼내 본 종목", len(self.sent), "다름", wrong)
             if wrong: raise RuntimeError(f"일봉 {self.m}: 저장한 파일이 보낸 것과 다름 {wrong[:5]}")
         G = [gzip.compress(json.dumps(p, separators=(",", ":")).encode(), 9, mtime=0) for p in parts]; print("추세선 묶음", self.m, [len(g) for g in G], "asof", asof)
         if not self.save: return
         run = f"{os.environ.get('GITHUB_RUN_ID', '0')}"
-        for i, g in enumerate(G): server(dict(op="barsbase", market=self.m, name=f"base_{self.m}_{run}_{i}", file=base64.b64encode(g).decode()))
+        direct.store(server, self.m, "base", {f"base_{self.m}_{run}_{i}": g for i, g in enumerate(G)}, "application/gzip")
         # 목차를 맨 마지막에 바꾼다. 그전까지는 앞선 묶음이 쓰인다
         server(dict(op="barsbase", market=self.m, name=f"index_{self.m}", keep=[f"base_{self.m}_{run}_{i}" for i in range(len(G))], file=base64.b64encode(gzip.compress(json.dumps(dict(v=1, asof=asof, count=len(it), parts=[f"base_{self.m}_{run}_{i}" for i in range(len(G))])).encode())).decode()))

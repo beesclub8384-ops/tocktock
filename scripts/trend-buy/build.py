@@ -26,6 +26,8 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import requests
 import core, stored
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "price-history"))
+import direct
 from universe import UA, universe
 
 KST = timezone(timedelta(hours=9)); NY = ZoneInfo("America/New_York"); EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
@@ -112,7 +114,8 @@ VERSION = 2   # lib/trend-buy.ts 의 TREND_BUY_VERSION 과 같아야 한다. 행
 
 def load_base(m):
     """보관함의 추세선 묶음 {코드: entry} 과 그 뒤의 확정 일봉 {코드: [(날짜, 시, 고, 저, 종, 거래량, 앞 가격에 곱할 배율)]}. 아직 만든 적이 없으면 None"""
-    get = lambda name: (lambda f: json.loads(gzip.decompress(base64.b64decode(f))) if f else None)(send(dict(run="0-0", op="base", market=m, name=name)).get("file"))
+    ask = lambda b: send(dict(run="0-0", **b))   # 파일은 보관함에서 바로 받는다(서버를 지나면 Vercel 전송량으로 잡힌다)
+    get = lambda name: (lambda f: json.loads(gzip.decompress(f)) if f else None)(direct.fetch(ask, m, "base", name))
     ix = get(f"index_{m}")
     if not ix: return None
     E = {}
@@ -121,7 +124,7 @@ def load_base(m):
     if m == "KR": E = {c: stored.clip(e, c) for c, e in E.items()}
     days = [d for d in send(dict(run="0-0", op="days", market=m))["days"] if d >= ix["asof"]]; O = {}; prev = {}
     for d in days:
-        L = [l.split(",") for l in send(dict(run="0-0", op="day", market=m, date=d))["csv"].strip().split("\n")[1:]]; now = {}
+        L = [l.split(",") for l in gzip.decompress(direct.fetch(ask, m, "day", d)).decode("utf-8").strip().split("\n")[1:]]; now = {}
         for x in L:
             if m == "KR": c, o, h, l, cl, v, b = x[0], *map(float, x[3:8]), float(x[9] or 0); f = b / prev[c] if b > 0 and prev.get(c) else 1.0 if c not in prev else None
             else: c, o, h, l, cl, v, sp = x[0], *map(float, x[1:7]); f = 1 / sp

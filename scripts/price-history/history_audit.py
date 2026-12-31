@@ -1,24 +1,26 @@
 # -*- coding: utf-8 -*-
 """저장된 종목별 과거를 전부 다시 읽어 검사하고, 매일 쌓이는 자료와 이음매가 맞는지 본다. 사용: python history_audit.py KR|US"""
-import base64, lzma, os, statistics, sys
+import lzma, os, statistics, sys
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from collect import load, server
+from collect import day_csv, load, server
+import direct
 
 def read(m, s):
-    f = server(dict(op="histget", market=m, symbol=s)).get("file")
+    f = direct.fetch(server, m, "history", s)
     if not f: return None
-    L = lzma.decompress(base64.b64decode(f)).decode().strip().split("\n"); H = L[0].split(",")
+    L = lzma.decompress(f).decode().strip().split("\n"); H = L[0].split(",")
     return [dict(zip(H, l.split(","))) for l in L[1:]]
 
 def main(m):
     B = server(dict(op="histlist", market=m))["rows"]; bad, order, shape, big, seam, seam_ok, seam_n = [], [], 0, Counter(), [], 0, 0
     days = [d["date"] for d in server(dict(op="days", market=m))["days"] if d["status"] == "ok"]
     if m == "KR":
-        first = days[0]; F = {p[0]: p for p in (l.split(",") for l in server(dict(op="get", market="KR", date=first))["csv"].split("\n")[1:-1])}
+        first = days[0]; F = {p[0]: p for p in (l.split(",") for l in day_csv("KR", first).split("\n")[1:-1])}
     else:
         recent = days[:21]; F = {d: load(d) for d in recent}
+    direct.prime(server, m, "history", [b["symbol"] for b in B])
     def one(b):
         try: return b, read(m, b["symbol"])
         except Exception as e: return b, repr(e)

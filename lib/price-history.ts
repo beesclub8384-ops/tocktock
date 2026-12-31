@@ -157,6 +157,11 @@ export async function listSeries(market: PriceMarket): Promise<(SeriesRow & { pa
 export async function saveSeries(market: PriceMarket, files: Record<string, string>, rows: SeriesRow[]) {
   const path = (s: string) => `${market}_series/${s}.csv.xz`;
   await uploadAll(rows.map((r) => ({ symbol: r.symbol, bytes: r.bytes, path: path(r.symbol) })), files);
+  await saveSeriesLedger(market, rows);
+}
+
+async function saveSeriesLedger(market: PriceMarket, rows: SeriesRow[]) {
+  const path = (s: string) => `${market}_series/${s}.csv.xz`;
   const { error } = await requireDb()
     .from("price_series")
     .upsert(rows.map((r) => ({ ...r, market, path: path(r.symbol), updated_at: new Date().toISOString() })), { onConflict: "market,symbol" });
@@ -214,6 +219,55 @@ export async function readBarsBase(name: string): Promise<string | null> {
 export async function readHistory(market: PriceMarket, symbol: string): Promise<string | null> {
   const { data, error } = await requireDb().storage.from(BUCKET).download(`${market}_history/${symbol}.csv.xz`);
   return error || !data ? null : Buffer.from(await data.arrayBuffer()).toString("base64");
+}
+
+// ── 보관함으로 바로 주고받기 ──────────────────────────────────────────
+// 큰 파일이 Vercel 을 지나가면 무료 전송량(월 10GB)을 다 쓴다(2026-12-30 에 넘었다).
+// 여기서는 몇 시간만 쓸 수 있는 주소만 내주고, 파일은 GitHub 작업과 보관함이 직접 주고받는다.
+
+export type FileKind = "day" | "history" | "series" | "bars" | "base";
+const LINK_SECONDS = 6 * 3600;
+
+export function filePath(market: PriceMarket, kind: FileKind, name: string): string {
+  if (kind === "day") return pathOf(market, name);
+  if (kind === "base") return `bars/${name}.json.gz`;
+  return kind === "bars" ? `${market}_bars/${name}.json.gz` : `${market}_${kind}/${name}.csv.xz`;
+}
+
+/** 읽기 주소. 없는 파일은 빠진다 */
+export async function readLinks(market: PriceMarket, kind: FileKind, names: string[]): Promise<Record<string, string>> {
+  const paths = names.map((n) => filePath(market, kind, n));
+  const { data, error } = await requireDb().storage.from(BUCKET).createSignedUrls(paths, LINK_SECONDS);
+  if (error) throw new Error(`읽기 주소 만들기 실패: ${error.message}`);
+  const by = new Map(data.map((d) => [d.path, d.signedUrl]));
+  return Object.fromEntries(names.flatMap((n, i) => (by.get(paths[i]) ? [[n, by.get(paths[i])!]] : [])));
+}
+
+/** 저장 주소. 정해진 파일 하나에만 쓸 수 있다 */
+export async function writeLinks(market: PriceMarket, kind: FileKind, names: string[]): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  await eachOf(names, async (n) => {
+    const { data, error } = await requireDb().storage.from(BUCKET).createSignedUploadUrl(filePath(market, kind, n), { upsert: true });
+    if (error) throw new Error(`${n} 저장 주소 만들기 실패: ${error.message}`);
+    out[n] = data.signedUrl;
+  });
+  return out;
+}
+
+async function eachOf<T>(list: T[], f: (x: T) => Promise<void>) {
+  const todo = [...list];
+  await Promise.all(Array.from({ length: 10 }, async () => {
+    for (let x = todo.pop(); x !== undefined; x = todo.pop()) await f(x);
+  }));
+}
+
+/** 파일은 이미 바로 올라와 있다. 보관함의 크기가 장부와 같은지 본 뒤에 장부를 적는다 */
+export async function saveSeriesRows(market: PriceMarket, rows: SeriesRow[]) {
+  await eachOf(rows, async (r) => {
+    const { data, error } = await requireDb().storage.from(BUCKET).info(filePath(market, "series", r.symbol));
+    if (error || data.size !== r.bytes) throw new Error(`${r.symbol} 보관함 파일이 장부와 다름`);
+  });
+  await saveSeriesLedger(market, rows);
 }
 
 // ── 한국: 금융위원회_주식시세정보(한국거래소 제공) ──────────────────────────

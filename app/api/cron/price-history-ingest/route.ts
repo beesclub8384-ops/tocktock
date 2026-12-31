@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { rejectReason } from "@/lib/github-oidc";
 import { IS_PRODUCTION_REDIS } from "@/lib/redis";
-import { cleanBarsBase, closeHashOf, collectKr, listHistory, listPriceDays, listSeries, readHistory, readPriceDay, readBars, readBarsBase, readSeries, saveBars, saveBarsBase, saveHistory, savePriceDay, saveSeries, type HistoryRow, type SeriesRow } from "@/lib/price-history";
+import { cleanBarsBase, closeHashOf, collectKr, listHistory, listPriceDays, listSeries, readHistory, readPriceDay, readBars, readBarsBase, readSeries, readLinks, writeLinks, saveSeriesRows, saveBars, saveBarsBase, saveHistory, savePriceDay, saveSeries, type FileKind, type HistoryRow, type SeriesRow } from "@/lib/price-history";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -18,6 +18,10 @@ export const maxDuration = 300;
  *  { op: "serieslist" | "seriesget" | "series" }  이어 붙인 종가 (위와 같은 방식)
  *  { op: "bars", market, files }     차트용 보정 일봉 저장, { op: "barsget", market, symbol } 읽기
  *  { op: "barsbase", market, name, file } 추세선 계산용 묶음과 목차 저장, { op: "barsbaseget", market, name } 읽기
+ *  { op: "links", market, kind, names }   읽기 주소(최대 500개). 파일은 GitHub 작업이 보관함에서 직접 받는다
+ *  { op: "uploads", market, kind, names } 저장 주소(최대 200개)
+ *  { op: "seriesrows", market, rows }     직접 올린 뒤 장부만 적기
+ * ⚠ 큰 파일을 본문에 싣지 말 것: 이 창구를 지나는 양이 모두 Vercel 전송량(무료 월 10GB)으로 잡힌다.
  */
 const REPO = "beesclub8384-ops/tocktock";
 const CALLER = {
@@ -31,6 +35,7 @@ const US_HEAD = "symbol,open,high,low,close,volume,split,check";
 const US_MIN_ROWS = 4500;
 const isSymbol = (m: string, v: unknown): v is string => typeof v === "string" && (m === "KR" ? /^[0-9A-Z]{6}$/ : /^[A-Z]+(-[A-Z]+)?$/).test(v);
 const isBase = (m: string, v: unknown): v is string => typeof v === "string" && new RegExp(`^(index_${m}|base_${m}_\\d{1,20}_\\d{1,3})$`).test(v);
+const okName = (m: string, kind: unknown, v: unknown) => (kind === "day" ? isDay(v) : kind === "base" ? isBase(m, v) : isSymbol(m, v));
 const isDay = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
@@ -48,6 +53,20 @@ export async function POST(request: Request) {
     if (body?.op === "kr") {
       if (!Array.isArray(body.openDays) || !body.openDays.every(isDay)) return bad("한국 거래일 목록이 필요합니다");
       return NextResponse.json(await collectKr(140_000, new Set(body.openDays)));
+    }
+    if ((body?.op === "links" || body?.op === "uploads") && (body.market === "KR" || body.market === "US")) {
+      const read = body.op === "links";
+      const kinds = read ? ["day", "history", "series", "bars", "base"] : ["series", "bars", "base"];
+      if (!kinds.includes(body.kind) || !Array.isArray(body.names) || body.names.length === 0 || body.names.length > (read ? 500 : 200)) return bad("파일 목록이 이상합니다");
+      if (!body.names.every((n: unknown) => okName(body.market, body.kind, n))) return bad("파일 이름이 이상합니다");
+      return NextResponse.json({ links: await (read ? readLinks : writeLinks)(body.market, body.kind as FileKind, body.names) });
+    }
+    if (body?.op === "seriesrows" && (body.market === "KR" || body.market === "US") && Array.isArray(body.rows)) {
+      const rows = body.rows as SeriesRow[];
+      const wrong = rows.find((r) => !isSymbol(body.market, r.symbol) || !isDay(r.first) || !isDay(r.last) || r.sure + r.approx + r.unusable !== r.rows);
+      if (rows.length === 0 || rows.length > 200 || wrong) return bad(`장부가 이상합니다: ${wrong?.symbol ?? rows.length}`);
+      await saveSeriesRows(body.market, rows);
+      return NextResponse.json({ ok: true, saved: rows.length });
     }
     if (body?.op === "days" && (body.market === "KR" || body.market === "US")) return NextResponse.json({ days: await listPriceDays(body.market) });
     if (body?.op === "get" && (body.market === "KR" || body.market === "US") && isDay(body.date)) {

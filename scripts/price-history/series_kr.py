@@ -10,7 +10,8 @@ from fractions import Fraction
 from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np, pandas as pd
-from collect import server
+from collect import day_csv, server
+import direct
 from history import KST, naver_kr, yahoo_all
 from history_audit import read
 import kr_events
@@ -19,7 +20,8 @@ import bars
 
 def official():
     days = [d["date"] for d in server(dict(op="days", market="KR"))["days"] if d["status"] == "ok"]; R = []
-    def one(d): return d, server(dict(op="get", market="KR", date=d))["csv"].split("\n")[1:-1]
+    direct.prime(server, "KR", "day", days)
+    def one(d): return d, day_csv("KR", d).split("\n")[1:-1]
     with ThreadPoolExecutor(8) as z:
         for i, (d, L) in enumerate(z.map(one, days)):
             for l in L:
@@ -106,6 +108,7 @@ def chain(T, ev):
 def main():
     t0 = time.time(); o = official(); print("공식 행", len(o), round(time.time() - t0), "초", flush=True)
     H = {x["symbol"]: x for x in server(dict(op="histlist", market="KR"))["rows"]}
+    direct.prime(server, "KR", "history", list(H))
     codes = sorted(o.code.unique()); mk = o.groupby("code").market.last().to_dict()
     SP = {c: dict(H[c]["info"].get("splits") or {}) for c in H}; miss = [c for c in codes if c not in H]
     with ThreadPoolExecutor(8) as z:

@@ -4,11 +4,12 @@
 알려진 고장 두 가지: (1) 분할일에 반영이 안 됨 (2) 그해 첫 거래일까지만 반영되고 그 앞은 안 됨 (예: 2026년 가을에 병합한 종목의 2025년 값).
 고치는 조건: 분할 기록(야후 또는 stockanalysis.com)이 있고, 그 비율만큼 그 자리에서 가격이 끊겨 있을 때만. 기록이 없는 급등락은 고치지 않는다.
 """
-import base64, json, lzma, math, os, re, sys, time
+import json, lzma, math, os, re, sys, time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from collect import datetime, get, load, server
+import direct
 from history_audit import read
 from series_common import Saver, finish, long_breaks, ordered, spikes
 import bars
@@ -80,6 +81,7 @@ def stitch(R, S, seams=()):
 def main():
     t0 = time.time(); A = split_list(); B = server(dict(op="histlist", market="US"))["rows"]; end = max(b["last"] for b in B)
     tail = {d: load(d) for d in (x["date"] for x in server(dict(op="days", market="US"))["days"] if x["status"] == "ok") if d > end}
+    direct.prime(server, "US", "history", [b["symbol"] for b in B])
     def rows(b):
         s = b["symbol"]; R = [[r["date"], float(r["close"]), int(r["volume"]), int(r["check"]), (float(r["open"] or 0) or None, float(r["high"] or 0), float(r["low"] or 0), float(r["close"]))] for r in read("US", s)]
         for d in sorted(tail):                       # 매일 자료를 잇는다. 그날 분할이 있으면 그 앞을 모두 나눈다
